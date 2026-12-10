@@ -87,6 +87,78 @@ namespace CadernoAtlas.Api.Data.Migrations
                     b.ToTable("Concursos");
                 });
 
+            modelBuilder.Entity("CadernoAtlas.Api.Models.ConcursoOrigemExterna", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Atribuicao")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTimeOffset?>("CatalogoAtualizadoEm")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CodigoFonte")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<int>("ConcursoId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateOnly?>("DataReferenciaCatalogo")
+                        .HasColumnType("date");
+
+                    b.Property<string>("IdentificadorExterno")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTimeOffset>("ImportadoEmUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Licenca")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("NomeFonte")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("UrlEditalOuPaginaOficial")
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)");
+
+                    b.Property<string>("UrlFonte")
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)");
+
+                    b.Property<string>("UrlLicenca")
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)");
+
+                    b.Property<string>("UrlOrigem")
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ConcursoId");
+
+                    b.HasIndex("CodigoFonte", "IdentificadorExterno")
+                        .IsUnique()
+                        .HasDatabaseName("IX_ConcursosOrigensExternas_CodigoFonte_IdentificadorExterno");
+
+                    b.ToTable("ConcursosOrigensExternas", (string)null);
+                });
+
             modelBuilder.Entity("CadernoAtlas.Api.Models.DemandaAcademica", b =>
                 {
                     b.Property<int>("Id")
@@ -343,6 +415,17 @@ namespace CadernoAtlas.Api.Data.Migrations
                     b.ToTable("TopicosEdital");
                 });
 
+            modelBuilder.Entity("CadernoAtlas.Api.Models.ConcursoOrigemExterna", b =>
+                {
+                    b.HasOne("CadernoAtlas.Api.Models.Concurso", "Concurso")
+                        .WithMany("OrigensExternas")
+                        .HasForeignKey("ConcursoId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Concurso");
+                });
+
             modelBuilder.Entity("CadernoAtlas.Api.Models.DisciplinaEdital", b =>
                 {
                     b.HasOne("CadernoAtlas.Api.Models.Concurso", "Concurso")
@@ -403,6 +486,8 @@ namespace CadernoAtlas.Api.Data.Migrations
             modelBuilder.Entity("CadernoAtlas.Api.Models.Concurso", b =>
                 {
                     b.Navigation("Disciplinas");
+
+                    b.Navigation("OrigensExternas");
                 });
 
             modelBuilder.Entity("CadernoAtlas.Api.Models.DemandaAcademica", b =>

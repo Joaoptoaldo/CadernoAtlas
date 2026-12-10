@@ -1,3 +1,4 @@
+using CadernoAtlas.Api.Services.ConcursosExternos;
 using CadernoAtlas.Api.Data;
 using CadernoAtlas.Api.Services;
 using Microsoft.EntityFrameworkCore;
@@ -42,6 +43,7 @@ catch (TimeZoneNotFoundException)
 
 builder.Services.AddSingleton(fusoHorario);
 builder.Services.AddSingleton<PlanejadorSemanal>();
+builder.Services.AddConcursosExternos(builder.Configuration);
 
 var chaveHmac = builder.Configuration[
     "PlanejamentoSemanal:ChaveHmac"];
