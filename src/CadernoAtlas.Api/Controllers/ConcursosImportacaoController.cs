@@ -155,7 +155,23 @@ public sealed class ConcursosImportacaoController : ControllerBase
             concurso.NumeroEdital,
             concurso.DataPublicacao,
             concurso.DataProva,
-            concurso.CriadoEm);
+            concurso.CriadoEm,
+            new[]
+            {
+                new ConcursoOrigemExternaResponse(
+                    origemExterna.CodigoFonte,
+                    origemExterna.IdentificadorExterno,
+                    origemExterna.NomeFonte,
+                    origemExterna.UrlFonte,
+                    origemExterna.UrlOrigem,
+                    origemExterna.UrlEditalOuPaginaOficial,
+                    origemExterna.Licenca,
+                    origemExterna.UrlLicenca,
+                    origemExterna.Atribuicao,
+                    origemExterna.DataReferenciaCatalogo,
+                    origemExterna.CatalogoAtualizadoEm,
+                    origemExterna.ImportadoEmUtc)
+            });
 
         return CreatedAtAction(
             nameof(ConcursosController.ObterPorId),
