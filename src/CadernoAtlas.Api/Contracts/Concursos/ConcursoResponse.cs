@@ -11,5 +11,6 @@ public sealed record ConcursoResponse(
     string? NumeroEdital,
     DateOnly? DataPublicacao,
     DateOnly? DataProva,
-    DateTime CriadoEm
+    DateTime CriadoEm,
+    IReadOnlyList<ConcursoOrigemExternaResponse> OrigensExternas
 );
