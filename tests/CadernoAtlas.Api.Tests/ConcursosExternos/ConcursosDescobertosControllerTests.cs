@@ -245,6 +245,8 @@ public sealed class ConcursosDescobertosControllerTests
             _exception = exception;
         }
 
+        public string CodigoFonte => "vagalix";
+
         public int QuantidadeConsultas { get; private set; }
 
         public Task<CatalogoConcursosExternos> ObterConcursosAbertosAsync(

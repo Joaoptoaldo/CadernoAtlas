@@ -10,6 +10,8 @@ public sealed class VagalixConcursoProvider : IConcursoProvider
 {
     private const string CaminhoCatalogo = "dados/concursos-abertos.json";
 
+    public string CodigoFonte => "vagalix";
+
     private static readonly JsonSerializerOptions JsonOptions =
         new(JsonSerializerDefaults.Web)
         {
