@@ -20,4 +20,7 @@ public class Concurso
 
     public ICollection<DisciplinaEdital> Disciplinas { get; set; }
         = new List<DisciplinaEdital>();
+
+    public ICollection<ConcursoOrigemExterna> OrigensExternas { get; set; }
+        = new List<ConcursoOrigemExterna>();
 }

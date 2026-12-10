@@ -10,6 +10,8 @@ public class AppDbContext : DbContext
     {
     }
 
+    public DbSet<ConcursoOrigemExterna> ConcursosOrigensExternas => Set<ConcursoOrigemExterna>();
+
     public DbSet<DisponibilidadeEstudo> DisponibilidadesEstudo => Set<DisponibilidadeEstudo>();
 
     public DbSet<SessaoEstudo> SessoesEstudo => Set<SessaoEstudo>();
@@ -29,6 +31,57 @@ public class AppDbContext : DbContext
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+
+        modelBuilder.Entity<ConcursoOrigemExterna>(entity =>
+        {
+            entity.ToTable("ConcursosOrigensExternas");
+
+            entity.Property(x => x.CodigoFonte)
+                .HasMaxLength(50)
+                .IsRequired();
+
+            entity.Property(x => x.IdentificadorExterno)
+                .HasMaxLength(200)
+                .IsRequired();
+
+            entity.Property(x => x.NomeFonte)
+                .HasMaxLength(120)
+                .IsRequired();
+
+            entity.Property(x => x.UrlFonte)
+                .HasMaxLength(2048);
+
+            entity.Property(x => x.UrlOrigem)
+                .HasMaxLength(2048);
+
+            entity.Property(x => x.UrlEditalOuPaginaOficial)
+                .HasMaxLength(2048);
+
+            entity.Property(x => x.Licenca)
+                .HasMaxLength(100)
+                .IsRequired();
+
+            entity.Property(x => x.UrlLicenca)
+                .HasMaxLength(2048);
+
+            entity.Property(x => x.Atribuicao)
+                .HasMaxLength(500)
+                .IsRequired();
+
+            entity.HasOne(x => x.Concurso)
+                .WithMany(x => x.OrigensExternas)
+                .HasForeignKey(x => x.ConcursoId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasIndex(x => new
+                {
+                    x.CodigoFonte,
+                    x.IdentificadorExterno
+                })
+                .IsUnique()
+                .HasDatabaseName(
+                    "IX_ConcursosOrigensExternas_CodigoFonte_IdentificadorExterno");
+        });
 
         modelBuilder.Entity<DemandaAcademica>(entity =>
         {
