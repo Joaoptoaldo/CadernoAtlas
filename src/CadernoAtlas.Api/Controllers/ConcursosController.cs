@@ -36,7 +36,22 @@ public sealed class ConcursosController : ControllerBase
                 concurso.NumeroEdital,
                 concurso.DataPublicacao,
                 concurso.DataProva,
-                concurso.CriadoEm))
+                concurso.CriadoEm,
+                concurso.OrigensExternas
+                    .Select(origem => new ConcursoOrigemExternaResponse(
+                        origem.CodigoFonte,
+                        origem.IdentificadorExterno,
+                        origem.NomeFonte,
+                        origem.UrlFonte,
+                        origem.UrlOrigem,
+                        origem.UrlEditalOuPaginaOficial,
+                        origem.Licenca,
+                        origem.UrlLicenca,
+                        origem.Atribuicao,
+                        origem.DataReferenciaCatalogo,
+                        origem.CatalogoAtualizadoEm,
+                        origem.ImportadoEmUtc))
+                    .ToList()))
             .ToListAsync(cancellationToken);
 
         return Ok(concursos);
@@ -58,7 +73,22 @@ public sealed class ConcursosController : ControllerBase
                 concurso.NumeroEdital,
                 concurso.DataPublicacao,
                 concurso.DataProva,
-                concurso.CriadoEm))
+                concurso.CriadoEm,
+                concurso.OrigensExternas
+                    .Select(origem => new ConcursoOrigemExternaResponse(
+                        origem.CodigoFonte,
+                        origem.IdentificadorExterno,
+                        origem.NomeFonte,
+                        origem.UrlFonte,
+                        origem.UrlOrigem,
+                        origem.UrlEditalOuPaginaOficial,
+                        origem.Licenca,
+                        origem.UrlLicenca,
+                        origem.Atribuicao,
+                        origem.DataReferenciaCatalogo,
+                        origem.CatalogoAtualizadoEm,
+                        origem.ImportadoEmUtc))
+                    .ToList()))
             .FirstOrDefaultAsync(cancellationToken);
 
         if (concurso is null)
@@ -97,7 +127,8 @@ public sealed class ConcursosController : ControllerBase
             concurso.NumeroEdital,
             concurso.DataPublicacao,
             concurso.DataProva,
-            concurso.CriadoEm);
+            concurso.CriadoEm,
+            Array.Empty<ConcursoOrigemExternaResponse>());
 
         // responde com HTTP 201 e indica a URL para consultar o novo registro.
         return CreatedAtAction(
@@ -116,6 +147,7 @@ public sealed class ConcursosController : ControllerBase
         CancellationToken cancellationToken)
     {
         var concurso = await _dbContext.Concursos
+            .Include(concurso => concurso.OrigensExternas)
             .FirstOrDefaultAsync(
                 concurso => concurso.Id == id,
                 cancellationToken);
@@ -142,7 +174,22 @@ public sealed class ConcursosController : ControllerBase
             concurso.NumeroEdital,
             concurso.DataPublicacao,
             concurso.DataProva,
-            concurso.CriadoEm);
+            concurso.CriadoEm,
+            concurso.OrigensExternas
+                .Select(origem => new ConcursoOrigemExternaResponse(
+                    origem.CodigoFonte,
+                    origem.IdentificadorExterno,
+                    origem.NomeFonte,
+                    origem.UrlFonte,
+                    origem.UrlOrigem,
+                    origem.UrlEditalOuPaginaOficial,
+                    origem.Licenca,
+                    origem.UrlLicenca,
+                    origem.Atribuicao,
+                    origem.DataReferenciaCatalogo,
+                    origem.CatalogoAtualizadoEm,
+                    origem.ImportadoEmUtc))
+                .ToList());
 
         return Ok(response);
     }

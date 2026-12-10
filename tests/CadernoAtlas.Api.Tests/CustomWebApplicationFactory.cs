@@ -11,6 +11,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using CadernoAtlas.Api.Services.ConcursosExternos;
 
 namespace CadernoAtlas.Api.Tests;
 
@@ -18,13 +19,16 @@ public sealed class CustomWebApplicationFactory
     : WebApplicationFactory<Program>
 {
     private readonly TimeProvider? _timeProvider;
+    private readonly IConcursoProvider? _concursoProvider;
 
     public CustomWebApplicationFactory(
         TimeProvider? timeProvider = null,
-        bool bancoDisponivel = true)
+        bool bancoDisponivel = true,
+        IConcursoProvider? concursoProvider = null)
     {
         _timeProvider = timeProvider;
         BancoDisponivel = bancoDisponivel;
+        _concursoProvider = concursoProvider;
     }
 
     private bool BancoDisponivel { get; }
@@ -110,6 +114,12 @@ public sealed class CustomWebApplicationFactory
 
                     options.UseSqlite(connection);
                 });
+
+            if (_concursoProvider is not null)
+            {
+                services.RemoveAll<IConcursoProvider>();
+                services.AddSingleton<IConcursoProvider>(_concursoProvider);
+            }
 
             services.AddControllers()
                 .AddApplicationPart(typeof(TestExceptionController).Assembly);

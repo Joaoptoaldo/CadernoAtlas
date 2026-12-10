@@ -1,9 +1,9 @@
 # Integração externa de concursos públicos - CadernoAtlas
 
 **Especificação técnica e plano de implementação**
-**Versão:** 2.4
+**Versão:** 2.5
 **Última atualização:** 10/12/2026
-**Status:** Backend implementado na branch de trabalho; publicação e revisão da PR pendentes; frontend ainda não implementado.
+**Status:** Backend implementado na branch `feat/api-concursos-proveniencia`; publicação e revisão da PR pendentes; frontend ainda não implementado.
 
 ---
 
@@ -158,8 +158,14 @@ Os endpoints públicos pertencem à API do CadernoAtlas e não expõem tipos ou 
 
 | Método e rota | Contrato e comportamento HTTP |
 |---|---|
+| `GET /api/concursos` | Retorna `200 OK` com a listagem de concursos; cada item inclui `origensExternas` com as referências de proveniência persistidas. A resposta é obtida do banco local, sem nova consulta ao fornecedor. |
+| `GET /api/concursos/{id}` | Retorna `200 OK` com os dados do concurso e suas `origensExternas`, consultadas no banco local, sem nova consulta ao fornecedor; retorna `404 Not Found` quando o concurso não existe. |
+| `POST /api/concursos` | Cadastra um concurso manual e retorna `201 Created` com `origensExternas` vazia. |
+| `PUT /api/concursos/{id}` | Atualiza os dados internos e retorna `200 OK` com as referências de proveniência existentes preservadas; retorna `404 Not Found` quando o concurso não existe. |
 | `GET /api/concursos/descobertas` | Consulta o catálogo atual sem criar registros internos. Aceita os filtros/paginação detalhados abaixo. Retorna `200 OK` com resultados paginados, contagens e metadados de proveniência. Parâmetros inválidos ou escolaridade fora dos valores permitidos retornam `400 Bad Request` com detalhes de validação. Falha ou indisponibilidade da fonte retorna `503 Service Unavailable`, sem expor detalhes internos do provedor. |
-| `POST /api/concursos/descobertas/{identificadorExterno}/importar` | Recebe os campos internos revisados e importa explicitamente a descoberta. Retorna `201 Created` com o concurso criado; `400 Bad Request` para identificador inválido ou corpo que falhe validação; `404 Not Found` quando o identificador não consta no catálogo consultado; `409 Conflict` se a origem já tiver sido importada, inclusive em corrida concorrente; e `503 Service Unavailable` se não for possível consultar o catálogo. |
+| `POST /api/concursos/descobertas/{identificadorExterno}/importar` | Recebe os campos internos revisados e importa explicitamente a descoberta. Retorna `201 Created` com o concurso criado e a proveniência registrada em `origensExternas`; `400 Bad Request` para identificador inválido ou corpo que falhe validação; `404 Not Found` quando o identificador não consta no catálogo consultado; `409 Conflict` se a origem já tiver sido importada, inclusive em corrida concorrente; e `503 Service Unavailable` se não for possível consultar o catálogo. |
+
+Cada item de `origensExternas` expõe `codigoFonte`, `identificadorExterno`, `nomeFonte`, `urlFonte`, `urlOrigem`, `urlEditalOuPaginaOficial`, `licenca`, `urlLicenca`, `atribuicao`, `dataReferenciaCatalogo`, `catalogoAtualizadoEm` e `importadoEmUtc`. As respostas utilizam as referências já persistidas no banco local, sem consultar novamente o fornecedor para expor a proveniência.
 
 Parâmetros do GET:
 - `termo`, `banca`: até 100 caracteres; `uf`: sigla de dois caracteres; `escolaridade`: até 20 caracteres e um dos valores `fundamental`, `medio`, `tecnico` ou `superior`.
@@ -349,6 +355,8 @@ src/CadernoAtlas.Web/src/features/
 - **CA-06:** A origem e o concurso interno são persistidos atomicamente; uma falha não deixa apenas metade do vínculo gravado.
 - **CA-07:** O índice único em `CodigoFonte + IdentificadorExterno` impede duplicidade mesmo quando requisições concorrentes passam pela verificação prévia.
 - **CA-08:** Uma tentativa concorrente de importar a mesma origem resulta em apenas um concurso e uma referência persistidos; as demais recebem `409 Conflict`.
+- **CA-09:** A listagem e o detalhe dos concursos expõem as referências de proveniência persistidas sem exigir nova consulta ao fornecedor.
+- **CA-10:** Concursos cadastrados manualmente retornam `origensExternas` vazia e a atualização dos dados internos não remove referências de proveniência existentes.
 
 ---
 
@@ -379,6 +387,7 @@ Nesse caso, manter a arquitetura independente e avaliar outra fonte, sem remover
 | D-07 | Utilizar o catálogo de dados abertos Vagalix, preservando licença, atribuição e proveniência dos dados licenciados. | Implementado na branch; limitado aos arquivos declarados sob CC BY 4.0 |
 | D-08 | Persistir `ConcursoOrigemExterna` com código estável `vagalix` e unicidade por `CodigoFonte + IdentificadorExterno`. | Implementado na branch |
 | D-09 | Expor descoberta paginada e importação explícita por contratos da API do CadernoAtlas, sem cadastro automático. | Implementado na branch |
+| D-10 | Expor referências de proveniência nos contratos HTTP dos concursos. | Implementado na branch |
 
 As decisões implementadas descrevem o escopo atual do backend; não aprovam sincronização automática, webhooks, histórico ou outras evoluções futuras.
 
@@ -397,6 +406,7 @@ A implementação atual contempla:
 - Consulta e filtragem de descobertas externas.
 - Paginação dos resultados.
 - Exposição dos metadados de proveniência.
+- Exposição das referências de proveniência nos contratos HTTP: listagem e detalhe incluem as origens persistidas, cadastro manual retorna lista vazia, atualização preserva e retorna as origens existentes, e importação inclui a proveniência na resposta `201 Created`.
 - Persistência de referências externas vinculadas a concursos internos.
 - Importação explícita após revisão dos dados pelo usuário.
 - Prevenção de duplicidade por índice único no PostgreSQL.
@@ -462,9 +472,10 @@ A evolução dessas funcionalidades dependerá de novas decisões arquiteturais 
 A implementação backend foi validada por compilação e suíte automatizada.
 
 Validação técnica registrada para a implementação backend:
-- Build aprovado.
-- 238 testes aprovados.
+- Build concluído com êxito, com dois avisos de compilação.
+- 241 testes aprovados, 0 falhas e 0 ignorados.
 - Teste de concorrência executado no PostgreSQL, confirmando que duas importações simultâneas da mesma origem resultam em apenas um concurso e uma referência externa.
 - Testadas também a unicidade, a chave estrangeira e a exclusão em cascata.
+- `git diff --check` passou.
 
 Essa validação não altera o status de publicação/revisão pendente da PR nem indica que o frontend esteja implementado.
