@@ -541,26 +541,60 @@ Representa janelas de tempo livre disponíveis para dedicação aos estudos em d
 
 ## 5. Concursos Públicos
 
-Gerenciamento de editais de concursos públicos para estruturação de estudos.
+Gerenciamento de editais de concursos públicos para estruturação de estudos. Permite cadastrar concursos manualmente e consultar a proveniência dos registros importados de fontes externas.
 
 ### Rotas
 
 | Método | Caminho | Finalidade |
 |---|---|---|
-| `GET` | `/api/concursos` | Listar todos os concursos cadastrados, ordenados por nome. |
-| `GET` | `/api/concursos/{id}` | Obter detalhes de um concurso pelo identificador. |
-| `POST` | `/api/concursos` | Cadastrar um novo concurso. |
-| `PUT` | `/api/concursos/{id}` | Atualizar dados de um concurso existente. |
+| `GET` | `/api/concursos` | Listar todos os concursos cadastrados, ordenados por nome, incluindo suas referências de proveniência persistidas. |
+| `GET` | `/api/concursos/{id}` | Obter os dados de um concurso e suas referências de proveniência. |
+| `POST` | `/api/concursos` | Cadastrar manualmente um novo concurso. |
+| `PUT` | `/api/concursos/{id}` | Atualizar os dados internos de um concurso, preservando suas referências de proveniência. |
 | `DELETE` | `/api/concursos/{id}` | Excluir um concurso e, em cascata, suas disciplinas e tópicos vinculados. |
+| `GET` | `/api/concursos/descobertas` | Consultar e filtrar descobertas disponíveis no catálogo externo, sem criar registros internos. |
+| `POST` | `/api/concursos/descobertas/{identificadorExterno}/importar` | Importar explicitamente uma descoberta após revisão dos campos pelo usuário. |
 
-### Campos do DTO
+### Campos utilizados no cadastro
 
-- `nome` (`string`, obrigatório, 2 a 150 caracteres)
-- `orgao` (`string`, obrigatório, 2 a 150 caracteres)
+- `nome` (`string`, obrigatório, até 150 caracteres)
+- `orgao` (`string`, obrigatório, até 150 caracteres)
 - `banca` (`string`, opcional, até 100 caracteres)
 - `numeroEdital` (`string`, opcional, até 50 caracteres)
 - `dataPublicacao` (`DateOnly`, opcional, formato `yyyy-MM-dd`)
 - `dataProva` (`DateOnly`, opcional, formato `yyyy-MM-dd`)
+
+Na criação (`POST /api/concursos`), `nome` e `orgao` são obrigatórios e limitados a 150 caracteres. Na atualização (`PUT`) e na importação de descobertas externas, ambos são obrigatórios e devem ter de 2 a 150 caracteres. Os limites dos campos opcionais são os mesmos nos três contratos.
+
+### Proveniência (`origensExternas`)
+
+O contrato de resposta `ConcursoResponse` inclui a propriedade `origensExternas`, uma lista de referências de proveniência associadas ao concurso.
+
+Cada item representa uma origem externa persistida em `ConcursoOrigemExterna` e contém:
+
+| Campo | Tipo | Descrição |
+|---|---|---|
+| `codigoFonte` | `string` | Código estável do fornecedor, por exemplo, `vagalix`. |
+| `identificadorExterno` | `string` | Identificador do registro no catálogo externo. |
+| `nomeFonte` | `string` | Nome da fonte dos dados. |
+| `urlFonte` | `string` ou `null` | Endereço da página de dados abertos da fonte. |
+| `urlOrigem` | `string` ou `null` | Endereço do registro na fonte externa. |
+| `urlEditalOuPaginaOficial` | `string` ou `null` | Endereço do edital ou da página oficial do concurso. |
+| `licenca` | `string` | Identificação da licença declarada para os dados utilizados. |
+| `urlLicenca` | `string` ou `null` | Endereço da licença. |
+| `atribuicao` | `string` | Texto de atribuição da fonte. |
+| `dataReferenciaCatalogo` | `DateOnly` ou `null` | Data de referência do catálogo, no formato `yyyy-MM-dd`. |
+| `catalogoAtualizadoEm` | `DateTimeOffset` ou `null` | Instante de atualização informado pelo catálogo, em formato ISO 8601. |
+| `importadoEmUtc` | `DateTimeOffset` | Instante em que a referência foi importada, em formato ISO 8601 UTC. |
+
+### Comportamento da proveniência
+
+- **Listagem e detalhe:** `GET /api/concursos` e `GET /api/concursos/{id}` retornam as referências de proveniência já persistidas no banco local. Essas consultas não realizam novas requisições ao fornecedor externo.
+- **Cadastro manual:** `POST /api/concursos` retorna `origensExternas` como uma lista vazia.
+- **Atualização:** `PUT /api/concursos/{id}` altera somente os dados internos do concurso e preserva as referências de proveniência existentes.
+- **Importação:** `POST /api/concursos/descobertas/{identificadorExterno}/importar` retorna o concurso criado com a referência de proveniência registrada em `origensExternas`.
+
+Concursos cadastrados manualmente continuam independentes de qualquer fornecedor externo. A ausência de proveniência é representada por uma lista vazia, e não por `null`.
 
 ### Exemplo de Criação (`POST /api/concursos`)
 
@@ -586,16 +620,53 @@ Gerenciamento de editais de concursos públicos para estruturação de estudos.
   "numeroEdital": "01/2026",
   "dataPublicacao": "2026-06-01",
   "dataProva": "2026-12-15",
-  "criadoEm": "2026-10-14T18:00:00Z"
+  "criadoEm": "2026-10-14T18:00:00Z",
+  "origensExternas": []
+}
+```
+
+### Exemplo de Proveniência após Importação
+
+Quando um concurso é importado, a resposta `201 Created` inclui a referência externa registrada. Exemplo ilustrativo:
+
+```json
+{
+  "id": 2,
+  "nome": "Concurso Importado",
+  "orgao": "Órgão de Teste",
+  "banca": "FGV",
+  "numeroEdital": "001/2026",
+  "dataPublicacao": null,
+  "dataProva": "2027-01-10",
+  "criadoEm": "2026-12-10T12:30:00Z",
+  "origensExternas": [
+    {
+      "codigoFonte": "vagalix",
+      "identificadorExterno": "concurso-importar-teste",
+      "nomeFonte": "Vagalix",
+      "urlFonte": "https://www.vagalix.com.br/dados/",
+      "urlOrigem": "https://www.vagalix.com.br/concursos/concurso-importar-teste",
+      "urlEditalOuPaginaOficial": "https://www.vagalix.com.br/editais/concurso-teste.pdf",
+      "licenca": "CC BY 4.0",
+      "urlLicenca": "https://creativecommons.org/licenses/by/4.0/",
+      "atribuicao": "Fonte: Vagalix, dados abertos sob licença CC BY 4.0",
+      "dataReferenciaCatalogo": "2026-12-10",
+      "catalogoAtualizadoEm": "2026-12-10T12:00:00Z",
+      "importadoEmUtc": "2026-12-10T12:30:00Z"
+    }
+  ]
 }
 ```
 
 ### Códigos de Retorno
-- `200 OK`: Sucesso na consulta ou atualização.
-- `201 Created`: Concurso cadastrado com sucesso.
-- `204 NoContent`: Concurso excluído com sucesso.
-- `400 Bad Request`: Dados obrigatórios ausentes ou limites de texto excedidos.
-- `404 NotFound`: Concurso não encontrado pelo `id`.
+
+- `200 OK`: Consulta ou atualização realizada com sucesso.
+- `201 Created`: Concurso cadastrado manualmente ou importação concluída.
+- `204 No Content`: Concurso excluído com sucesso.
+- `400 Bad Request`: Dados obrigatórios ausentes, validação dos campos ou parâmetros inválidos.
+- `404 Not Found`: Concurso não encontrado pelo `id` ou descoberta externa ausente no catálogo consultado.
+- `409 Conflict`: Tentativa de importar uma referência externa já vinculada a um concurso.
+- `503 Service Unavailable`: Fonte externa indisponível durante a consulta ou importação.
 
 ---
 
