@@ -183,6 +183,7 @@ export default function ContestDiscoveryPanel({
         <label className="form-field" htmlFor="contest-filter-term">
           Termo
           <input
+            className="form-control"
             id="contest-filter-term"
             type="search"
             maxLength={100}
@@ -194,6 +195,7 @@ export default function ContestDiscoveryPanel({
         <label className="form-field" htmlFor="contest-filter-uf">
           UF
           <input
+            className="form-control"
             id="contest-filter-uf"
             type="text"
             maxLength={2}
@@ -205,6 +207,7 @@ export default function ContestDiscoveryPanel({
         <label className="form-field" htmlFor="contest-filter-bank">
           Banca
           <input
+            className="form-control"
             id="contest-filter-bank"
             type="text"
             maxLength={100}
@@ -216,6 +219,7 @@ export default function ContestDiscoveryPanel({
         <label className="form-field" htmlFor="contest-filter-level">
           Escolaridade
           <select
+            className="form-select"
             id="contest-filter-level"
             value={filters.escolaridade}
             onChange={(event) => updateFilter('escolaridade', event.target.value)}
