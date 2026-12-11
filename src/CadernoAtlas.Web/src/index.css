@@ -133,29 +133,26 @@ a {
 }
 
 /* Form controls */
-.form-control, .form-select {
+.form-control {
   --bs-form-control-border-color: #dce2dc;
   --bs-form-control-focus-border-color: #78a899;
   --bs-form-control-focus-box-shadow: 0 0 0 0.25rem rgba(45, 119, 109, 0.25);
 }
 
-.form-control:focus, .form-select:focus {
+.form-control:focus {
   border-color: var(--bs-form-control-focus-border-color);
   box-shadow: var(--bs-form-control-focus-box-shadow);
   outline: none;
 }
 
 .form-control:disabled,
-.form-select:disabled,
-.form-control[readonly],
-.form-select[readonly] {
+.form-control[readonly] {
   background-color: #f6f7f5;
   border-color: var(--bs-form-control-border-color);
   opacity: 0.65;
 }
 
-.form-control[readonly]:focus,
-.form-select[readonly]:focus {
+.form-control[readonly]:focus {
   border-color: var(--bs-form-control-focus-border-color);
   box-shadow: var(--bs-form-control-focus-box-shadow);
 }
