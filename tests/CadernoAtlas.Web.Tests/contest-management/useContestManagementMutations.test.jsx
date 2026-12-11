@@ -202,6 +202,50 @@ describe('useContestManagementMutations', () => {
     expect(apiPost).toHaveBeenCalledTimes(1)
   })
 
+  it('encerra o acompanhamento do cadastro incerto e permite iniciar outro', async () => {
+    const apiGet = vi.fn().mockResolvedValue([])
+    const apiPost = vi.fn()
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(manualContest)
+
+    const { result } = renderHook(() =>
+      useContestManagementMutations({ apiGet, apiPost }),
+    )
+
+    await act(async () => {
+      await expect(result.current.createContest(request)).rejects.toThrow()
+    })
+
+    await act(async () => {
+      await expect(result.current.reconcile()).resolves.toBeNull()
+    })
+
+    expect(result.current.state.status).toBe('uncertain')
+    const getCallsBeforeStop = apiGet.mock.calls.length
+    const postCallsBeforeStop = apiPost.mock.calls.length
+
+    let stopped
+    act(() => {
+      stopped = result.current.stopTrackingUncertainMutation()
+    })
+
+    expect(stopped).toBe(true)
+    expect(result.current.state).toEqual({ status: 'idle' })
+    expect(apiGet).toHaveBeenCalledTimes(getCallsBeforeStop)
+    expect(apiPost).toHaveBeenCalledTimes(postCallsBeforeStop)
+
+    await act(async () => {
+      await expect(result.current.createContest(request))
+        .resolves.toEqual(manualContest)
+    })
+
+    expect(apiPost).toHaveBeenCalledTimes(2)
+    expect(result.current.state).toMatchObject({
+      status: 'success',
+      contest: manualContest,
+    })
+  })
+
   it('não identifica automaticamente um cadastro quando há vários registros compatíveis', async () => {
     const anotherContest = {
       ...manualContest,
@@ -401,6 +445,55 @@ describe('useContestManagementMutations', () => {
     ).rejects.toThrow(/reconcilie a operação anterior/i)
 
     expect(apiPut).toHaveBeenCalledTimes(1)
+  })
+
+  it('encerra o acompanhamento da edição incerta e permite iniciar outra', async () => {
+    const contestWithOldData = {
+      ...importedContest,
+      nome: 'Nome anterior',
+    }
+    const apiGet = vi.fn().mockResolvedValue(contestWithOldData)
+    const apiPut = vi.fn()
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(importedContest)
+
+    const { result } = renderHook(() =>
+      useContestManagementMutations({ apiGet, apiPut }),
+    )
+
+    await act(async () => {
+      await expect(result.current.updateContest(20, request)).rejects.toThrow()
+    })
+
+    await act(async () => {
+      await expect(result.current.reconcile()).resolves.toBeNull()
+    })
+
+    expect(result.current.state.status).toBe('uncertain')
+    const getCallsBeforeStop = apiGet.mock.calls.length
+    const putCallsBeforeStop = apiPut.mock.calls.length
+
+    let stopped
+    act(() => {
+      stopped = result.current.stopTrackingUncertainMutation()
+    })
+
+    expect(stopped).toBe(true)
+    expect(result.current.state).toEqual({ status: 'idle' })
+    expect(apiGet).toHaveBeenCalledTimes(getCallsBeforeStop)
+    expect(apiPut).toHaveBeenCalledTimes(putCallsBeforeStop)
+
+    await act(async () => {
+      await expect(result.current.updateContest(20, request))
+        .resolves.toEqual(importedContest)
+    })
+
+    expect(apiPut).toHaveBeenCalledTimes(2)
+    expect(result.current.state).toMatchObject({
+      status: 'success',
+      mode: 'edit',
+      contest: importedContest,
+    })
   })
 
   it('informa quando o concurso não existe durante uma edição', async () => {

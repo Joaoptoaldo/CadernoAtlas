@@ -75,6 +75,7 @@ interface UseContestManagementMutationsReturn {
   ) => Promise<ConcursoGerenciado>
   reconcile: () => Promise<ConcursoGerenciado | null>
   acceptPossibleMatch: () => ConcursoGerenciado | null
+  stopTrackingUncertainMutation: () => boolean
   reset: () => void
 }
 
@@ -447,6 +448,22 @@ export function useContestManagementMutations({
     return contest
   }, [state])
 
+  const stopTrackingUncertainMutation = useCallback((): boolean => {
+    if (
+      submissionInProgressRef.current ||
+      reconciliationInProgressRef.current ||
+      pendingMutationRef.current === null ||
+      state.status !== 'uncertain'
+    ) {
+      return false
+    }
+
+    pendingMutationRef.current = null
+    setState({ status: 'idle' })
+
+    return true
+  }, [state.status])
+
   const reset = useCallback(() => {
     if (
       submissionInProgressRef.current ||
@@ -467,6 +484,7 @@ export function useContestManagementMutations({
     updateContest,
     reconcile,
     acceptPossibleMatch,
+    stopTrackingUncertainMutation,
     reset,
   }
 }
