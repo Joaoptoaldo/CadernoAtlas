@@ -1,5 +1,6 @@
 import '../App.css'
 import AppLayout from './AppLayout'
+import ContestDiscoveryPage from '../pages/ContestDiscoveryPage'
 import DashboardPage from '../pages/DashboardPage'
 import DemandsPage from '../pages/DemandsPage'
 import PlanningPage from '../pages/PlanningPage'
@@ -13,6 +14,7 @@ function App() {
     <AppLayout {...controller.navigation}>
       <PlanningPage {...controller.planningPage} />
       <DemandsPage {...controller.demandsPage} />
+      <ContestDiscoveryPage active={controller.navigation.activeSection === 'contest-discovery'} />
       {controller.navigation.activeSection === 'dashboard' && <DashboardPage {...controller.dashboardPage} />}
       {controller.navigation.activeSection === 'study-sessions' && <StudySessionsPage {...controller.studySessionsPage} />}
     </AppLayout>
