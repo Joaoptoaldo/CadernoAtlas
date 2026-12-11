@@ -243,6 +243,25 @@ describe('ContestManagementPage', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Carregando concursos')
   })
 
+  it('mantém o cadastro desabilitado enquanto a consulta inicial está pendente', () => {
+    renderPage({
+      status: 'loading',
+      data: null,
+      error: null,
+    })
+
+    const createButton = screen.getByRole('button', {
+      name: 'Cadastrar concurso',
+    })
+
+    expect(createButton).toBeDisabled()
+    expect(
+      screen.queryByRole('form', {
+        name: 'Formulário de cadastro de concurso',
+      }),
+    ).not.toBeInTheDocument()
+  })
+
   it('permite tentar novamente depois de uma falha inicial', () => {
     const { onRetry } = renderPage({
       status: 'error',

@@ -338,7 +338,12 @@ export default function ContestManagementPanel({
             className="button button-primary"
             type="button"
             onClick={onStartCreate}
-            disabled={formMode !== null || isSubmitting || isReconciling}
+            disabled={
+              state.data === null ||
+              formMode !== null ||
+              isSubmitting ||
+              isReconciling
+            }
           >
             Cadastrar concurso
           </button>
