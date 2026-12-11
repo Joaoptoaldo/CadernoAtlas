@@ -9,6 +9,7 @@ export type IconName =
   | 'check'
   | 'empty'
   | 'calendarDays'
+  | 'search'
 
 interface IconProps {
   name: IconName
@@ -79,6 +80,12 @@ export default function Icon({
       <>
         <rect x="3" y="5" width="18" height="16" rx="2" />
         <path d="M16 3v4M8 3v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 17h.01M12 17h.01" />
+      </>
+    ),
+    search: (
+      <>
+        <circle cx="10.5" cy="10.5" r="6.5" />
+        <path d="m16 16 5 5" />
       </>
     ),
   }
