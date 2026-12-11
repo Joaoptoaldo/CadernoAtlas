@@ -14,6 +14,7 @@ const breadcrumbBySection: Record<NavigationSection, ReactNode> = {
   demands: <>Demandas acadêmicas <span>/</span> Gestão</>,
   'study-sessions': <>Sessões de estudo <span>/</span> Consulta</>,
   'contest-discovery': <>Concursos <span>/</span> Descoberta</>,
+  'contest-management': <>Concursos <span>/</span> Meus concursos</>,
 }
 
 export default function AppLayout({ activeSection, onNavigate, children }: AppLayoutProps) {

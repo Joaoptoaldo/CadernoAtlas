@@ -6,6 +6,7 @@ import DemandsPage from '../pages/DemandsPage'
 import PlanningPage from '../pages/PlanningPage'
 import StudySessionsPage from '../pages/StudySessionsPage'
 import { useAppController } from './useAppController'
+import ContestManagementPage from '../pages/ContestManagementPage'
 
 function App() {
   const controller = useAppController()
@@ -15,6 +16,7 @@ function App() {
       <PlanningPage {...controller.planningPage} />
       <DemandsPage {...controller.demandsPage} />
       <ContestDiscoveryPage active={controller.navigation.activeSection === 'contest-discovery'} />
+      <ContestManagementPage active={controller.navigation.activeSection === 'contest-management'}/>
       {controller.navigation.activeSection === 'dashboard' && <DashboardPage {...controller.dashboardPage} />}
       {controller.navigation.activeSection === 'study-sessions' && <StudySessionsPage {...controller.studySessionsPage} />}
     </AppLayout>
