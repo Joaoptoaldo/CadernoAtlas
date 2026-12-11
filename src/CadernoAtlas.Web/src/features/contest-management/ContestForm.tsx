@@ -71,7 +71,10 @@ function toFormValues(
   }
 }
 
-function validate(values: ContestFormValues): FieldErrors {
+function validate(
+  values: ContestFormValues,
+  mode: ContestFormProps['mode'],
+): FieldErrors {
   const errors: FieldErrors = {}
 
   const nome = values.nome.trim()
@@ -79,12 +82,18 @@ function validate(values: ContestFormValues): FieldErrors {
   const banca = values.banca.trim()
   const numeroEdital = values.numeroEdital.trim()
 
-  if (nome.length === 0 || nome.length > 150) {
-    errors.nome = 'Informe o nome do concurso, com no máximo 150 caracteres.'
+  const minimumLength = mode === 'edit' ? 2 : 1
+
+  if (nome.length < minimumLength || nome.length > 150) {
+    errors.nome = mode === 'edit'
+      ? 'Informe o nome do concurso, com no mínimo 2 e no máximo 150 caracteres.'
+      : 'Informe o nome do concurso, com no máximo 150 caracteres.'
   }
 
-  if (orgao.length === 0 || orgao.length > 150) {
-    errors.orgao = 'Informe o órgão, com no máximo 150 caracteres.'
+  if (orgao.length < minimumLength || orgao.length > 150) {
+    errors.orgao = mode === 'edit'
+      ? 'Informe o órgão, com no mínimo 2 e no máximo 150 caracteres.'
+      : 'Informe o órgão, com no máximo 150 caracteres.'
   }
 
   if (banca.length > 100) {
@@ -184,7 +193,7 @@ export default function ContestForm(props: ContestFormProps) {
 
     if (submissionInProgressRef.current || controlsDisabled) return
 
-    const errors = validate(values)
+    const errors = validate(values, mode)
     setFieldErrors(errors)
     setError(null)
 
@@ -259,7 +268,7 @@ export default function ContestForm(props: ContestFormProps) {
                   }`}
                   type="text"
                   value={values.nome}
-                  minLength={1}
+                  minLength={mode === 'edit' ? 2 : 1}
                   maxLength={150}
                   required
                   aria-invalid={Boolean(fieldErrors.nome)}
@@ -302,7 +311,7 @@ export default function ContestForm(props: ContestFormProps) {
                   }`}
                   type="text"
                   value={values.orgao}
-                  minLength={1}
+                  minLength={mode === 'edit' ? 2 : 1}
                   maxLength={150}
                   required
                   aria-invalid={Boolean(fieldErrors.orgao)}

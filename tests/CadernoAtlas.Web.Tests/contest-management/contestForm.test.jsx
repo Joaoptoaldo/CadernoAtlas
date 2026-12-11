@@ -160,8 +160,8 @@ describe('ContestForm', () => {
     expect(onSubmit).not.toHaveBeenCalled()
   })
 
-  it('aceita nome e órgão com um caractere no modo de edição', async () => {
-    const onSubmit = vi.fn().mockResolvedValue(undefined)
+  it('rejeita nome e órgão com um caractere no modo de edição', () => {
+    const onSubmit = vi.fn()
 
     renderForm({
       mode: 'edit',
@@ -177,11 +177,34 @@ describe('ContestForm', () => {
       screen.getByRole('button', { name: 'Salvar alterações' }),
     )
 
+    expect(
+      screen.getAllByText(/no mínimo 2 e no máximo 150 caracteres/),
+    ).toHaveLength(2)
+    expect(onSubmit).not.toHaveBeenCalled()
+  })
+
+  it('aceita nome e órgão com dois caracteres no modo de edição', async () => {
+    const onSubmit = vi.fn().mockResolvedValue(undefined)
+
+    renderForm({
+      mode: 'edit',
+      initialValue: {
+        ...initialContest,
+        nome: 'AB',
+        orgao: 'CD',
+      },
+      onSubmit,
+    })
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Salvar alterações' }),
+    )
+
     await waitFor(() => {
       expect(onSubmit).toHaveBeenCalledWith(
         expect.objectContaining({
-          nome: 'A',
-          orgao: 'B',
+          nome: 'AB',
+          orgao: 'CD',
         }),
       )
     })
