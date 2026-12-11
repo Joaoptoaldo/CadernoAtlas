@@ -1,4 +1,10 @@
-export type NavigationSection = 'planning' | 'dashboard' | 'demands' | 'study-sessions' | 'contest-discovery'
+export type NavigationSection =
+  | 'planning'
+  | 'dashboard'
+  | 'demands'
+  | 'study-sessions'
+  | 'contest-discovery'
+  | 'contest-management'
 
 export interface NavigationItem {
   section: NavigationSection
@@ -13,4 +19,5 @@ export const navigationItems: NavigationItem[] = [
   { section: 'demands', label: 'Demandas acadêmicas', ariaLabel: 'Demandas acadêmicas', icon: 'book' },
   { section: 'study-sessions', label: 'Sessões de estudo', ariaLabel: 'Sessões de estudo', icon: 'clock' },
   { section: 'contest-discovery', label: 'Descobrir concursos', ariaLabel: 'Descobrir concursos', icon: 'search' },
+  { section: 'contest-management', label: 'Meus concursos', ariaLabel: 'Meus concursos', icon: 'book' },
 ]

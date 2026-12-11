@@ -1,9 +1,9 @@
 # Integração externa de concursos públicos - CadernoAtlas
 
 **Especificação técnica e plano de implementação**
-**Versão:** 2.7
+**Versão:** 2.8
 **Última atualização:** 11/12/2026
-**Status:** Backend de descoberta/importação integrado à `main` pela PR #26 e proveniência nos contratos da API integrada pela PR #27. A interface Web implementa consulta, revisão humana e importação explícita, além da identificação de concursos já importados. A gestão dos concursos cadastrados internamente não faz parte desta entrega; sincronização automática permanece como evolução futura.
+**Status:** Backend de descoberta/importação integrado à `main` pela PR #26 e proveniência nos contratos da API integrada pela PR #27. A descoberta externa pela interface, incluindo revisão humana, importação explícita e identificação de concursos já importados, foi integrada à `main` pelas PRs #28 e #29. A gestão interna de concursos está implementada na branch `feat/web-gerenciar-concursos`; exclusão, disciplinas e tópicos não estão incluídos. Sincronização automática permanece como evolução futura.
 
 ---
 
@@ -119,9 +119,15 @@ indevida. Resultados incertos exigem reconciliação antes de uma nova tentativa
 respostas HTTP 503 são tratadas como erro conhecido e podem ser tentadas
 novamente manualmente, sem reconciliação automática.
 
-A gestão dos concursos cadastrados internamente permanece fora do escopo desta
-entrega. Sincronização automática, eventos de cronograma e histórico de
-alterações continuam como evoluções futuras.
+A gestão interna de concursos também está disponível na interface, com
+consulta, pesquisa, visualização de detalhes, cadastro e edição, preservando
+a proveniência. Nas operações com resultado incerto, o usuário pode tentar
+reconciliar o resultado ou encerrar explicitamente o acompanhamento local.
+O encerramento não cancela nem desfaz a operação no servidor; uma nova
+tentativa pode gerar duplicidade ou sobrescrever dados. A interface apresenta
+um aviso antes dessa decisão. Não inclui exclusão de concursos nem
+gerenciamento de disciplinas ou tópicos. Sincronização automática, eventos
+de cronograma e histórico de alterações continuam como evoluções futuras.
 
 O fluxo completo previsto para descoberta e importação contém as etapas:
 
@@ -235,17 +241,24 @@ Devem ser considerados explicitamente os seguintes riscos e limitações:
 - Proteção contra duplicidade e concorrência.
 - Exposição das referências de proveniência nos contratos da API (PR #27).
 
-### Interface implementada nesta branch
+### Interface Web implementada
 
 - Consulta do catálogo externo com filtros e paginação.
 - Apresentação dos metadados e da proveniência retornados pela API.
 - Revisão humana dos dados e confirmação explícita da importação.
 - Identificação de concursos já importados.
-- Reconciliação obrigatória antes de repetir uma tentativa com resultado incerto.
+- Reconciliação obrigatória antes de repetir uma tentativa de importação externa com resultado incerto.
+- Descoberta externa integrada à `main` pelas PRs #28 e #29.
+- Gestão interna dos concursos cadastrados: consulta, pesquisa, visualização
+  de detalhes, cadastro e edição, preservando a proveniência dos registros
+  importados.
+- Reconciliação de resultados incertos nas operações de cadastro e edição.
+- Encerramento explícito do acompanhamento de mutações internas incertas,
+  com aviso de que a operação original pode ter sido aplicada e de que
+  uma nova tentativa pode gerar duplicidade ou sobrescrever dados.
 
 ### Pendente ou evolução futura
 
-- Gestão dos concursos cadastrados internamente; fora do escopo desta entrega.
 - Sincronização automática, webhooks e histórico de alterações; são possibilidades futuras, não decisões aprovadas nem funcionalidades implementadas.
 - Avaliação de disciplinas, tópicos, conteúdos programáticos e demais evoluções.
 
@@ -345,10 +358,16 @@ importadas e mostra esse estado nos resultados. Se uma tentativa tiver resultado
 incerto, a reconciliação é necessária antes de um novo envio; um HTTP 503 é erro
 conhecido e permite nova tentativa manual sem reconciliação.
 
-A gestão dos concursos cadastrados internamente pela interface está fora do
-escopo desta entrega. Sincronização automática, eventos de cronograma e
-histórico de alterações permanecem evoluções futuras, sujeitas a decisões
-específicas.
+A interface também oferece gestão dos concursos cadastrados internamente,
+permitindo consultar, pesquisar, cadastrar e editar registros, além de
+visualizar suas informações de proveniência.
+
+A gestão interna permanece independente da descoberta e importação externa.
+A interface não implementa, nesta etapa, a exclusão de concursos nem o
+gerenciamento de disciplinas e tópicos dos editais.
+
+Sincronização automática, eventos de cronograma e histórico de alterações
+permanecem evoluções futuras, sujeitas a decisões específicas.
 
 Estrutura React sugerida:
 
@@ -367,8 +386,9 @@ src/CadernoAtlas.Web/src/features/
 |---|---|---|
 | #26 — Backend | Adaptador Vagalix, descoberta filtrada e paginada, importação explícita e proteção contra duplicidade/concorrência. Integrada à `main`. | — |
 | #27 — Proveniência | Exposição da proveniência nos contratos HTTP dos concursos. Integrada à `main`. | Backend da PR #26 |
-| Branch `feat/web-revisao-importacao-concursos` — Interface | Consulta externa com filtros, paginação e proveniência; revisão humana, importação explícita e identificação de concursos já importados implementadas localmente. Ainda sem PR aberta e não integrada à `main`. | PRs #26 e #27 integradas à `main` |
-| Evoluções futuras | Gestão interna de concursos na Web, sincronização automática, eventos de cronograma, histórico de alterações, webhooks e observabilidade adicional, somente após decisões específicas. | Hipóteses; escopo e permissões a validar |
+| #28 e #29 — Interface de descoberta externa | Consulta externa com filtros, paginação e proveniência; revisão humana, importação explícita e identificação de concursos já importados. Integradas à `main`. | PRs #26 e #27 integradas à `main` |
+| Branch `feat/web-gerenciar-concursos` — Gestão interna | Consulta, pesquisa, detalhes, cadastro e edição de concursos, com preservação da proveniência. | PRs #26, #27, #28 e #29 integradas à `main` |
+| Evoluções futuras | Exclusão de concursos pela interface, sincronização automática, eventos de cronograma, histórico de alterações, webhooks e observabilidade adicional, somente após decisões específicas. | Hipóteses; escopo e permissões a validar |
 
 ---
 
@@ -483,11 +503,13 @@ O órgão e a banca podem ser pré-preenchidos. Número do edital e data de publ
 
 A data da prova pode ser sugerida pela fonte, mas o valor enviado pelo usuário na confirmação é o que será persistido.
 
-### 19.6 Escopo ainda pendente
+### 19.6 Funcionalidades ainda não implementadas na interface
 
 Não fazem parte da implementação atual:
 
-- Gestão dos concursos cadastrados internamente pela interface; fora do escopo desta entrega.
+- Exclusão de concursos pela interface.
+- Gerenciamento de disciplinas dos editais.
+- Gerenciamento de tópicos e subtópicos.
 - Sincronização automática de concursos.
 - Histórico de alterações externas.
 - Webhooks.
@@ -499,7 +521,7 @@ A evolução dessas funcionalidades dependerá de novas decisões arquiteturais 
 ### 19.7 Testes da interface
 
 Os testes da interface cobrem consulta, revisão, importação explícita e
-identificação de concursos já importados:
+identificação de concursos já importados, além da gestão interna de concursos:
 
 - `tests/CadernoAtlas.Web.Tests/contest-discovery/contestDiscoveryPanel.test.jsx`
   cobre apresentação de resultados e metadados, paginação, seleção, bloqueios,
@@ -520,10 +542,24 @@ interna.
 - `tests/CadernoAtlas.Web.Tests/hooks/useImportedContestOrigins.test.jsx`
   cobre consulta das origens importadas, repetição após falha e atualização
   local após importação/reconciliação.
+- `tests/CadernoAtlas.Web.Tests/contest-management/contestForm.test.jsx`
+  cobre cadastro, edição, validação dos campos, normalização, erros,
+  prevenção de submissões duplicadas e aviso para encerramento do
+  acompanhamento incerto.
+- `tests/CadernoAtlas.Web.Tests/contest-management/contestManagementPage.test.jsx`
+  cobre listagem, pesquisa, detalhes, proveniência, links externos,
+  carregamento, estados vazios, cadastro, edição e bloqueio de mutações
+  durante atualização ou falha da consulta.
+- `tests/CadernoAtlas.Web.Tests/contest-management/useContestManagementMutations.test.jsx`
+  cobre cadastro, atualização, concorrência, resultados incertos,
+  reconciliação e encerramento explícito do acompanhamento.
+- `tests/CadernoAtlas.Web.Tests/hooks/useContestManagement.test.jsx`
+  cobre consulta, cancelamento de requisições, atualização, retry e
+  descarte de respostas obsoletas.
 
 Os testes verificam os fluxos da interface em `jsdom`; não substituem a
 validação ponta a ponta contra uma API real nem a revisão de usabilidade em
-navegador real. A gestão interna de concursos continua fora do escopo.
+navegador real.
 
 ### 19.8 Validação técnica do backend
 
@@ -538,4 +574,4 @@ Validação técnica registrada para a implementação backend:
 
 Essa validação é referente ao backend integrado à `main` pelas PRs #26 e #27.
 Não comprova a validação ponta a ponta da interface contra a API real nem a
-gestão de concursos cadastrados internamente, que permanece fora do escopo.
+revisão da experiência em navegador real.

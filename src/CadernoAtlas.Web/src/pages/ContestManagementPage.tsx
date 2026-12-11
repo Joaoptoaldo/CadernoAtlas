@@ -1,0 +1,141 @@
+import { useState } from 'react'
+import ContestManagementPanel from '../features/contest-management/ContestManagementPanel'
+import {
+  useContestManagement,
+} from '../features/contest-management/useContestManagement'
+import {
+  useContestManagementMutations,
+} from '../features/contest-management/useContestManagementMutations'
+import type {
+  ConcursoGerenciado,
+  ConcursoGerenciadoRequest,
+} from '../features/contest-management/contestManagementTypes'
+
+interface ContestManagementPageProps {
+  active: boolean
+}
+
+type ContestFormMode = 'create' | 'edit' | null
+
+export default function ContestManagementPage({
+  active,
+}: ContestManagementPageProps) {
+  const { state, retry } = useContestManagement({ active })
+  const mutations = useContestManagementMutations()
+
+  const [formMode, setFormMode] = useState<ContestFormMode>(null)
+  const [editingContest, setEditingContest] =
+    useState<ConcursoGerenciado | null>(null)
+
+  function startCreate(): void {
+    if (state.status !== 'success') return
+
+    mutations.reset()
+    setEditingContest(null)
+    setFormMode('create')
+  }
+
+  function startEdit(contest: ConcursoGerenciado): void {
+    if (state.status !== 'success') return
+
+    mutations.reset()
+    setEditingContest(contest)
+    setFormMode('edit')
+  }
+
+  async function handleSubmit(
+    request: ConcursoGerenciadoRequest,
+  ): Promise<void> {
+    if (formMode === 'create') {
+      await mutations.createContest(request)
+    } else if (formMode === 'edit' && editingContest) {
+      await mutations.updateContest(editingContest.id, request)
+    } else {
+      throw new Error('Não foi possível identificar a operação solicitada.')
+    }
+
+    setFormMode(null)
+    setEditingContest(null)
+    retry()
+  }
+
+  async function handleReconcile(): Promise<void> {
+    const reconciledContest = await mutations.reconcile()
+
+    if (!reconciledContest) return
+
+    setFormMode(null)
+    setEditingContest(null)
+    retry()
+  }
+
+  function handleAcceptPossibleMatch(): ConcursoGerenciado | null {
+    const contest = mutations.acceptPossibleMatch()
+
+    if (!contest) return null
+
+    setFormMode(null)
+    setEditingContest(null)
+    retry()
+
+    return contest
+  }
+
+  function handleStopTracking(): void {
+    const stopped = mutations.stopTrackingUncertainMutation()
+
+    if (!stopped) return
+
+    setFormMode(null)
+    setEditingContest(null)
+    retry()
+  }
+
+  function handleCancelForm(): void {
+    mutations.reset()
+
+    if (mutations.state.status === 'uncertain') return
+
+    setFormMode(null)
+    setEditingContest(null)
+  }
+
+  return (
+    <div hidden={!active}>
+      <section className="page-heading">
+        <div>
+          <h1>Meus concursos</h1>
+          <p className="page-subtitle">
+            Gerencie seus concursos e consulte os dados dos respectivos editais.
+          </p>
+        </div>
+      </section>
+
+      <ContestManagementPanel
+        state={state}
+        onRetry={retry}
+        formMode={formMode}
+        editingContest={editingContest}
+        mutationState={mutations.state}
+        isSubmitting={mutations.isSubmitting}
+        isReconciling={mutations.isReconciling}
+        onStartCreate={startCreate}
+        onStartEdit={startEdit}
+        onSubmit={handleSubmit}
+        onCancelForm={handleCancelForm}
+        onReconcile={handleReconcile}
+        onAcceptPossibleMatch={handleAcceptPossibleMatch}
+        onStopTracking={handleStopTracking}
+      />
+
+      <footer className="page-footer">
+        <span>
+          Consulte os dados e documentos oficiais antes de tomar decisões.
+        </span>
+        <span>
+          CadernoAtlas <span className="footer-separator">·</span> Gestão de concursos
+        </span>
+      </footer>
+    </div>
+  )
+}

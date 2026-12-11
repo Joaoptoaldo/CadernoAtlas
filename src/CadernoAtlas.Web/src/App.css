@@ -1089,3 +1089,311 @@ h1 { margin: 0; color: var(--green-deep); font-size: clamp(26px, 2.5vw, 33px); f
   font-size: 10px;
   font-weight: 700;
 }
+
+/* Gestão interna de concursos */
+
+.contest-management-panel {
+  display: grid;
+  gap: 17px;
+  container-name: contest-management;
+  container-type: inline-size;
+}
+
+.contest-management-toolbar {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 14px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid #edf0eb;
+}
+
+.contest-management-search {
+  display: grid;
+  width: min(100%, 520px);
+  gap: 5px;
+  color: #52665a;
+  font-size: 12px;
+}
+
+.contest-management-search input {
+  min-height: 38px;
+}
+
+.contest-management-result-count {
+  padding-bottom: 9px;
+  color: #79857e;
+  font-size: 11px;
+}
+
+.contest-management-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 76px;
+  color: #687a70;
+  font-size: 12px;
+}
+
+.contest-management-loading .planning-spinner {
+  width: 19px;
+  height: 19px;
+  margin: 0;
+}
+
+.contest-management-refresh-status {
+  margin: 0;
+  color: #728278;
+  font-size: 11px;
+}
+
+.contest-management-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  align-items: start;
+  gap: 14px;
+}
+
+.contest-management-list {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.contest-management-card,
+.contest-management-detail-panel {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 15px;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.contest-management-card {
+  transition: border-color .15s ease, background .15s ease;
+}
+
+.contest-management-card-selected {
+  background: #f7faf7;
+  border-color: #9bbeb0;
+}
+
+.contest-management-card-heading,
+.contest-management-detail-heading,
+.contest-management-origin-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.contest-management-card h3,
+.contest-management-detail-heading h3 {
+  margin: 0;
+  color: #35483e;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.5;
+}
+
+.contest-management-card-heading p {
+  margin: 4px 0 0;
+  color: #78857d;
+  font-size: 11px;
+}
+
+.contest-management-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  color: #718078;
+  font-size: 10px;
+}
+
+.contest-management-origin-badge {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 5px 7px;
+  color: #697a70;
+  background: #f0f3ef;
+  border-radius: 5px;
+  font-size: 9px;
+  font-weight: 650;
+}
+
+.contest-management-origin-external {
+  color: #346d60;
+  background: #e5f2ef;
+}
+
+.contest-management-detail-button {
+  width: fit-content;
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: 10px;
+}
+
+.contest-management-details-column {
+  min-width: 0;
+}
+
+.contest-management-detail-panel {
+  gap: 16px;
+  background: #fbfcfa;
+}
+
+.contest-management-detail-heading h3 {
+  font-size: 16px;
+}
+
+.contest-management-muted {
+  margin: 5px 0 0;
+  color: #78857d;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.contest-management-details {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
+  gap: 12px 16px;
+  margin: 0;
+}
+
+.contest-management-details > div {
+  min-width: 0;
+}
+
+.contest-management-details dt {
+  color: #718078;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.contest-management-details dd {
+  margin: 4px 0 0;
+  color: #35473e;
+  font-size: 11px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.contest-management-origins {
+  display: grid;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid #e8ede8;
+}
+
+.contest-management-origins h4 {
+  margin: 0;
+  color: #40594b;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.contest-management-origin {
+  display: grid;
+  gap: 11px;
+  padding: 12px;
+  background: #f7faf7;
+  border: 1px solid #e3ebe4;
+  border-radius: 9px;
+}
+
+.contest-management-origin-heading strong {
+  color: #40594b;
+  font-size: 11px;
+}
+
+.contest-management-origin-heading span {
+  color: #79857e;
+  font-size: 10px;
+}
+
+.contest-management-origin-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+
+.contest-management-origin-links a {
+  color: #33786b;
+  font-size: 10px;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.contest-management-origin-links a:hover {
+  text-decoration: underline;
+}
+
+.contest-management-detail-placeholder {
+  display: grid;
+  gap: 9px;
+  min-height: 180px;
+  align-content: center;
+  justify-items: start;
+  padding: 20px;
+  background: #f8faf7;
+  border: 1px dashed #dce5dd;
+  border-radius: 12px;
+}
+
+.contest-management-detail-placeholder strong {
+  color: #40594b;
+  font-size: 13px;
+}
+
+.contest-management-detail-placeholder p {
+  max-width: 290px;
+  margin: 0;
+  color: #78857d;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+@container contest-management (max-width: 760px) {
+  .contest-management-content {
+    grid-template-columns: 1fr;
+  }
+
+  .contest-management-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .contest-management-search {
+    width: 100%;
+  }
+
+  .contest-management-result-count {
+    padding-bottom: 0;
+  }
+}
+
+.contest-management-panel-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.contest-management-detail-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 1rem;
+}
+
+.contest-management-uncertain {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
