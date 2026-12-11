@@ -328,4 +328,30 @@ describe('useContestDiscoveries', () => {
     await waitFor(() => expect(result.current.state.status).toBe('success'))
     expect(apiGet).toHaveBeenCalledTimes(2)
   })
+
+  it('mantém o estado de carregamento ao navegar e repetir uma consulta', async () => {
+    const resolveRequests = []
+    const apiGet = vi.fn(() => new Promise((resolve) => resolveRequests.push(resolve)))
+    const { result } = renderHook(() => useContestDiscoveries({ active: true, apiGet }))
+
+    expect(result.current.state.status).toBe('loading')
+    await waitFor(() => expect(apiGet).toHaveBeenCalledTimes(1))
+
+    await act(async () => resolveRequests[0](responseComDuasPaginas))
+    await waitFor(() => expect(result.current.state.status).toBe('success'))
+
+    act(() => result.current.goToPage(2))
+    expect(result.current.state.status).toBe('loading')
+    await waitFor(() => expect(apiGet).toHaveBeenCalledTimes(2))
+
+    await act(async () => resolveRequests[1](emptyResponse))
+    await waitFor(() => expect(result.current.state.status).toBe('success'))
+
+    act(() => result.current.retry())
+    expect(result.current.state.status).toBe('loading')
+    await waitFor(() => expect(apiGet).toHaveBeenCalledTimes(3))
+
+    await act(async () => resolveRequests[2](emptyResponse))
+    await waitFor(() => expect(result.current.state.status).toBe('success'))
+  })
 })

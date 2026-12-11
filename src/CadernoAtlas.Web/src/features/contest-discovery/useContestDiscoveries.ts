@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { apiGet, isHttpError } from '../../apiClient'
 import type {
   ContestDiscoveryFilters,
@@ -28,6 +28,11 @@ interface UseContestDiscoveriesReturn {
   clearFilters: () => void
   goToPage: (page: number) => void
   retry: () => void
+}
+
+interface ContestDiscoveryRequestResult {
+  requestKey: object | null
+  state: ContestDiscoveryLoadState
 }
 
 function isAbortError(error: unknown): boolean {
@@ -66,12 +71,18 @@ export function useContestDiscoveries({
     pagina: 1,
   })
   const [reloadToken, setReloadToken] = useState(0)
-  const [state, setState] = useState<ContestDiscoveryLoadState>({
-    status: 'idle',
-    data: null,
-    error: null,
+  const [requestResult, setRequestResult] = useState<ContestDiscoveryRequestResult>({
+    requestKey: null,
+    state: { status: 'idle', data: null, error: null },
   })
   const requestIdRef = useRef(0)
+  const requestKey = useMemo(
+    () => ({ active, query, reloadToken, request }),
+    [active, query, reloadToken, request],
+  )
+  const state = active && requestResult.requestKey !== requestKey
+    ? { status: 'loading', data: null, error: null } satisfies ContestDiscoveryLoadState
+    : requestResult.state
 
   const updateFilter = useCallback((field: keyof ContestDiscoveryFilters, value: string) => {
     setFilters((previous) => ({ ...previous, [field]: value }))
@@ -109,39 +120,46 @@ export function useContestDiscoveries({
     const requestId = ++requestIdRef.current
     const queryString = buildDiscoveryQuery(query)
 
-    setState({ status: 'loading', data: null, error: null })
-
     request<ConcursosDescobertosResponse>(
       `/api/concursos/descobertas?${queryString}`,
       controller.signal,
     )
       .then((data) => {
         if (controller.signal.aborted || requestId !== requestIdRef.current) return
-        setState({ status: 'success', data, error: null })
+        setRequestResult({
+          requestKey,
+          state: { status: 'success', data, error: null },
+        })
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted || isAbortError(error) || requestId !== requestIdRef.current) return
 
         if (isHttpError(error) && error.status === 503) {
-          setState({
-            status: 'unavailable',
-            data: null,
-            error: 'A fonte externa de concursos está indisponível ou desabilitada no momento. Seus concursos cadastrados continuam disponíveis normalmente.',
+          setRequestResult({
+            requestKey,
+            state: {
+              status: 'unavailable',
+              data: null,
+              error: 'A fonte externa de concursos está indisponível ou desabilitada no momento. Seus concursos cadastrados continuam disponíveis normalmente.',
+            },
           })
           return
         }
 
-        setState({
-          status: 'error',
-          data: null,
-          error: error instanceof Error && error.message
-            ? error.message
-            : 'Não foi possível consultar as descobertas de concursos. Tente novamente.',
+        setRequestResult({
+          requestKey,
+          state: {
+            status: 'error',
+            data: null,
+            error: error instanceof Error && error.message
+              ? error.message
+              : 'Não foi possível consultar as descobertas de concursos. Tente novamente.',
+          },
         })
       })
 
     return () => controller.abort()
-  }, [active, query, reloadToken, request])
+  }, [active, query, reloadToken, request, requestKey])
 
   return {
     filters,
