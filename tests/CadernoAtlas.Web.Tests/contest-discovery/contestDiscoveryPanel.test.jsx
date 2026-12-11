@@ -86,6 +86,22 @@ function renderPanel(overrides = {}) {
     clearFilters: vi.fn(),
     goToPage: vi.fn(),
     retry: vi.fn(),
+    selectedContest: null,
+    importState: { status: 'idle' },
+    isImportSubmitting: false,
+    isReconciling: false,
+    selectionBlockReason: null,
+    importedIdentifiers: new Set(),
+    importedOriginsState: {
+      status: 'success',
+      concursos: [],
+      error: null,
+    },
+    onRetryImportedOrigins: vi.fn(),
+    onSelectContest: vi.fn(),
+    onImport: vi.fn(),
+    onReconcile: vi.fn(),
+    onCancelImport: vi.fn(),
     ...overrides,
   }
 
@@ -213,6 +229,24 @@ describe('ContestDiscoveryPanel', () => {
     renderPanel()
 
     expect(screen.queryByRole('button', { name: 'Limpar filtros' })).not.toBeInTheDocument()
+  })
+
+  it('oferece revisão e seleciona o concurso correspondente', () => {
+    const props = renderPanel()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Revisar para importar' }))
+
+    expect(props.onSelectContest).toHaveBeenCalledWith(concurso)
+  })
+
+  it('desabilita a seleção e explica o bloqueio durante uma operação pendente', () => {
+    const reason = 'A importação está em andamento. Aguarde antes de selecionar outro concurso.'
+    renderPanel({
+      selectionBlockReason: reason,
+    })
+
+    expect(screen.getByRole('status')).toHaveTextContent(reason)
+    expect(screen.getByRole('button', { name: 'Revisar para importar' })).toBeDisabled()
   })
 
   it('permite navegar entre páginas e respeita os limites', () => {

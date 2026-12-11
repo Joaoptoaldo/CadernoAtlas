@@ -835,6 +835,200 @@ h1 { margin: 0; color: var(--green-deep); font-size: clamp(26px, 2.5vw, 33px); f
   font-size: 11.5px;
 }
 
+.contest-discovery-selection-lock {
+  margin: 0;
+  padding: 10px 12px;
+  color: #7a6547;
+  background: #f8f2e7;
+  border: 1px solid #eee3cf;
+  border-radius: 8px;
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.contest-discovery-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 11px;
+  border-top: 1px solid #eff2ee;
+}
+
+.contest-discovery-review-button:disabled {
+  cursor: not-allowed;
+  opacity: .55;
+}
+
+.contest-import-form {
+  display: grid;
+  gap: 15px;
+  min-width: 0;
+  padding: 17px;
+  background: #fbfcfa;
+  border: 1px solid #dfe8df;
+  border-radius: 12px;
+}
+
+.contest-import-form-anchor {
+  min-width: 0;
+  scroll-margin-top: 20px;
+}
+
+.contest-import-heading {
+  display: grid;
+  gap: 6px;
+}
+
+.contest-import-heading .eyebrow {
+  margin-bottom: 0;
+}
+
+.contest-import-heading h2 {
+  margin: 0;
+  color: var(--green-deep);
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.contest-import-heading > p:last-child {
+  margin: 0;
+  color: #77837d;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.contest-import-source {
+  display: grid;
+  gap: 10px;
+  padding: 13px;
+  background: #f3f7f3;
+  border: 1px solid #e3ebe4;
+  border-radius: 9px;
+}
+
+.contest-import-source h3 {
+  margin: 0;
+  color: #40594b;
+  font-size: 11.5px;
+}
+
+.contest-import-source dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
+  gap: 9px 14px;
+  margin: 0;
+}
+
+.contest-import-source dt {
+  color: #78857d;
+  font-size: 9.5px;
+}
+
+.contest-import-source dd {
+  margin: 3px 0 0;
+  color: #40584c;
+  font-size: 10.5px;
+  overflow-wrap: anywhere;
+}
+
+.contest-import-source > a {
+  width: fit-content;
+  color: #33786b;
+  font-size: 10.5px;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.contest-import-source > a:hover {
+  text-decoration: underline;
+}
+
+.contest-import-fields {
+  display: grid;
+  gap: 12px;
+}
+
+.contest-import-fields fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 13px;
+  border: 1px solid #e3ebe4;
+  border-radius: 9px;
+}
+
+.contest-import-fields legend {
+  padding: 0 5px;
+  color: #52665a;
+  font-size: 10.5px;
+  font-weight: 650;
+}
+
+.contest-import-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.contest-import-grid .form-field {
+  gap: 5px;
+  font-size: 10px;
+}
+
+.contest-import-grid .form-field small {
+  color: #89958d;
+  font-size: 9px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+.contest-import-confirmation-note {
+  margin: 0;
+  color: #78857d;
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+.contest-import-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.contest-import-result,
+.contest-import-uncertain {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding: 13px;
+  border-radius: 9px;
+}
+
+.contest-import-result {
+  color: #3e6e5c;
+  background: #eef7f1;
+  border: 1px solid #dcece1;
+}
+
+.contest-import-uncertain {
+  color: #7a6547;
+  background: #fbf6ed;
+  border: 1px solid #eee3cf;
+}
+
+.contest-import-result strong,
+.contest-import-uncertain strong {
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.contest-import-result p,
+.contest-import-uncertain p {
+  margin: 0;
+  font-size: 10px;
+  line-height: 1.55;
+}
+
 .contest-discovery-pagination .button:disabled {
   cursor: not-allowed;
   opacity: .5;
@@ -868,4 +1062,30 @@ h1 { margin: 0; color: var(--green-deep); font-size: clamp(26px, 2.5vw, 33px); f
     justify-content: flex-start;
     gap: 8px;
   }
+
+  .contest-import-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .contest-import-actions {
+    flex-direction: column-reverse;
+  }
+
+  .contest-import-actions .button,
+  .contest-discovery-review-button {
+    width: 100%;
+  }
+}
+
+.contest-discovery-imported-badge {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 6px 11px;
+  color: #326b4c;
+  background: #eaf5ed;
+  border: 1px solid #d1e8d7;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
 }
