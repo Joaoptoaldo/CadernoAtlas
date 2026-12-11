@@ -96,6 +96,7 @@ describe('useContestImport', () => {
   it.each([
     [400, 'validation-error'],
     [404, 'not-found'],
+    [503, 'error'],
   ])('mantém o status HTTP %i como resposta conhecida', async (status, expectedState) => {
     const apiPost = vi.fn().mockRejectedValue(new HttpError('Falha conhecida', status))
     const apiGet = vi.fn()
@@ -251,7 +252,6 @@ describe('useContestImport', () => {
     ['timeout', new HttpError('Timeout', 408)],
     ['limite de requisições', new HttpError('Muitas requisições', 429)],
     ['erro 500', new HttpError('Erro interno', 500)],
-    ['erro 503', new HttpError('Serviço indisponível', 503)],
   ])('marca %s como incerto e tenta reconciliar sem repetir o POST', async (_label, error) => {
     const apiPost = vi.fn().mockRejectedValue(error)
     const apiGet = vi.fn().mockResolvedValue([])
@@ -264,6 +264,35 @@ describe('useContestImport', () => {
     expect(result.current.state.message).toContain('não comprova')
     expect(apiGet).toHaveBeenCalledTimes(1)
     expect(apiPost).toHaveBeenCalledTimes(1)
+  })
+
+  it('permite repetir manualmente após 503 conhecido sem reconciliar', async () => {
+    const apiPost = vi.fn()
+      .mockRejectedValueOnce(new HttpError('Serviço indisponível', 503))
+      .mockResolvedValueOnce(concursoImportado)
+    const apiGet = vi.fn()
+    const { result } = renderHook(() => useContestImport({ apiGet, apiPost }))
+
+    const firstOutcome = await settle(startImport(result))
+
+    expect(firstOutcome.error.message).toBe('Serviço indisponível')
+    expect(result.current.state).toEqual({
+      status: 'error',
+      identificadorExterno: 'prefeitura-2027',
+      message: 'Serviço indisponível',
+    })
+    expect(apiGet).not.toHaveBeenCalled()
+    expect(apiPost).toHaveBeenCalledTimes(1)
+
+    const secondOutcome = await settle(startImport(result))
+
+    expect(secondOutcome).toEqual({ value: concursoImportado })
+    expect(result.current.state).toEqual({
+      status: 'success',
+      concurso: concursoImportado,
+    })
+    expect(apiGet).not.toHaveBeenCalled()
+    expect(apiPost).toHaveBeenCalledTimes(2)
   })
 
   it('retorna o concurso reconciliado após uma falha de rede no POST', async () => {

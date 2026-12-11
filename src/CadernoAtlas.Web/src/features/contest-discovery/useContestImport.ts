@@ -29,9 +29,10 @@ function getErrorMessage(error: unknown, fallback: string): string {
 
 function isUncertainFailure(error: unknown): boolean {
   if (!isHttpError(error)) return true
+  // O endpoint retorna 503 antes de persistir o concurso; a tentativa pode ser refeita manualmente
   return error.status === 408 ||
     error.status === 429 ||
-    error.status >= 500
+    (error.status >= 500 && error.status !== 503)
 }
 
 export function useContestImport({
