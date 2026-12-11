@@ -78,11 +78,18 @@ confirmadas ou quando o resultado de uma mutação pode ser incerto. Exclusão (
 
 **Implementada — gestão de sessões de estudo:** a interface lista sessões com filtros por situação e período, consulta detalhes, cria e edita sessões planejadas, inicia, conclui e cancela respeitando as situações permitidas pela API, e exclui somente sessões planejadas. Concorrência entre mutações é bloqueada; resultados incertos (falha de rede, timeout, 5xx) registram incerteza persistente e exigem reconciliação via consulta individual (GET) antes de nova tentativa; exclusão confirmada com falha na atualização da lista gera `MutationSyncError` sem repetir o DELETE.
 
+**Implementada nesta branch — descoberta externa de concursos:** a navegação
+inclui uma tela de consulta ao catálogo externo com filtros, paginação e
+apresentação dos metadados e da proveniência retornados pela API. A tela apenas
+consulta e exibe descobertas; revisão humana e importação pela interface ainda
+estão pendentes. A gestão dos concursos já cadastrados internamente também não
+faz parte desta entrega.
+
 **Parcial — qualidade de interface:** o código possui navegação entre
-planejamento, demandas e sessões, link para pular ao conteúdo principal, estados
-semânticos de status/alerta e formulários com validações básicas. Ainda falta
-validar completamente teclado, foco, responsividade e comportamento em um
-navegador real.
+planejamento, demandas, sessões e descoberta de concursos, link para pular ao
+conteúdo principal, estados semânticos de status/alerta e formulários com
+validações básicas. Ainda falta validar completamente teclado, foco,
+responsividade e comportamento em um navegador real.
 
 ### 2.3 Testes e limitações atuais
 
@@ -93,10 +100,17 @@ Os testes de interface estão organizados em
 - `availability/` — `availability.test.jsx`
 - `planning/` — `planning.test.jsx`
 - `study-sessions/` — `StudySessions.list.test.jsx`, `StudySessions.create.test.jsx`, `StudySessions.transitions.test.jsx`, `StudySessions.delete.test.jsx`, `StudySessions.reconciliation.test.jsx`, `helpers/studySessionFixtures.js`
-- `hooks/` — `apiClient.test.jsx`, `useDemandList.test.jsx`, `useDemandMutations.test.jsx`, `useStudySessions.test.jsx`
+- `contest-discovery/` — `contestDiscoveryPanel.test.jsx`
+- `hooks/` — `apiClient.test.jsx`, `useDemandList.test.jsx`, `useDemandMutations.test.jsx`, `useStudySessions.test.jsx`, `useContestDiscoveries.test.jsx`
 - Infraestrutura compartilhada em [`helpers/`](../tests/CadernoAtlas.Web.Tests/helpers/)
 
-Eles cobrem os fluxos de disponibilidade, demandas, tarefas, planejamento e sessões de estudo (listagem, filtros, criação, edição, transições de situação, exclusão de planejadas, concorrência, resultados incertos e reconciliação via GET individual). São evidências de comportamento da implementação, não uma afirmação de que todos os critérios deste roadmap já foram atendidos.
+Os testes cobrem os fluxos de disponibilidade, demandas, tarefas, planejamento,
+sessões de estudo (listagem, filtros, criação, edição, transições de situação,
+exclusão de planejadas, concorrência, resultados incertos e reconciliação via
+GET individual) e descoberta de concursos (consulta, filtros, paginação e
+estados de carregamento/erro). São evidências de comportamento da
+implementação, não uma afirmação de que todos os critérios deste roadmap já
+foram atendidos.
 
 Em 08/11/2026, o **Frontend CI** passou com 17 arquivos e 186 testes, lint e build. O **Backend CI** passou com 221 testes, incluindo validação com PostgreSQL.
 
@@ -122,7 +136,8 @@ endpoints. Os contratos detalhados devem ser consultados em
 | Disponibilidades de estudo: listar e criar | **Implementada** para a fatia semanal | Validar conflitos e recuperação contra a API real; decidir se edição/exclusão serão necessárias quando a API não as oferece | Usuário consulta e cria intervalos na semana, entende vazio, erro e conflito `409`, sem intervalo fora da semana | API de disponibilidades; seletor de semana |
 | Sessões de estudo: listar, criar, editar, iniciar, concluir, cancelar e excluir | **Implementada** para as operações atualmente disponíveis: listagem com filtros, consulta de detalhes, criação/edição de planejadas, iniciar/concluir/cancelar respeitando estados, exclusão apenas de planejadas; concorrência bloqueada, incerteza persistente e reconciliação via GET individual; validação integrada ponta a ponta ainda pendente | Validar contra a API real o ciclo completo de estados, reconciliação de exclusão e bloqueio de concorrência; confirmar consistência de situações e ações habilitadas | Usuário consulta, filtra, cria, edita e altera situação de sessões; exclusão permitida somente quando `situacao === 0`; `400`, `404`, `409`, `5xx`, rede e concorrência tratados; `MutationSyncError` evita reenvio de exclusão confirmada | Contratos e regras de ciclo de vida de sessões; confirmação do planejamento |
 | Planejamento semanal: prévia e confirmação | **Implementada** na primeira fatia local | Validar ponta a ponta com API real e concluir revisão de UX, acessibilidade e estados raros | Prévia não persiste; confirmação usa a proposta original; conflito ou erro não reapresenta sucesso nem reenvia payload obsoleto | Demandas, disponibilidades, sessões existentes e decisões do ADR |
-| Concursos públicos | **Não iniciada** | Decidir se a vertical de concursos fará parte da interface concluída e, se fizer, implementar CRUD | Usuário consegue realizar as operações incluídas no escopo, com estados vazio, erro e validação | Decisão de escopo; endpoints de concursos |
+| Descoberta externa de concursos | **Implementada nesta branch** para consulta, filtros, paginação e apresentação de metadados/proveniência | Revisão humana e importação pela interface; validar os estados contra a API real | Usuário consulta e filtra descobertas sem criar automaticamente concursos; proveniência e paginação são apresentadas | Endpoint de descobertas integrado à `main` pela PR #26; proveniência nos contratos integrada pela PR #27 |
+| Gestão de concursos cadastrados internamente | **Não iniciada nesta entrega** | Definir e implementar o escopo de gestão interna em trabalho futuro, se aprovado | Operações internas disponíveis na interface com estados vazio, erro e validação | Decisão de escopo; endpoints de concursos |
 | Disciplinas de edital | **Não iniciada** | Avaliar como fluxo dependente de concurso e implementar ou justificar exclusão | Disciplinas são gerenciáveis dentro de um concurso quando incluídas | Concursos; contratos de disciplinas |
 | Tópicos e subtópicos de edital | **Não iniciada** | Avaliar árvore, ordenação, status, vínculo de disciplina e exclusão em cascata na UX | Usuário consegue consultar e alterar a árvore sem violar as validações da API | Disciplinas; contratos de tópicos; enum textual específico do contrato |
 | Cadernos de estudo | **Não iniciada** | Decidir se cadernos terão uma tela no frontend atual e implementar o conjunto escolhido | Operações incluídas são acessíveis e seus estados são verificáveis | Decisão de escopo; endpoints de cadernos |
@@ -228,8 +243,10 @@ fluxo utilizável e testes correspondentes.
 **Objetivo:** implementar ou encerrar com justificativa os grupos legados de
 organização de concursos e estudos.
 
-**Escopo:** concursos, disciplinas, tópicos/subtópicos e cadernos, somente
-nas operações aprovadas na Fase 0.
+**Escopo:** gestão interna de concursos, disciplinas, tópicos/subtópicos e
+cadernos, somente nas operações aprovadas na Fase 0. A consulta de descobertas
+externas já está implementada nesta branch; revisão e importação pela
+interface continuam pendentes.
 
 **Pré-requisitos:** Fase 0; decisões de navegação; dependências entre
 concurso, disciplina e tópico; definição de como cadernos se relacionam com
@@ -344,6 +361,9 @@ todos os itens forem marcados com evidência:
 ### Frontend e testes
 
 - [`App.tsx`](../src/CadernoAtlas.Web/src/App.tsx)
+- [`ContestDiscoveryPage.tsx`](../src/CadernoAtlas.Web/src/pages/ContestDiscoveryPage.tsx)
+- [`ContestDiscoveryPanel.tsx`](../src/CadernoAtlas.Web/src/features/contest-discovery/ContestDiscoveryPanel.tsx)
+- [`useContestDiscoveries.ts`](../src/CadernoAtlas.Web/src/features/contest-discovery/useContestDiscoveries.ts)
 - [`PlanningPreview.tsx`](../src/CadernoAtlas.Web/src/features/planning/PlanningPreview.tsx)
 - [`ManageDemandsPanel.tsx`](../src/CadernoAtlas.Web/src/features/demands/ManageDemandsPanel.tsx)
 - [`CreateDemandForm.tsx`](../src/CadernoAtlas.Web/src/features/demands/CreateDemandForm.tsx)
@@ -373,6 +393,8 @@ todos os itens forem marcados com evidência:
 - [`useDemandList.test.jsx`](../tests/CadernoAtlas.Web.Tests/hooks/useDemandList.test.jsx)
 - [`useDemandMutations.test.jsx`](../tests/CadernoAtlas.Web.Tests/hooks/useDemandMutations.test.jsx)
 - [`useStudySessions.test.jsx`](../tests/CadernoAtlas.Web.Tests/hooks/useStudySessions.test.jsx)
+- [`contestDiscoveryPanel.test.jsx`](../tests/CadernoAtlas.Web.Tests/contest-discovery/contestDiscoveryPanel.test.jsx)
+- [`useContestDiscoveries.test.jsx`](../tests/CadernoAtlas.Web.Tests/hooks/useContestDiscoveries.test.jsx)
 - [`helpers/`](../tests/CadernoAtlas.Web.Tests/helpers/)
 
 ### API e decisões

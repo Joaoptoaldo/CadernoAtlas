@@ -1,9 +1,9 @@
 # Integração externa de concursos públicos - CadernoAtlas
 
 **Especificação técnica e plano de implementação**
-**Versão:** 2.5
-**Última atualização:** 10/12/2026
-**Status:** Backend implementado na branch `feat/api-concursos-proveniencia`; publicação e revisão da PR pendentes; frontend ainda não implementado.
+**Versão:** 2.6
+**Última atualização:** 11/12/2026
+**Status:** Backend de descoberta/importação integrado à `main` pela PR #26 e proveniência nos contratos da API integrada pela PR #27. A interface de descoberta externa está implementada na branch `feat/web-descoberta-concursos`; revisão humana e importação pela interface continuam pendentes. A gestão dos concursos cadastrados internamente não faz parte desta entrega.
 
 ---
 
@@ -109,9 +109,15 @@ Os requisitos de resiliência e tratamento de falhas exigem que:
 
 ---
 
-## 4. Fluxo funcional implementado no backend
+## 4. Fluxo funcional de descoberta e importação
 
-O fluxo funcional para a descoberta e importação de concursos prevê as seguintes etapas:
+O backend do fluxo de descoberta e importação está implementado e integrado à
+`main`. A interface desta branch cobre somente consulta, filtros, paginação e
+exibição da proveniência; revisão humana e importação pela interface ainda não
+estão disponíveis. A gestão de concursos cadastrados internamente também está
+fora do escopo desta entrega.
+
+O fluxo completo previsto para descoberta e importação contém as etapas:
 
 1. O usuário acessa a área de concursos no CadernoAtlas.
 2. Consulta os concursos já cadastrados no cadastro interno do sistema.
@@ -213,19 +219,25 @@ Devem ser considerados explicitamente os seguintes riscos e limitações:
 
 ## 8. Roadmap
 
-### Concluído na branch de trabalho
+### Backend integrado à `main`
 
-- Adaptador Vagalix.
+- Adaptador Vagalix (PR #26).
 - Consulta e filtragem de descobertas externas.
 - Paginação e metadados de proveniência.
 - Persistência da origem externa em `ConcursoOrigemExterna`.
 - Importação explícita com revisão humana.
 - Proteção contra duplicidade e concorrência.
+- Exposição das referências de proveniência nos contratos da API (PR #27).
+
+### Interface implementada nesta branch
+
+- Consulta do catálogo externo com filtros e paginação.
+- Apresentação dos metadados e da proveniência retornados pela API.
 
 ### Pendente ou evolução futura
 
-- Publicação e revisão da PR do backend.
-- Interface web para descoberta, revisão e importação.
+- Revisão humana dos dados e importação pela interface.
+- Gestão dos concursos cadastrados internamente; fora do escopo desta entrega.
 - Sincronização automática, webhooks e histórico de alterações; são possibilidades futuras, não decisões aprovadas nem funcionalidades implementadas.
 - Avaliação de disciplinas, tópicos, conteúdos programáticos e demais evoluções.
 
@@ -315,14 +327,16 @@ Os health checks existentes `/health/live` e `/health/ready` devem continuar ref
 
 ---
 
-## 14. Mudanças previstas no frontend
+## 14. Interface Web
 
-A interface Web atual deve expor os recursos de concursos e a descoberta externa de forma modular:
+A interface desta branch implementa a consulta de descobertas externas de forma
+modular, com filtros, paginação e exibição dos metadados de proveniência. As
+seguintes capacidades continuam planejadas e não estão implementadas nesta
+entrega:
 
-1. **Descobrir concursos:** lista de descobertas externas, filtros, origem e estado de revisão.
-2. **Detalhe da descoberta:** dados normalizados, link oficial, campos incertos e ações de confirmar/descartar.
-3. **Meus concursos:** reaproveitar o cadastro de concursos existente.
-4. **Cronograma:** eventos por concurso, distinguindo confirmados e pendentes.
+1. **Revisão e importação:** revisar os campos e confirmar explicitamente a importação pela interface.
+2. **Gestão interna:** consultar e gerenciar concursos cadastrados no CadernoAtlas; fora do escopo desta entrega.
+3. **Cronograma:** eventos por concurso, distinguindo confirmados e pendentes.
 
 Estrutura React sugerida:
 
@@ -339,8 +353,9 @@ src/CadernoAtlas.Web/src/features/
 
 | PR | Escopo | Dependência |
 |---|---|---|
-| Backend | Adaptador Vagalix, descoberta filtrada e paginada, metadados de proveniência, persistência da origem, importação explícita e proteção contra duplicidade/concorrência. Implementado na branch de trabalho; publicação e revisão da PR pendentes. | — |
-| Frontend | Interface de descoberta, revisão humana e importação usando a API do CadernoAtlas. Ainda não implementado. | PR do backend publicada/revisada e contratos HTTP estáveis |
+| #26 — Backend | Adaptador Vagalix, descoberta filtrada e paginada, importação explícita e proteção contra duplicidade/concorrência. Integrada à `main`. | — |
+| #27 — Proveniência | Exposição da proveniência nos contratos HTTP dos concursos. Integrada à `main`. | Backend da PR #26 |
+| Branch `feat/web-descoberta-concursos` — Interface | Consulta externa com filtros, paginação e apresentação dos metadados de proveniência. Revisão humana e importação pela interface não estão incluídas; gestão interna de concursos permanece fora do escopo. | PRs #26 e #27 integradas à `main` |
 | Evoluções futuras | Sincronização, eventos de cronograma, histórico de alterações, webhooks e observabilidade adicional, somente após decisões específicas. | Hipóteses; escopo e permissões a validar |
 
 ---
@@ -378,24 +393,26 @@ Nesse caso, manter a arquitetura independente e avaliar outra fonte, sem remover
 
 | ID | Proposta / Decisão | Status / Natureza |
 |---|---|---|
-| D-01 | Integração independente do provedor, com adaptador próprio. | Implementado na branch |
-| D-02 | Revisão humana obrigatória antes da importação definitiva. | Implementado no fluxo de importação do backend |
+| D-01 | Integração independente do provedor, com adaptador próprio. | Implementado no backend integrado à `main` (PR #26) |
+| D-02 | Revisão humana obrigatória antes da importação definitiva. | Validada no fluxo da API; revisão/importação pela interface pendentes |
 | D-03 | Cadastro manual preservado e independente de provedor externo. | Requisito fundamental preservado |
 | D-04 | Avaliação de entidade própria de eventos de cronograma. | Hipótese / Evolução futura condicional |
 | D-05 | Uso de webhooks e inbox persistida. | Hipótese condicional ao suporte do provedor |
 | D-06 | Sincronização periódica por reconciliação. | Hipótese sujeita a custos, limites e termos |
-| D-07 | Utilizar o catálogo de dados abertos Vagalix, preservando licença, atribuição e proveniência dos dados licenciados. | Implementado na branch; limitado aos arquivos declarados sob CC BY 4.0 |
-| D-08 | Persistir `ConcursoOrigemExterna` com código estável `vagalix` e unicidade por `CodigoFonte + IdentificadorExterno`. | Implementado na branch |
-| D-09 | Expor descoberta paginada e importação explícita por contratos da API do CadernoAtlas, sem cadastro automático. | Implementado na branch |
-| D-10 | Expor referências de proveniência nos contratos HTTP dos concursos. | Implementado na branch |
+| D-07 | Utilizar o catálogo de dados abertos Vagalix, preservando licença, atribuição e proveniência dos dados licenciados. | Implementado no backend integrado à `main` (PR #26); limitado aos arquivos declarados sob CC BY 4.0 |
+| D-08 | Persistir `ConcursoOrigemExterna` com código estável `vagalix` e unicidade por `CodigoFonte + IdentificadorExterno`. | Implementado no backend integrado à `main` (PR #26) |
+| D-09 | Expor descoberta paginada e importação explícita por contratos da API do CadernoAtlas, sem cadastro automático. | Implementado no backend integrado à `main` (PR #26) |
+| D-10 | Expor referências de proveniência nos contratos HTTP dos concursos. | Implementado e integrado à `main` (PR #27) |
 
-As decisões implementadas descrevem o escopo atual do backend; não aprovam sincronização automática, webhooks, histórico ou outras evoluções futuras.
+As decisões implementadas descrevem o escopo do backend e da consulta de
+descobertas na interface; não aprovam sincronização automática, webhooks,
+histórico ou outras evoluções futuras.
 
 ---
 
 ## 19. Estado atual da implementação
 
-**Data de referência:** 10/12/2026
+**Data de referência:** 11/12/2026
 
 ### 19.1 Backend implementado
 
@@ -458,7 +475,8 @@ A data da prova pode ser sugerida pela fonte, mas o valor enviado pelo usuário 
 
 Não fazem parte da implementação atual:
 
-- Interface React para descoberta e importação.
+- Revisão humana dos dados e importação pela interface Web.
+- Gestão dos concursos cadastrados internamente pela interface; fora do escopo desta entrega.
 - Sincronização automática de concursos.
 - Histórico de alterações externas.
 - Webhooks.
@@ -467,7 +485,20 @@ Não fazem parte da implementação atual:
 
 A evolução dessas funcionalidades dependerá de novas decisões arquiteturais e validações.
 
-### 19.7 Validação técnica
+### 19.7 Testes da interface nesta branch
+
+A branch inclui testes para o painel e para o hook de descoberta:
+
+- `tests/CadernoAtlas.Web.Tests/contest-discovery/contestDiscoveryPanel.test.jsx`
+  cobre apresentação de resultados e metadados, paginação, estados vazios e
+  estados de erro/carregamento.
+- `tests/CadernoAtlas.Web.Tests/hooks/useContestDiscoveries.test.jsx`
+  cobre consulta, filtros, paginação e tratamento das respostas da API.
+
+Esses testes validam a interface de consulta; não cobrem revisão humana nem
+importação pela interface, que continuam pendentes.
+
+### 19.8 Validação técnica do backend
 
 A implementação backend foi validada por compilação e suíte automatizada.
 
@@ -478,4 +509,6 @@ Validação técnica registrada para a implementação backend:
 - Testadas também a unicidade, a chave estrangeira e a exclusão em cascata.
 - `git diff --check` passou.
 
-Essa validação não altera o status de publicação/revisão pendente da PR nem indica que o frontend esteja implementado.
+Essa validação é referente ao backend integrado à `main` pelas PRs #26 e #27.
+Não comprova a conclusão da revisão/importação pela interface nem da gestão de
+concursos cadastrados internamente.
