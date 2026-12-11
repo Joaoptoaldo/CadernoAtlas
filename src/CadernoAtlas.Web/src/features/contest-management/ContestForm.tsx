@@ -22,6 +22,7 @@ interface ContestFormBaseProps {
   onCancel: () => void
   onReconcile: () => Promise<void>
   onAcceptPossibleMatch: () => void
+  onStopTracking: () => void
 }
 
 export type ContestFormProps =
@@ -136,6 +137,7 @@ export default function ContestForm(props: ContestFormProps) {
     onCancel,
     onReconcile,
     onAcceptPossibleMatch,
+    onStopTracking,
   } = props
 
   const initialValue = mode === 'edit'
@@ -517,6 +519,22 @@ export default function ContestForm(props: ContestFormProps) {
               {isReconciling
                 ? 'Consultando...'
                 : 'Consultar antes de tentar novamente'}
+            </button>
+
+            <p className="contest-management-form-note">
+              Encerrar o acompanhamento não cancela a operação original nem altera
+              os dados no servidor. Ela pode ter sido aplicada mesmo sem confirmação.
+              Uma nova tentativa pode gerar um cadastro duplicado ou sobrescrever
+              dados. Consulte a lista antes de iniciar outra operação.
+            </p>
+
+            <button
+              className="button button-secondary"
+              type="button"
+              disabled={isReconciling}
+              onClick={onStopTracking}
+            >
+              Encerrar acompanhamento e voltar à lista
             </button>
           </div>
         )}

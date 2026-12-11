@@ -25,6 +25,7 @@ interface ContestManagementPanelProps {
   onCancelForm: () => void
   onReconcile: () => Promise<void>
   onAcceptPossibleMatch: () => ConcursoGerenciado | null
+  onStopTracking: () => void
 }
 
 function normalizeSearch(value: string): string {
@@ -172,9 +173,11 @@ function ExternalOrigin({
 function ContestDetails({
   contest,
   onEdit,
+  isEditDisabled,
 }: {
   contest: ConcursoGerenciado
   onEdit: () => void
+  isEditDisabled: boolean
 }) {
   const hasExternalOrigins = contest.origensExternas.length > 0
 
@@ -262,6 +265,7 @@ function ContestDetails({
           className="button button-secondary"
           type="button"
           onClick={onEdit}
+          disabled={isEditDisabled}
         >
           Editar concurso
         </button>
@@ -284,6 +288,7 @@ export default function ContestManagementPanel({
   onCancelForm,
   onReconcile,
   onAcceptPossibleMatch,
+  onStopTracking,
 }: ContestManagementPanelProps) {
   const [searchTerm, setSearchTerm] = useState('')
   const [selectedContestId, setSelectedContestId] = useState<number | null>(null)
@@ -339,6 +344,7 @@ export default function ContestManagementPanel({
             type="button"
             onClick={onStartCreate}
             disabled={
+              state.status !== 'success' ||
               state.data === null ||
               formMode !== null ||
               isSubmitting ||
@@ -492,6 +498,7 @@ export default function ContestManagementPanel({
                 onCancel={onCancelForm}
                 onReconcile={onReconcile}
                 onAcceptPossibleMatch={handleAcceptPossibleMatch}
+                onStopTracking={onStopTracking}
               />
             )}
 
@@ -506,6 +513,7 @@ export default function ContestManagementPanel({
                 onCancel={onCancelForm}
                 onReconcile={onReconcile}
                 onAcceptPossibleMatch={handleAcceptPossibleMatch}
+                onStopTracking={onStopTracking}
               />
             )}
 
@@ -513,6 +521,7 @@ export default function ContestManagementPanel({
               <ContestDetails
                 contest={selectedContest}
                 onEdit={() => onStartEdit(selectedContest)}
+                isEditDisabled={state.status !== 'success'}
               />
             )}
 

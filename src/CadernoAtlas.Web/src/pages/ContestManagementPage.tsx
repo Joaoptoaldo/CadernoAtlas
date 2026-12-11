@@ -28,12 +28,16 @@ export default function ContestManagementPage({
     useState<ConcursoGerenciado | null>(null)
 
   function startCreate(): void {
+    if (state.status !== 'success') return
+
     mutations.reset()
     setEditingContest(null)
     setFormMode('create')
   }
 
   function startEdit(contest: ConcursoGerenciado): void {
+    if (state.status !== 'success') return
+
     mutations.reset()
     setEditingContest(contest)
     setFormMode('edit')
@@ -77,6 +81,16 @@ export default function ContestManagementPage({
     return contest
   }
 
+  function handleStopTracking(): void {
+    const stopped = mutations.stopTrackingUncertainMutation()
+
+    if (!stopped) return
+
+    setFormMode(null)
+    setEditingContest(null)
+    retry()
+  }
+
   function handleCancelForm(): void {
     mutations.reset()
 
@@ -111,6 +125,7 @@ export default function ContestManagementPage({
         onCancelForm={handleCancelForm}
         onReconcile={handleReconcile}
         onAcceptPossibleMatch={handleAcceptPossibleMatch}
+        onStopTracking={handleStopTracking}
       />
 
       <footer className="page-footer">

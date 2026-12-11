@@ -32,6 +32,7 @@ function renderForm(props = {}) {
       isReconciling={false}
       onReconcile={vi.fn()}
       onAcceptPossibleMatch={vi.fn()}
+      onStopTracking={vi.fn()}
       onSubmit={vi.fn()}
       onCancel={vi.fn()}
       {...props}
@@ -383,5 +384,35 @@ describe('ContestForm', () => {
 
     expect(onAcceptPossibleMatch).toHaveBeenCalledTimes(1)
     expect(onSubmit).not.toHaveBeenCalled()
+  })
+
+  it('permite encerrar o acompanhamento após alertar sobre o risco', () => {
+    const onStopTracking = vi.fn()
+
+    renderForm({
+      mode: 'create',
+      mutationState: {
+        status: 'uncertain',
+        mode: 'create',
+        message: 'O cadastro ainda não foi confirmado.',
+      },
+      onStopTracking,
+    })
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Encerrar o acompanhamento não cancela a operação original nem altera os dados no servidor.',
+    )
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Uma nova tentativa pode gerar um cadastro duplicado ou sobrescrever dados.',
+    )
+
+    const stopButton = screen.getByRole('button', {
+      name: 'Encerrar acompanhamento e voltar à lista',
+    })
+    expect(stopButton).toBeEnabled()
+    expect(stopButton.closest('fieldset')).toBeNull()
+    fireEvent.click(stopButton)
+
+    expect(onStopTracking).toHaveBeenCalledTimes(1)
   })
 })

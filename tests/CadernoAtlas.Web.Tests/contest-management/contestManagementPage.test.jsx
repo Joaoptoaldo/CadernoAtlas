@@ -84,6 +84,7 @@ function makeMutations(overrides = {}) {
     createContest: vi.fn().mockResolvedValue(contests[1]),
     updateContest: vi.fn().mockResolvedValue(contests[0]),
     reconcile: vi.fn().mockResolvedValue(contests[0]),
+    stopTrackingUncertainMutation: vi.fn().mockReturnValue(true),
     reset: vi.fn(),
     ...overrides,
   }
@@ -262,6 +263,49 @@ describe('ContestManagementPage', () => {
     ).not.toBeInTheDocument()
   })
 
+  it('desabilita novas operações durante a atualização e mantém os dados consultáveis', () => {
+    renderPage(makeState({ status: 'loading' }))
+
+    expect(
+      screen.getByRole('button', { name: 'Cadastrar concurso' }),
+    ).toBeDisabled()
+
+    fireEvent.click(
+      screen.getAllByRole('button', { name: 'Ver detalhes' })[0],
+    )
+
+    const details = screen.getByRole('region', {
+      name: 'Concurso Nacional Unificado',
+    })
+    expect(details).toBeInTheDocument()
+    expect(
+      within(details).getByRole('button', { name: 'Editar concurso' }),
+    ).toBeDisabled()
+  })
+
+  it('desabilita novas operações após falha da atualização e mantém os dados consultáveis', () => {
+    renderPage(makeState({
+      status: 'error',
+      error: 'Falha ao atualizar concursos.',
+    }))
+
+    expect(
+      screen.getByRole('button', { name: 'Cadastrar concurso' }),
+    ).toBeDisabled()
+
+    fireEvent.click(
+      screen.getAllByRole('button', { name: 'Ver detalhes' })[0],
+    )
+
+    const details = screen.getByRole('region', {
+      name: 'Concurso Nacional Unificado',
+    })
+    expect(details).toBeInTheDocument()
+    expect(
+      within(details).getByRole('button', { name: 'Editar concurso' }),
+    ).toBeDisabled()
+  })
+
   it('permite tentar novamente depois de uma falha inicial', () => {
     const { onRetry } = renderPage({
       status: 'error',
@@ -314,6 +358,70 @@ describe('ContestManagementPage', () => {
         name: 'Formulário de cadastro de concurso',
       }),
     ).not.toBeInTheDocument()
+  })
+
+  it('encerra o formulário e atualiza a lista ao liberar o acompanhamento incerto', () => {
+    const mutations = makeMutations({
+      state: {
+        status: 'uncertain',
+        mode: 'create',
+        message: 'O cadastro ainda não foi confirmado.',
+      },
+    })
+    const { onRetry } = renderPage(makeState(), mutations)
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Cadastrar concurso' }),
+    )
+
+    expect(
+      screen.getByRole('form', {
+        name: 'Formulário de cadastro de concurso',
+      }),
+    ).toBeInTheDocument()
+
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Encerrar acompanhamento e voltar à lista',
+      }),
+    )
+
+    expect(mutations.stopTrackingUncertainMutation).toHaveBeenCalledTimes(1)
+    expect(
+      screen.queryByRole('form', {
+        name: 'Formulário de cadastro de concurso',
+      }),
+    ).not.toBeInTheDocument()
+    expect(onRetry).toHaveBeenCalledTimes(1)
+  })
+
+  it('mantém o formulário aberto quando não consegue liberar o acompanhamento', () => {
+    const mutations = makeMutations({
+      state: {
+        status: 'uncertain',
+        mode: 'create',
+        message: 'O cadastro ainda não foi confirmado.',
+      },
+      stopTrackingUncertainMutation: vi.fn().mockReturnValue(false),
+    })
+    const { onRetry } = renderPage(makeState(), mutations)
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Cadastrar concurso' }),
+    )
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Encerrar acompanhamento e voltar à lista',
+      }),
+    )
+
+    expect(mutations.stopTrackingUncertainMutation).toHaveBeenCalledTimes(1)
+    expect(
+      screen.getByRole('form', {
+        name: 'Formulário de cadastro de concurso',
+      }),
+    ).toBeInTheDocument()
+    expect(onRetry).not.toHaveBeenCalled()
   })
 
   it('abre a edição do concurso selecionado e salva pelo identificador correto', async () => {
