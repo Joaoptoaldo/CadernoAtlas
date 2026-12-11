@@ -1,7 +1,7 @@
 # Integração externa de concursos públicos - CadernoAtlas
 
 **Especificação técnica e plano de implementação**
-**Versão:** 2.7
+**Versão:** 2.8
 **Última atualização:** 11/12/2026
 **Status:** Backend de descoberta/importação integrado à `main` pela PR #26 e proveniência nos contratos da API integrada pela PR #27. A descoberta externa pela interface, incluindo revisão humana, importação explícita e identificação de concursos já importados, foi integrada à `main` pelas PRs #28 e #29. A gestão interna de concursos está implementada na branch `feat/web-gerenciar-concursos`; exclusão, disciplinas e tópicos não estão incluídos. Sincronização automática permanece como evolução futura.
 
@@ -119,11 +119,15 @@ indevida. Resultados incertos exigem reconciliação antes de uma nova tentativa
 respostas HTTP 503 são tratadas como erro conhecido e podem ser tentadas
 novamente manualmente, sem reconciliação automática.
 
-A gestão interna de concursos também está disponível na interface, com consulta,
-pesquisa, visualização de detalhes, cadastro e edição, preservando a
-proveniência. Não inclui exclusão de concursos nem gerenciamento de disciplinas
-ou tópicos. Sincronização automática, eventos de cronograma e histórico de
-alterações continuam como evoluções futuras.
+A gestão interna de concursos também está disponível na interface, com
+consulta, pesquisa, visualização de detalhes, cadastro e edição, preservando
+a proveniência. Nas operações com resultado incerto, o usuário pode tentar
+reconciliar o resultado ou encerrar explicitamente o acompanhamento local.
+O encerramento não cancela nem desfaz a operação no servidor; uma nova
+tentativa pode gerar duplicidade ou sobrescrever dados. A interface apresenta
+um aviso antes dessa decisão. Não inclui exclusão de concursos nem
+gerenciamento de disciplinas ou tópicos. Sincronização automática, eventos
+de cronograma e histórico de alterações continuam como evoluções futuras.
 
 O fluxo completo previsto para descoberta e importação contém as etapas:
 
@@ -243,12 +247,15 @@ Devem ser considerados explicitamente os seguintes riscos e limitações:
 - Apresentação dos metadados e da proveniência retornados pela API.
 - Revisão humana dos dados e confirmação explícita da importação.
 - Identificação de concursos já importados.
-- Reconciliação obrigatória antes de repetir uma tentativa com resultado incerto.
+- Reconciliação obrigatória antes de repetir uma tentativa de importação externa com resultado incerto.
 - Descoberta externa integrada à `main` pelas PRs #28 e #29.
 - Gestão interna dos concursos cadastrados: consulta, pesquisa, visualização
   de detalhes, cadastro e edição, preservando a proveniência dos registros
   importados.
 - Reconciliação de resultados incertos nas operações de cadastro e edição.
+- Encerramento explícito do acompanhamento de mutações internas incertas,
+  com aviso de que a operação original pode ter sido aplicada e de que
+  uma nova tentativa pode gerar duplicidade ou sobrescrever dados.
 
 ### Pendente ou evolução futura
 
@@ -536,14 +543,16 @@ interna.
   cobre consulta das origens importadas, repetição após falha e atualização
   local após importação/reconciliação.
 - `tests/CadernoAtlas.Web.Tests/contest-management/contestForm.test.jsx`
-  cobre cadastro, edição, validação dos campos, normalização, erros e
-  prevenção de submissões duplicadas.
+  cobre cadastro, edição, validação dos campos, normalização, erros,
+  prevenção de submissões duplicadas e aviso para encerramento do
+  acompanhamento incerto.
 - `tests/CadernoAtlas.Web.Tests/contest-management/contestManagementPage.test.jsx`
   cobre listagem, pesquisa, detalhes, proveniência, links externos,
-  carregamento, estados vazios, cadastro e edição.
+  carregamento, estados vazios, cadastro, edição e bloqueio de mutações
+  durante atualização ou falha da consulta.
 - `tests/CadernoAtlas.Web.Tests/contest-management/useContestManagementMutations.test.jsx`
-  cobre cadastro, atualização, concorrência, resultados incertos e
-  reconciliação.
+  cobre cadastro, atualização, concorrência, resultados incertos,
+  reconciliação e encerramento explícito do acompanhamento.
 - `tests/CadernoAtlas.Web.Tests/hooks/useContestManagement.test.jsx`
   cobre consulta, cancelamento de requisições, atualização, retry e
   descarte de respostas obsoletas.
