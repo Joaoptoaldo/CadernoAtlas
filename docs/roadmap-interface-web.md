@@ -79,11 +79,14 @@ confirmadas ou quando o resultado de uma mutação pode ser incerto. Exclusão (
 **Implementada — gestão de sessões de estudo:** a interface lista sessões com filtros por situação e período, consulta detalhes, cria e edita sessões planejadas, inicia, conclui e cancela respeitando as situações permitidas pela API, e exclui somente sessões planejadas. Concorrência entre mutações é bloqueada; resultados incertos (falha de rede, timeout, 5xx) registram incerteza persistente e exigem reconciliação via consulta individual (GET) antes de nova tentativa; exclusão confirmada com falha na atualização da lista gera `MutationSyncError` sem repetir o DELETE.
 
 **Implementada nesta branch — descoberta externa de concursos:** a navegação
-inclui uma tela de consulta ao catálogo externo com filtros, paginação e
-apresentação dos metadados e da proveniência retornados pela API. A tela apenas
-consulta e exibe descobertas; revisão humana e importação pela interface ainda
-estão pendentes. A gestão dos concursos já cadastrados internamente também não
-faz parte desta entrega.
+inclui consulta ao catálogo externo com filtros, paginação e apresentação dos
+metadados e da proveniência. O usuário pode revisar os dados pré-preenchidos e
+confirmar explicitamente a importação; a interface também identifica concursos
+já importados. Não há cadastro automático. Resultados incertos exigem
+reconciliação antes de uma nova tentativa; HTTP 503 é tratado como erro
+conhecido e permite nova tentativa manual sem reconciliação. A gestão dos
+concursos cadastrados internamente continua fora do escopo; sincronização
+automática permanece como evolução futura.
 
 **Parcial — qualidade de interface:** o código possui navegação entre
 planejamento, demandas, sessões e descoberta de concursos, link para pular ao
@@ -100,17 +103,20 @@ Os testes de interface estão organizados em
 - `availability/` — `availability.test.jsx`
 - `planning/` — `planning.test.jsx`
 - `study-sessions/` — `StudySessions.list.test.jsx`, `StudySessions.create.test.jsx`, `StudySessions.transitions.test.jsx`, `StudySessions.delete.test.jsx`, `StudySessions.reconciliation.test.jsx`, `helpers/studySessionFixtures.js`
-- `contest-discovery/` — `contestDiscoveryPanel.test.jsx`
-- `hooks/` — `apiClient.test.jsx`, `useDemandList.test.jsx`, `useDemandMutations.test.jsx`, `useStudySessions.test.jsx`, `useContestDiscoveries.test.jsx`
+- `contest-discovery/` — `contestDiscoveryPanel.test.jsx`, `contestDiscoveryPage.test.jsx`, `contestImportForm.test.jsx`
+- `hooks/` — `apiClient.test.jsx`, `useDemandList.test.jsx`, `useDemandMutations.test.jsx`, `useStudySessions.test.jsx`, `useContestDiscoveries.test.jsx`, `useContestImport.test.jsx`, `useImportedContestOrigins.test.jsx`
 - Infraestrutura compartilhada em [`helpers/`](../tests/CadernoAtlas.Web.Tests/helpers/)
 
 Os testes cobrem os fluxos de disponibilidade, demandas, tarefas, planejamento,
 sessões de estudo (listagem, filtros, criação, edição, transições de situação,
 exclusão de planejadas, concorrência, resultados incertos e reconciliação via
-GET individual) e descoberta de concursos (consulta, filtros, paginação e
-estados de carregamento/erro). São evidências de comportamento da
-implementação, não uma afirmação de que todos os critérios deste roadmap já
-foram atendidos.
+GET individual) e descoberta de concursos (consulta, filtros, paginação,
+revisão humana, confirmação explícita, identificação de concursos importados,
+tratamento de falhas conhecidas/incertas e reconciliação). Os testes da
+importação cobrem que HTTP 503 resulte em erro conhecido, sem GET automático,
+e permita nova tentativa manual; resultados incertos permanecem bloqueados até
+reconciliação. São evidências de comportamento da implementação, não uma
+afirmação de que todos os critérios deste roadmap já foram atendidos.
 
 Em 08/11/2026, o **Frontend CI** passou com 17 arquivos e 186 testes, lint e build. O **Backend CI** passou com 221 testes, incluindo validação com PostgreSQL.
 
@@ -136,8 +142,8 @@ endpoints. Os contratos detalhados devem ser consultados em
 | Disponibilidades de estudo: listar e criar | **Implementada** para a fatia semanal | Validar conflitos e recuperação contra a API real; decidir se edição/exclusão serão necessárias quando a API não as oferece | Usuário consulta e cria intervalos na semana, entende vazio, erro e conflito `409`, sem intervalo fora da semana | API de disponibilidades; seletor de semana |
 | Sessões de estudo: listar, criar, editar, iniciar, concluir, cancelar e excluir | **Implementada** para as operações atualmente disponíveis: listagem com filtros, consulta de detalhes, criação/edição de planejadas, iniciar/concluir/cancelar respeitando estados, exclusão apenas de planejadas; concorrência bloqueada, incerteza persistente e reconciliação via GET individual; validação integrada ponta a ponta ainda pendente | Validar contra a API real o ciclo completo de estados, reconciliação de exclusão e bloqueio de concorrência; confirmar consistência de situações e ações habilitadas | Usuário consulta, filtra, cria, edita e altera situação de sessões; exclusão permitida somente quando `situacao === 0`; `400`, `404`, `409`, `5xx`, rede e concorrência tratados; `MutationSyncError` evita reenvio de exclusão confirmada | Contratos e regras de ciclo de vida de sessões; confirmação do planejamento |
 | Planejamento semanal: prévia e confirmação | **Implementada** na primeira fatia local | Validar ponta a ponta com API real e concluir revisão de UX, acessibilidade e estados raros | Prévia não persiste; confirmação usa a proposta original; conflito ou erro não reapresenta sucesso nem reenvia payload obsoleto | Demandas, disponibilidades, sessões existentes e decisões do ADR |
-| Descoberta externa de concursos | **Implementada nesta branch** para consulta, filtros, paginação e apresentação de metadados/proveniência | Revisão humana e importação pela interface; validar os estados contra a API real | Usuário consulta e filtra descobertas sem criar automaticamente concursos; proveniência e paginação são apresentadas | Endpoint de descobertas integrado à `main` pela PR #26; proveniência nos contratos integrada pela PR #27 |
-| Gestão de concursos cadastrados internamente | **Não iniciada nesta entrega** | Definir e implementar o escopo de gestão interna em trabalho futuro, se aprovado | Operações internas disponíveis na interface com estados vazio, erro e validação | Decisão de escopo; endpoints de concursos |
+| Descoberta externa de concursos | **Implementada nesta branch**: consulta, filtros, paginação, proveniência, revisão humana, importação explícita e identificação de origens já importadas | Validar os estados contra a API real e revisar a experiência em navegador real | Consulta não cria cadastros automaticamente; o usuário revisa e confirma; duplicidade é identificada; resultado incerto exige reconciliação antes de nova tentativa | GET `/api/concursos/descobertas`; GET `/api/concursos` para identificação/reconciliação; POST `/api/concursos/descobertas/{identificadorExterno}/importar`; endpoints integrados pelas PRs #26 e #27 |
+| Gestão de concursos cadastrados internamente | **Fora do escopo desta entrega** | Definir e implementar gestão interna em trabalho futuro, se aprovada | Operações internas disponíveis na interface com estados vazio, erro e validação, caso incluídas futuramente | Decisão de escopo; endpoints de concursos |
 | Disciplinas de edital | **Não iniciada** | Avaliar como fluxo dependente de concurso e implementar ou justificar exclusão | Disciplinas são gerenciáveis dentro de um concurso quando incluídas | Concursos; contratos de disciplinas |
 | Tópicos e subtópicos de edital | **Não iniciada** | Avaliar árvore, ordenação, status, vínculo de disciplina e exclusão em cascata na UX | Usuário consegue consultar e alterar a árvore sem violar as validações da API | Disciplinas; contratos de tópicos; enum textual específico do contrato |
 | Cadernos de estudo | **Não iniciada** | Decidir se cadernos terão uma tela no frontend atual e implementar o conjunto escolhido | Operações incluídas são acessíveis e seus estados são verificáveis | Decisão de escopo; endpoints de cadernos |
@@ -244,9 +250,10 @@ fluxo utilizável e testes correspondentes.
 organização de concursos e estudos.
 
 **Escopo:** gestão interna de concursos, disciplinas, tópicos/subtópicos e
-cadernos, somente nas operações aprovadas na Fase 0. A consulta de descobertas
-externas já está implementada nesta branch; revisão e importação pela
-interface continuam pendentes.
+cadernos, somente nas operações aprovadas na Fase 0. Consulta, revisão humana
+e importação explícita de descobertas externas já estão implementadas nesta
+branch. A gestão interna de concursos permanece fora do escopo desta entrega;
+sincronização automática é evolução futura.
 
 **Pré-requisitos:** Fase 0; decisões de navegação; dependências entre
 concurso, disciplina e tópico; definição de como cadernos se relacionam com

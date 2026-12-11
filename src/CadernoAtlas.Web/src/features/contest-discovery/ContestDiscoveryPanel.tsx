@@ -1,10 +1,18 @@
+import { useEffect, useRef } from 'react'
 import EmptyState from '../../components/ui/EmptyState'
 import StatusMessage from '../../components/ui/StatusMessage'
+import ContestImportForm from './ContestImportForm'
 import type {
   ConcursoDescoberto,
   ContestDiscoveryFilters,
   ContestDiscoveryLoadState,
 } from './contestDiscoveryTypes'
+import type {
+  ConcursoResponse,
+  ContestImportState,
+  ImportarConcursoDescobertoRequest,
+} from './contestImportTypes'
+import type { ImportedContestOriginsState } from './useImportedContestOrigins'
 
 interface ContestDiscoveryPanelProps {
   filters: ContestDiscoveryFilters
@@ -14,6 +22,21 @@ interface ContestDiscoveryPanelProps {
   clearFilters: () => void
   goToPage: (page: number) => void
   retry: () => void
+  selectedContest: ConcursoDescoberto | null
+  importState: ContestImportState
+  isImportSubmitting: boolean
+  isReconciling: boolean
+  selectionBlockReason: string | null
+  importedIdentifiers: ReadonlySet<string>
+  importedOriginsState: ImportedContestOriginsState
+  onRetryImportedOrigins: () => void
+  onSelectContest: (concurso: ConcursoDescoberto) => void
+  onImport: (
+    identificadorExterno: string,
+    request: ImportarConcursoDescobertoRequest,
+  ) => Promise<ConcursoResponse>
+  onReconcile: () => Promise<ConcursoResponse | null>
+  onCancelImport: () => void
 }
 
 const currencyFormatter = new Intl.NumberFormat('pt-BR', {
@@ -87,7 +110,19 @@ function formatLocation(concurso: ConcursoDescoberto): string {
   return concurso.cidade ?? concurso.uf ?? 'Localidade não informada'
 }
 
-function ConcursoCard({ concurso }: { concurso: ConcursoDescoberto }) {
+function ConcursoCard({
+  concurso,
+  selectionBlocked,
+  selected,
+  imported,
+  onSelectContest,
+}: {
+  concurso: ConcursoDescoberto
+  selectionBlocked: boolean
+  selected: boolean
+  imported: boolean
+  onSelectContest: (concurso: ConcursoDescoberto) => void
+}) {
   return (
     <article className="contest-discovery-card">
       <div className="contest-discovery-card-heading">
@@ -145,6 +180,28 @@ function ConcursoCard({ concurso }: { concurso: ConcursoDescoberto }) {
           )}
         </div>
       )}
+
+      <div className="contest-discovery-card-actions">
+        {imported ? (
+          <span
+            className="contest-discovery-imported-badge"
+            role="status"
+          >
+            Já importado
+          </span>
+        ) : (
+          <button
+            className="button button-secondary contest-discovery-review-button"
+            type="button"
+            aria-pressed={selected}
+            aria-describedby={selectionBlocked ? 'contest-import-selection-lock' : undefined}
+            disabled={selectionBlocked}
+            onClick={() => onSelectContest(concurso)}
+          >
+            Revisar para importar
+          </button>
+        )}
+      </div>
     </article>
   )
 }
@@ -157,8 +214,47 @@ export default function ContestDiscoveryPanel({
   clearFilters,
   goToPage,
   retry,
+  selectedContest,
+  importState,
+  isImportSubmitting,
+  isReconciling,
+  selectionBlockReason,
+  importedIdentifiers,
+  importedOriginsState,
+  onRetryImportedOrigins,
+  onSelectContest,
+  onImport,
+  onReconcile,
+  onCancelImport,
 }: ContestDiscoveryPanelProps) {
   const hasFilters = Object.values(filters).some((value) => value.trim().length > 0)
+  const selectionBlocked = selectionBlockReason !== null
+  const importFormRef = useRef<HTMLDivElement | null>(null)
+  const selectedImportIsComplete =
+    selectedContest !== null &&
+    (
+      importState.status === 'success' ||
+      importState.status === 'already-imported' ||
+      importState.status === 'reconciled'
+    ) &&
+    importState.concurso.origensExternas.some(
+      (origem) =>
+        origem.codigoFonte === 'vagalix' &&
+        origem.identificadorExterno === selectedContest.identificadorExterno,
+    )
+
+  const canShowImportForm =
+    selectedContest !== null &&
+    importedOriginsState.status === 'success' &&
+    (
+      !importedIdentifiers.has(selectedContest.identificadorExterno) ||
+      selectedImportIsComplete
+    )
+
+  useEffect(() => {
+    if (!selectedContest) return
+    importFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }, [selectedContest])
 
   return (
     <section className="panel contest-discovery-panel" aria-labelledby="contest-discovery-panel-title">
@@ -171,6 +267,36 @@ export default function ContestDiscoveryPanel({
           </p>
         </div>
       </div>
+
+      {selectionBlockReason && (
+        <p
+          id="contest-import-selection-lock"
+          className="contest-discovery-selection-lock"
+          role="status"
+        >
+          {selectionBlockReason}
+        </p>
+      )}
+
+      {(importedOriginsState.status === 'idle' ||
+        importedOriginsState.status === 'loading') && (
+        <p role="status" className="contest-discovery-selection-lock">
+          Verificando os concursos já cadastrados...
+        </p>
+      )}
+
+      {importedOriginsState.status === 'error' && (
+        <div className="contest-discovery-selection-lock" role="alert">
+          <p>{importedOriginsState.error}</p>
+          <button
+            className="button button-secondary"
+            type="button"
+            onClick={onRetryImportedOrigins}
+          >
+            Tentar verificar novamente
+          </button>
+        </div>
+      )}
 
       <form
         className="contest-discovery-filters"
@@ -290,7 +416,14 @@ export default function ContestDiscoveryPanel({
           ) : (
             <section className="contest-discovery-list" aria-label="Resultados da descoberta de concursos">
               {state.data.concursos.map((concurso) => (
-                <ConcursoCard key={concurso.identificadorExterno} concurso={concurso} />
+                <ConcursoCard
+                  key={concurso.identificadorExterno}
+                  concurso={concurso}
+                  selectionBlocked={selectionBlocked}
+                  selected={selectedContest?.identificadorExterno === concurso.identificadorExterno}
+                  imported={importedIdentifiers.has(concurso.identificadorExterno)}
+                  onSelectContest={onSelectContest}
+                />
               ))}
             </section>
           )}
@@ -317,6 +450,21 @@ export default function ContestDiscoveryPanel({
             </nav>
           )}
         </>
+      )}
+
+      {canShowImportForm && selectedContest && (
+        <div ref={importFormRef} className="contest-import-form-anchor">
+          <ContestImportForm
+            key={selectedContest.identificadorExterno}
+            concurso={selectedContest}
+            state={importState}
+            isSubmitting={isImportSubmitting}
+            isReconciling={isReconciling}
+            onImport={onImport}
+            onReconcile={onReconcile}
+            onCancel={onCancelImport}
+          />
+        </div>
       )}
     </section>
   )
