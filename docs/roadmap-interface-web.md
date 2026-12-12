@@ -110,15 +110,34 @@ responsividade e comportamento em um navegador real.
 
 Os testes de interface estão organizados em
 [`tests/CadernoAtlas.Web.Tests/`](../tests/CadernoAtlas.Web.Tests/) com a seguinte estrutura:
-- `demands/` — `demands.list.test.jsx`, `demands.create.test.jsx`, `demands.edit.test.jsx`
-- `demand-tasks/` — `demandTasks.list.test.jsx`, `demandTasks.create.test.jsx`, `demandTasks.edit.test.jsx`
+- `demands/` — `demands.test.jsx`
+- `demand-tasks/` — `demandTasks.test.jsx`
 - `availability/` — `availability.test.jsx`
 - `planning/` — `planning.test.jsx`
-- `study-sessions/` — `StudySessions.list.test.jsx`, `StudySessions.create.test.jsx`, `StudySessions.transitions.test.jsx`, `StudySessions.delete.test.jsx`, `StudySessions.reconciliation.test.jsx`, `helpers/studySessionFixtures.js`
-- `contest-discovery/` — `contestDiscoveryPanel.test.jsx`, `contestDiscoveryPage.test.jsx`, `contestImportForm.test.jsx`
-- `contest-management/` — `contestForm.test.jsx`, `contestManagementPage.test.jsx`, `useContestManagementMutations.test.jsx`
-- `hooks/` — `apiClient.test.jsx`, `useDemandList.test.jsx`, `useDemandMutations.test.jsx`, `useStudySessions.test.jsx`, `useContestDiscoveries.test.jsx`, `useContestImport.test.jsx`, `useImportedContestOrigins.test.jsx`, `useContestManagement.test.jsx`
+- `study-sessions/` — `StudySessions.list.test.jsx`, `StudySessions.create.test.jsx`, `StudySessions.transitions.test.jsx`, `StudySessions.delete.test.jsx`, `StudySessions.reconciliation.test.jsx`, `helpers.jsx`
+- `contest-discovery/` — `contestDiscoveryUi.test.jsx`
+- `contest-management/` — `contestManagementUi.test.jsx`, `contestManagementHooks.test.jsx`
+- `contest-disciplines/` — `contestDisciplinesPanel.test.jsx`, `contestDisciplinesIntegration.test.jsx`
+- `contest-topics/` — `contestTopicsPanel.test.jsx`, `contestTopicsIntegration.test.jsx`, `contestTopicTree.test.jsx`
+- `hooks/` — `contestDiscoveryHooks.test.jsx`, `useDemandList.test.jsx`, `useDemandMutations.test.jsx`, `useStudySessions.test.jsx`, `useStudySessionsData.test.jsx`, `useContestDisciplines.test.jsx`, `useContestDisciplineMutations.test.jsx`, `useContestDisciplineUncertain.test.jsx`, `useContestTopics.test.jsx`, `useContestTopicMutations.test.jsx`, `useContestTopicUncertainDeletions.test.jsx`
 - Infraestrutura compartilhada em [`helpers/`](../tests/CadernoAtlas.Web.Tests/helpers/)
+  (`fetchMocks.js` e `renderApp.jsx`)
+
+Em 12/12/2026, a suíte foi simplificada sem alterar código de produção:
+44 arquivos e 739 testes (844.057 bytes com helpers) passaram a 28 arquivos e
+285 testes (321.384 bytes, redução de 61,9%). A redução veio de consolidar a
+mesma regra testada em hook, painel e integração em uma única camada, fundir
+cenários sequenciais de resultado incerto, parametrizar casos equivalentes e
+remover verificações de apresentação repetidas e opções mortas do mock de API.
+Foram preservadas as garantias de operações incertas sem repetir
+POST/PUT/DELETE, `MutationSyncError`, concorrência, persistência e
+reconciliação, cascatas e regiões protegidas de tópicos, liberação explícita de
+exclusões incertas, transições de sessões, prévia do planejamento e proveniência
+da importação de concursos. A árvore de tópicos, lógica pura, roda em ambiente
+`node`; os demais arquivos seguem em `jsdom`, sem paralelismo entre arquivos.
+Novos testes devem seguir a mesma separação: lógica pura sem DOM, regra de
+mutação/reconciliação no hook, fluxo do usuário no componente e integração
+apenas quando a interação entre camadas for a garantia.
 
 Os testes cobrem os fluxos de disponibilidade, demandas, tarefas, planejamento,
 sessões de estudo (listagem, filtros, criação, edição, transições de situação,
@@ -409,12 +428,8 @@ todos os itens forem marcados com evidência:
 - [`useStudySessionMutations.ts`](../src/CadernoAtlas.Web/src/features/study-sessions/useStudySessionMutations.ts)
 - [`useStudySessionUncertainTransitions.ts`](../src/CadernoAtlas.Web/src/features/study-sessions/useStudySessionUncertainTransitions.ts)
 - [`useStudySessionUncertainDeletions.ts`](../src/CadernoAtlas.Web/src/features/study-sessions/useStudySessionUncertainDeletions.ts)
-- [`demands.list.test.jsx`](../tests/CadernoAtlas.Web.Tests/demands/demands.list.test.jsx)
-- [`demands.create.test.jsx`](../tests/CadernoAtlas.Web.Tests/demands/demands.create.test.jsx)
-- [`demands.edit.test.jsx`](../tests/CadernoAtlas.Web.Tests/demands/demands.edit.test.jsx)
-- [`demandTasks.list.test.jsx`](../tests/CadernoAtlas.Web.Tests/demand-tasks/demandTasks.list.test.jsx)
-- [`demandTasks.create.test.jsx`](../tests/CadernoAtlas.Web.Tests/demand-tasks/demandTasks.create.test.jsx)
-- [`demandTasks.edit.test.jsx`](../tests/CadernoAtlas.Web.Tests/demand-tasks/demandTasks.edit.test.jsx)
+- [`demands.test.jsx`](../tests/CadernoAtlas.Web.Tests/demands/demands.test.jsx)
+- [`demandTasks.test.jsx`](../tests/CadernoAtlas.Web.Tests/demand-tasks/demandTasks.test.jsx)
 - [`availability.test.jsx`](../tests/CadernoAtlas.Web.Tests/availability/availability.test.jsx)
 - [`planning.test.jsx`](../tests/CadernoAtlas.Web.Tests/planning/planning.test.jsx)
 - [`StudySessions.list.test.jsx`](../tests/CadernoAtlas.Web.Tests/study-sessions/StudySessions.list.test.jsx)
@@ -422,19 +437,21 @@ todos os itens forem marcados com evidência:
 - [`StudySessions.transitions.test.jsx`](../tests/CadernoAtlas.Web.Tests/study-sessions/StudySessions.transitions.test.jsx)
 - [`StudySessions.delete.test.jsx`](../tests/CadernoAtlas.Web.Tests/study-sessions/StudySessions.delete.test.jsx)
 - [`StudySessions.reconciliation.test.jsx`](../tests/CadernoAtlas.Web.Tests/study-sessions/StudySessions.reconciliation.test.jsx)
-- [`studySessionFixtures.js`](../tests/CadernoAtlas.Web.Tests/study-sessions/helpers/studySessionFixtures.js)
-- [`apiClient.test.jsx`](../tests/CadernoAtlas.Web.Tests/hooks/apiClient.test.jsx)
+- [`contestDiscoveryUi.test.jsx`](../tests/CadernoAtlas.Web.Tests/contest-discovery/contestDiscoveryUi.test.jsx)
+- [`contestManagementUi.test.jsx`](../tests/CadernoAtlas.Web.Tests/contest-management/contestManagementUi.test.jsx)
+- [`contestManagementHooks.test.jsx`](../tests/CadernoAtlas.Web.Tests/contest-management/contestManagementHooks.test.jsx)
+- [`contestDisciplinesPanel.test.jsx`](../tests/CadernoAtlas.Web.Tests/contest-disciplines/contestDisciplinesPanel.test.jsx)
+- [`contestDisciplinesIntegration.test.jsx`](../tests/CadernoAtlas.Web.Tests/contest-disciplines/contestDisciplinesIntegration.test.jsx)
+- [`contestTopicsPanel.test.jsx`](../tests/CadernoAtlas.Web.Tests/contest-topics/contestTopicsPanel.test.jsx)
+- [`contestTopicsIntegration.test.jsx`](../tests/CadernoAtlas.Web.Tests/contest-topics/contestTopicsIntegration.test.jsx)
+- [`contestTopicTree.test.jsx`](../tests/CadernoAtlas.Web.Tests/contest-topics/contestTopicTree.test.jsx)
+- [`contestDiscoveryHooks.test.jsx`](../tests/CadernoAtlas.Web.Tests/hooks/contestDiscoveryHooks.test.jsx)
 - [`useDemandList.test.jsx`](../tests/CadernoAtlas.Web.Tests/hooks/useDemandList.test.jsx)
 - [`useDemandMutations.test.jsx`](../tests/CadernoAtlas.Web.Tests/hooks/useDemandMutations.test.jsx)
 - [`useStudySessions.test.jsx`](../tests/CadernoAtlas.Web.Tests/hooks/useStudySessions.test.jsx)
-- [`contestDiscoveryPanel.test.jsx`](../tests/CadernoAtlas.Web.Tests/contest-discovery/contestDiscoveryPanel.test.jsx)
-- [`contestDiscoveryPage.test.jsx`](../tests/CadernoAtlas.Web.Tests/contest-discovery/contestDiscoveryPage.test.jsx)
-- [`contestImportForm.test.jsx`](../tests/CadernoAtlas.Web.Tests/contest-discovery/contestImportForm.test.jsx)
-- [`contestForm.test.jsx`](../tests/CadernoAtlas.Web.Tests/contest-management/contestForm.test.jsx)
-- [`contestManagementPage.test.jsx`](../tests/CadernoAtlas.Web.Tests/contest-management/contestManagementPage.test.jsx)
-- [`useContestManagementMutations.test.jsx`](../tests/CadernoAtlas.Web.Tests/contest-management/useContestManagementMutations.test.jsx)
-- [`useContestDiscoveries.test.jsx`](../tests/CadernoAtlas.Web.Tests/hooks/useContestDiscoveries.test.jsx)
-- [`useContestManagement.test.jsx`](../tests/CadernoAtlas.Web.Tests/hooks/useContestManagement.test.jsx)
+- [`useStudySessionsData.test.jsx`](../tests/CadernoAtlas.Web.Tests/hooks/useStudySessionsData.test.jsx)
+- [`useContestDisciplineMutations.test.jsx`](../tests/CadernoAtlas.Web.Tests/hooks/useContestDisciplineMutations.test.jsx)
+- [`useContestTopicMutations.test.jsx`](../tests/CadernoAtlas.Web.Tests/hooks/useContestTopicMutations.test.jsx)
 - [`helpers/`](../tests/CadernoAtlas.Web.Tests/helpers/)
 
 ### API e decisões
