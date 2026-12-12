@@ -102,6 +102,16 @@ export type EditReconciliationResult =
   | { status: 'missing' }
   | { status: 'unavailable'; message: string }
 
+// Resultado de reconciliação amarrado à instância do registro
+// (timestamp): se o registro for liberado/limpo e surgir uma
+// nova exclusão incerta do mesmo tópico, o resultado anterior
+// não vale para o registro novo — inclusive em outra instância
+// do hook que reconciliou o registro antigo.
+interface DeleteResultEntry {
+  recordTimestamp: number
+  result: DeleteReconciliationState
+}
+
 interface PendingCreate {
   mode: 'create'
   concursoId: number
@@ -129,6 +139,17 @@ interface UseContestTopicMutationsReturn {
   // não foi verificada. Navegar continua permitido.
   unverifiedDeletionIds: number[]
   uncertainEdits: UncertainTopicEdit[]
+  // Persistência indisponível (sessionStorage falhou): o
+  // acompanhamento pode existir só em memória nesta montagem,
+  // sem garantia de recuperação após recarregar a página — e
+  // pendências gravadas antes da falha podem não ter sido
+  // recuperadas. O painel comunica isso globalmente, mesmo sem
+  // nenhum banner de pendência conhecido.
+  isDeletePersistenceUnavailable: boolean
+  isEditPersistenceUnavailable: boolean
+  // Liberação explícita de uma exclusão incerta em andamento:
+  // mutações e reconciliações ficam impedidas até ela terminar.
+  isReleasingDeleteTracking: boolean
   editReconciliationResults: Record<number, EditReconciliationState>
   editResolutionInProgress: {
     topicoId: number
@@ -147,6 +168,12 @@ interface UseContestTopicMutationsReturn {
     topicoId: number,
   ) => Promise<DeleteReconciliationResult>
   reconcileEdit: (topicoId: number) => Promise<EditReconciliationResult>
+  // Encerra explicitamente o acompanhamento de uma exclusão
+  // incerta já reconciliada com GET individual 200 e lista
+  // atualizada, liberando a região protegida. Não chama nenhum
+  // endpoint de mutação e não cancela nem desfaz o DELETE
+  // original. Lança erro se as pré-condições não forem válidas.
+  releaseDeleteTracking: (topicoId: number) => void
   acceptPossibleMatch: () => ConcursoTopico | null
   reset: () => void
 }
@@ -209,11 +236,13 @@ export function useContestTopicMutations({
     uncertainDeletions: allUncertainDeletions,
     registerDeleteUncertain,
     clearDeleteUncertain,
+    isPersistenceUnavailable: isDeletePersistenceUnavailable,
   } = useContestTopicUncertainDeletions()
   const {
     uncertainEdits: allUncertainEdits,
     registerEditUncertain,
     clearEditUncertain,
+    isPersistenceUnavailable: isEditPersistenceUnavailable,
   } = useContestTopicUncertainEdits()
 
   const uncertainDeletions = useMemo(
@@ -261,7 +290,7 @@ export function useContestTopicMutations({
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isReconciling, setIsReconciling] = useState(false)
   const [deleteResults, setDeleteResults] = useState<
-    Record<string, DeleteReconciliationState>
+    Record<string, DeleteResultEntry>
   >({})
   const [editResults, setEditResults] = useState<
     Record<string, EditReconciliationState>
@@ -273,6 +302,9 @@ export function useContestTopicMutations({
 
   const submissionInProgressRef = useRef(false)
   const reconciliationInProgressRef = useRef(false)
+  const releaseInProgressRef = useRef(false)
+  const [isReleasingDeleteTracking, setIsReleasingDeleteTracking] =
+    useState(false)
   const pendingCreateRef = useRef<PendingCreate | null>(null)
 
   // Exclusões cuja situação já foi verificada nesta montagem: as
@@ -280,18 +312,20 @@ export function useContestTopicMutations({
   // superconjunto conservador da região) e as reconciliadas com
   // consulta individual + lista atualizada. Registros restaurados
   // começam não verificados e só liberam mutações depois da
-  // consulta de cada um.
-  const [verifiedDeletionKeys, setVerifiedDeletionKeys] = useState<
-    Set<string>
-  >(() => new Set())
+  // consulta de cada um. A verificação é amarrada ao timestamp
+  // do registro: um registro novo do mesmo tópico (após o
+  // anterior ser liberado/limpo, inclusive por outra instância)
+  // nasce não verificado e sem resultado de reconciliação.
+  const [verifiedDeletionTimestamps, setVerifiedDeletionTimestamps] =
+    useState<Map<string, number>>(() => new Map())
 
   const markDeletionVerified = useCallback(
-    (topicoId: number): void => {
-      setVerifiedDeletionKeys((previous) => {
+    (topicoId: number, recordTimestamp: number): void => {
+      setVerifiedDeletionTimestamps((previous) => {
         const key = recordKey(concursoId, disciplinaId, topicoId)
-        if (previous.has(key)) return previous
-        const next = new Set(previous)
-        next.add(key)
+        if (previous.get(key) === recordTimestamp) return previous
+        const next = new Map(previous)
+        next.set(key, recordTimestamp)
         return next
       })
     },
@@ -300,10 +334,10 @@ export function useContestTopicMutations({
 
   const markDeletionUnverified = useCallback(
     (topicoId: number): void => {
-      setVerifiedDeletionKeys((previous) => {
+      setVerifiedDeletionTimestamps((previous) => {
         const key = recordKey(concursoId, disciplinaId, topicoId)
         if (!previous.has(key)) return previous
-        const next = new Set(previous)
+        const next = new Map(previous)
         next.delete(key)
         return next
       })
@@ -316,22 +350,31 @@ export function useContestTopicMutations({
       uncertainDeletions
         .filter(
           (deletion) =>
-            !verifiedDeletionKeys.has(
+            verifiedDeletionTimestamps.get(
               recordKey(concursoId, disciplinaId, deletion.topicoId),
-            ),
+            ) !== deletion.timestamp,
         )
         .map((deletion) => deletion.topicoId),
-    [uncertainDeletions, verifiedDeletionKeys, concursoId, disciplinaId],
+    [
+      uncertainDeletions,
+      verifiedDeletionTimestamps,
+      concursoId,
+      disciplinaId,
+    ],
   )
 
   const deleteReconciliationResults = useMemo(() => {
     const results: Record<number, DeleteReconciliationState> = {}
     for (const deletion of uncertainDeletions) {
-      const result =
+      const entry =
         deleteResults[
           recordKey(concursoId, disciplinaId, deletion.topicoId)
         ]
-      if (result) results[deletion.topicoId] = result
+      // Resultado de um registro anterior do mesmo tópico não é
+      // exibido nem habilita liberação do registro atual.
+      if (entry && entry.recordTimestamp === deletion.timestamp) {
+        results[deletion.topicoId] = entry.result
+      }
     }
     return results
   }, [uncertainDeletions, deleteResults, concursoId, disciplinaId])
@@ -373,6 +416,12 @@ export function useContestTopicMutations({
 
     if (reconciliationInProgressRef.current) {
       throw new Error('Aguarde a reconciliação em andamento.')
+    }
+
+    if (releaseInProgressRef.current) {
+      throw new Error(
+        'Aguarde o encerramento do acompanhamento da exclusão.',
+      )
     }
 
     // Cadastro incerto de outro contexto não bloqueia o atual.
@@ -767,18 +816,24 @@ export function useContestTopicMutations({
 
         if (dispatched && isUncertainFailure(error)) {
           // Registra a exclusão incerta em sessionStorage para
-          // recuperação nesta aba; não há caminho de abandono. A
+          // recuperação nesta aba; ela só sai por reconciliação
+          // (404) ou pela liberação explícita do usuário após
+          // consulta com o tópico ainda existente. A
           // árvore conhecida neste momento delimita a região
           // protegida, então operações independentes já podem
           // seguir sem repetir o DELETE.
-          markDeletionVerified(topic.id)
-          registerDeleteUncertain({
+          const { record: registered, isNew } = registerDeleteUncertain({
             concursoId,
             disciplinaId,
             topicoId: topic.id,
             descricao: topic.descricao,
             ordem: topic.ordem,
           })
+          // Só o registro criado nesta tentativa nasce verificado;
+          // um já existente continua exigindo consulta individual.
+          if (isNew) {
+            markDeletionVerified(topic.id, registered.timestamp)
+          }
           setState({ status: 'idle' })
         } else if (isHttpError(error) && error.status === 404) {
           // O tópico já não existe no servidor: a exclusão está
@@ -935,6 +990,12 @@ export function useContestTopicMutations({
         throw new Error('Já existe uma reconciliação em andamento.')
       }
 
+      if (releaseInProgressRef.current) {
+        throw new Error(
+          'Aguarde o encerramento do acompanhamento da exclusão.',
+        )
+      }
+
       const record = uncertainDeletions.find(
         (deletion) => deletion.topicoId === topicoId,
       )
@@ -974,20 +1035,26 @@ export function useContestTopicMutations({
           markDeletionUnverified(topicoId)
           setDeleteResults((previous) => ({
             ...previous,
-            [key]: { status: 'unavailable', message },
+            [key]: {
+              recordTimestamp: record.timestamp,
+              result: { status: 'unavailable', message },
+            },
           }))
 
           return { status: 'unavailable', message }
         }
 
-        markDeletionVerified(topicoId)
+        markDeletionVerified(topicoId, record.timestamp)
         setDeleteResults((previous) => ({
           ...previous,
           [key]: {
-            status: 'exists',
-            topic,
-            message:
-              'O tópico ainda existe. A exclusão não foi confirmada e não será repetida automaticamente; somente a região dele permanece protegida.',
+            recordTimestamp: record.timestamp,
+            result: {
+              status: 'exists',
+              topic,
+              message:
+                'O tópico ainda existe. A exclusão não foi confirmada e não será repetida automaticamente; somente a região dele permanece protegida.',
+            },
           },
         }))
 
@@ -995,6 +1062,7 @@ export function useContestTopicMutations({
       } catch (error: unknown) {
         if (isHttpError(error) && error.status === 404) {
           clearDeleteUncertain(concursoId, disciplinaId, topicoId)
+          markDeletionUnverified(topicoId)
           setDeleteResults((previous) => {
             const next = { ...previous }
             delete next[key]
@@ -1035,7 +1103,10 @@ export function useContestTopicMutations({
         markDeletionUnverified(topicoId)
         setDeleteResults((previous) => ({
           ...previous,
-          [key]: { status: 'unavailable', message },
+          [key]: {
+            recordTimestamp: record.timestamp,
+            result: { status: 'unavailable', message },
+          },
         }))
 
         return { status: 'unavailable', message }
@@ -1074,6 +1145,12 @@ export function useContestTopicMutations({
 
       if (reconciliationInProgressRef.current) {
         throw new Error('Já existe uma reconciliação em andamento.')
+      }
+
+      if (releaseInProgressRef.current) {
+        throw new Error(
+          'Aguarde o encerramento do acompanhamento da exclusão.',
+        )
       }
 
       const record = uncertainEdits.find(
@@ -1170,6 +1247,121 @@ export function useContestTopicMutations({
     ],
   )
 
+
+  // Liberação explícita do acompanhamento de uma exclusão
+  // incerta, por decisão do usuário após confirmação de risco no
+  // painel. Pré-condições validadas aqui, não só no botão: existe
+  // registro para concurso+disciplina+tópico e o último resultado
+  // válido da reconciliação DESTE registro (mesmo timestamp) é
+  // 'exists' — que só é gravado depois de GET individual 200 E
+  // atualização da lista bem-sucedida. Falha de consulta ou de
+  // lista grava 'unavailable' e recusa a liberação; registro
+  // apenas verificado (criado nesta montagem) também não basta;
+  // resultado/verificação de um registro anterior do mesmo
+  // tópico, reconciliado antes de ele ser liberado/limpo
+  // (inclusive por outra instância), não libera o registro novo.
+  // Com falha de sincronização ou não encontrado pendentes, a
+  // liberação também é recusada: primeiro atualize a lista —
+  // o resultado 'exists' é preservado e a liberação pode ser
+  // refeita depois, sem beco sem saída. Remove somente este
+  // registro, sem chamar POST/PUT/DELETE e sem tocar nas demais
+  // pendências. Isto não cancela nem desfaz o DELETE original.
+  //
+  // Se a remoção não puder ser gravada no sessionStorage, a
+  // liberação vale nesta tela e isDeletePersistenceUnavailable
+  // passa a (ou continua a) ser exposto: o painel mantém o aviso
+  // global de que a pendência pode reaparecer ao recarregar.
+  // Recusar a liberação nesse caso criaria um beco sem saída
+  // quando o armazenamento falha sempre (o registro voltaria a
+  // cada recarregamento sem nunca poder ser liberado); aceitar
+  // com aviso persistente preserva a decisão do usuário nesta
+  // sessão e, se o registro reaparecer, ele volta protegido e
+  // pode ser reconciliado/liberado de novo.
+  const releaseDeleteTracking = useCallback(
+    (topicoId: number): void => {
+      if (releaseInProgressRef.current) {
+        throw new Error(
+          'Já existe um encerramento de acompanhamento em andamento.',
+        )
+      }
+
+      if (submissionInProgressRef.current) {
+        throw new Error(
+          'Aguarde a operação de tópico em andamento antes de encerrar o acompanhamento.',
+        )
+      }
+
+      if (reconciliationInProgressRef.current) {
+        throw new Error(
+          'Aguarde a reconciliação em andamento antes de encerrar o acompanhamento.',
+        )
+      }
+
+      const record = uncertainDeletions.find(
+        (deletion) => deletion.topicoId === topicoId,
+      )
+
+      if (!record) {
+        throw new Error(
+          'Não existe uma exclusão pendente para este tópico.',
+        )
+      }
+
+      if (state.status === 'sync-failed' || state.status === 'not-found') {
+        throw new Error(
+          'Atualize a lista antes de encerrar o acompanhamento da exclusão.',
+        )
+      }
+
+      const key = recordKey(concursoId, disciplinaId, topicoId)
+      const entry = deleteResults[key]
+
+      if (
+        entry?.recordTimestamp !== record.timestamp ||
+        entry.result.status !== 'exists' ||
+        verifiedDeletionTimestamps.get(key) !== record.timestamp
+      ) {
+        throw new Error(
+          'Consulte novamente a exclusão e confirme que o tópico ainda existe antes de encerrar o acompanhamento.',
+        )
+      }
+
+      releaseInProgressRef.current = true
+      setIsReleasingDeleteTracking(true)
+
+      try {
+        clearDeleteUncertain(concursoId, disciplinaId, topicoId)
+        setDeleteResults((previous) => {
+          const next = { ...previous }
+          delete next[key]
+          return next
+        })
+        setVerifiedDeletionTimestamps((previous) => {
+          if (!previous.has(key)) return previous
+          const next = new Map(previous)
+          next.delete(key)
+          return next
+        })
+        // Sem sobrescrever cadastro incerto/falha de sincronização
+        // que ainda exigem ação do usuário.
+        setStatePreservingGlobal({ status: 'idle' })
+      } finally {
+        releaseInProgressRef.current = false
+        setIsReleasingDeleteTracking(false)
+      }
+    },
+    [
+      uncertainDeletions,
+      deleteResults,
+      verifiedDeletionTimestamps,
+      state.status,
+      clearDeleteUncertain,
+      setStatePreservingGlobal,
+      concursoId,
+      disciplinaId,
+    ],
+  )
+
   const acceptPossibleMatch = useCallback((): ConcursoTopico | null => {
     const pending = pendingCreateRef.current
 
@@ -1234,6 +1426,9 @@ export function useContestTopicMutations({
     deleteResolutionInProgress,
     unverifiedDeletionIds,
     uncertainEdits,
+    isDeletePersistenceUnavailable,
+    isEditPersistenceUnavailable,
+    isReleasingDeleteTracking,
     editReconciliationResults,
     editResolutionInProgress,
     createTopic,
@@ -1242,6 +1437,7 @@ export function useContestTopicMutations({
     reconcile,
     reconcileDelete,
     reconcileEdit,
+    releaseDeleteTracking,
     acceptPossibleMatch,
     reset,
   }

@@ -520,5 +520,333 @@ describe('ContestTopicsPanel — integração com hooks reais', () => {
       screen.getByText('Resultado da exclusão ainda não confirmado'),
     ).toBeInTheDocument()
     expect(deleteCalls).toBe(1)
+
+    // Com GET 200 e lista atualizada, a liberação explícita é
+    // oferecida; cancelar a confirmação de risco mantém tudo.
+    const releaseButton = screen.getByRole('button', {
+      name: 'Encerrar acompanhamento e liberar tópico Direitos Fundamentais',
+    })
+    expect(
+      screen.getByRole('button', {
+        name: 'Editar tópico Direitos Fundamentais',
+      }),
+    ).toBeDisabled()
+
+    fireEvent.click(releaseButton)
+    expect(screen.getByRole('dialog')).toHaveTextContent(
+      'Esta decisão não cancela nem desfaz a requisição DELETE original.',
+    )
+    fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', {
+        name: 'Cancelar',
+      }),
+    )
+
+    expect(
+      screen.getByText('Resultado da exclusão ainda não confirmado'),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', {
+        name: 'Editar tópico Direitos Fundamentais',
+      }),
+    ).toBeDisabled()
+    expect(
+      JSON.parse(
+        sessionStorage.getItem('cadernoatlas:uncertain-topic-deletions'),
+      ),
+    ).toHaveLength(1)
+
+    // Confirmar encerra o acompanhamento sem nenhuma mutação nova:
+    // banner some, região liberada e o DELETE original não repete.
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Encerrar acompanhamento e liberar tópico Direitos Fundamentais',
+      }),
+    )
+    fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', {
+        name: 'Encerrar acompanhamento',
+      }),
+    )
+
+    await waitFor(() => {
+      expect(
+        screen.queryByText('Resultado da exclusão ainda não confirmado'),
+      ).not.toBeInTheDocument()
+    })
+    expect(
+      screen.getByRole('button', {
+        name: 'Editar tópico Direitos Fundamentais',
+      }),
+    ).toBeEnabled()
+    expect(
+      screen.getByRole('button', {
+        name: 'Adicionar subtópico a Direitos Fundamentais',
+      }),
+    ).toBeEnabled()
+    expect(deleteCalls).toBe(1)
+    expect(postCalls).toBe(1)
+    expect(
+      JSON.parse(
+        sessionStorage.getItem('cadernoatlas:uncertain-topic-deletions'),
+      ),
+    ).toEqual([])
+  })
+
+  it('leitura do armazenamento falhando na montagem avisa globalmente, mesmo com pendência gravada', async () => {
+    // Pendência gravada numa sessão anterior da aba.
+    sessionStorage.setItem(
+      'cadernoatlas:uncertain-topic-deletions',
+      JSON.stringify([
+        {
+          concursoId: 10,
+          disciplinaId: 2,
+          topicoId: 5,
+          descricao: 'Direitos Fundamentais',
+          ordem: 1,
+          operation: 'delete',
+          timestamp: Date.now(),
+        },
+      ]),
+    )
+
+    const fetchMock = vi.fn(async (input, init = {}) => {
+      const url = typeof input === 'string' ? input : input.url
+      const method = init.method ?? 'GET'
+
+      if (url === listPath && method === 'GET') {
+        return jsonResponse(initialTopics)
+      }
+
+      throw new Error(`fetch não esperado: ${method} ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const getItem = vi
+      .spyOn(Storage.prototype, 'getItem')
+      .mockImplementation(() => {
+        throw new Error('SecurityError')
+      })
+
+    try {
+      render(
+        <ContestTopicsPanel
+          contest={contest}
+          discipline={discipline}
+          onBack={vi.fn()}
+        />,
+      )
+
+      await screen.findByText('Direitos Fundamentais')
+
+      // A pendência gravada não pôde ser recuperada: nenhum
+      // banner dela, mas o aviso global comunica o risco e as
+      // alterações ficam bloqueadas até o reconhecimento.
+      expect(
+        screen.queryByText('Resultado da exclusão ainda não confirmado'),
+      ).not.toBeInTheDocument()
+      expect(
+        screen.getByText('Armazenamento da aba indisponível'),
+      ).toBeInTheDocument()
+      expect(
+        screen.getByText(/Não foi possível recuperar as pendências desta aba/),
+      ).toBeInTheDocument()
+      expect(
+        screen.getByText(/acompanhamento está apenas em memória/),
+      ).toBeInTheDocument()
+      expect(
+        screen.getByRole('button', { name: 'Cadastrar tópico' }),
+      ).toBeDisabled()
+      expect(
+        screen.getByRole('button', { name: 'Voltar às disciplinas' }),
+      ).toBeEnabled()
+
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Entendi, continuar' }),
+      )
+
+      expect(
+        screen.getByRole('button', { name: 'Cadastrar tópico' }),
+      ).toBeEnabled()
+      // O aviso persiste enquanto a indisponibilidade durar.
+      expect(
+        screen.getByText('Armazenamento da aba indisponível'),
+      ).toBeInTheDocument()
+    } finally {
+      getItem.mockRestore()
+    }
+  })
+
+  it('armazenamento corrompido na montagem também avisa globalmente sem banner', async () => {
+    sessionStorage.setItem(
+      'cadernoatlas:uncertain-topic-deletions',
+      'não-é-json',
+    )
+
+    const fetchMock = vi.fn(async (input, init = {}) => {
+      const url = typeof input === 'string' ? input : input.url
+      const method = init.method ?? 'GET'
+
+      if (url === listPath && method === 'GET') {
+        return jsonResponse(initialTopics)
+      }
+
+      throw new Error(`fetch não esperado: ${method} ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(
+      <ContestTopicsPanel
+        contest={contest}
+        discipline={discipline}
+        onBack={vi.fn()}
+      />,
+    )
+
+    await screen.findByText('Direitos Fundamentais')
+
+    expect(
+      screen.queryByText('Resultado da exclusão ainda não confirmado'),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByText('Armazenamento da aba indisponível'),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Cadastrar tópico' }),
+    ).toBeDisabled()
+  })
+
+  it('liberação com gravação falhando avisa globalmente e a pendência reaparece ao recarregar', async () => {
+    sessionStorage.setItem(
+      'cadernoatlas:uncertain-topic-deletions',
+      JSON.stringify([
+        {
+          concursoId: 10,
+          disciplinaId: 2,
+          topicoId: 5,
+          descricao: 'Direitos Fundamentais',
+          ordem: 1,
+          operation: 'delete',
+          timestamp: Date.now(),
+        },
+      ]),
+    )
+
+    const fetchMock = vi.fn(async (input, init = {}) => {
+      const url = typeof input === 'string' ? input : input.url
+      const method = init.method ?? 'GET'
+
+      if (url === listPath && method === 'GET') {
+        return jsonResponse(initialTopics)
+      }
+
+      if (url === `${listPath}/5` && method === 'GET') {
+        return jsonResponse(initialTopics[4])
+      }
+
+      throw new Error(`fetch não esperado: ${method} ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const firstRender = render(
+      <ContestTopicsPanel
+        contest={contest}
+        discipline={discipline}
+        onBack={vi.fn()}
+      />,
+    )
+
+    expect(
+      await screen.findByText('Resultado da exclusão ainda não confirmado'),
+    ).toBeInTheDocument()
+
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Consultar novamente a exclusão de Direitos Fundamentais',
+      }),
+    )
+
+    const releaseButton = await screen.findByRole('button', {
+      name: 'Encerrar acompanhamento e liberar tópico Direitos Fundamentais',
+    })
+    await waitFor(() => {
+      expect(releaseButton).toBeEnabled()
+    })
+
+    // A gravação passa a falhar justamente ao liberar: a remoção
+    // não é persistida, mas a decisão vale nesta tela.
+    const setItem = vi
+      .spyOn(Storage.prototype, 'setItem')
+      .mockImplementation(() => {
+        throw new Error('QuotaExceededError')
+      })
+
+    try {
+      fireEvent.click(releaseButton)
+      fireEvent.click(
+        within(screen.getByRole('dialog')).getByRole('button', {
+          name: 'Encerrar acompanhamento',
+        }),
+      )
+
+      await waitFor(() => {
+        expect(
+          screen.queryByText('Resultado da exclusão ainda não confirmado'),
+        ).not.toBeInTheDocument()
+      })
+
+      // Sem banner, o aviso global permanece: a remoção pode não
+      // ter sido gravada e a pendência pode reaparecer.
+      expect(
+        screen.getByText('Armazenamento da aba indisponível'),
+      ).toBeInTheDocument()
+      expect(
+        screen.getByText(/pode reaparecer ao recarregar/),
+      ).toBeInTheDocument()
+      expect(
+        screen.getByRole('button', { name: 'Cadastrar tópico' }),
+      ).toBeDisabled()
+    } finally {
+      setItem.mockRestore()
+    }
+
+    // O registro continua gravado: a remoção não persistiu.
+    expect(
+      JSON.parse(
+        sessionStorage.getItem('cadernoatlas:uncertain-topic-deletions'),
+      ),
+    ).toHaveLength(1)
+
+    firstRender.unmount()
+
+    // Recarregar a página = módulos novos (latch e memória
+    // zerados) com o mesmo sessionStorage, já funcionando: a
+    // pendência volta, protegida e comunicada pelo banner.
+    vi.resetModules()
+    const { default: FreshContestTopicsPanel } = await import(
+      '../../../src/CadernoAtlas.Web/src/features/contest-topics/ContestTopicsPanel'
+    )
+
+    render(
+      <FreshContestTopicsPanel
+        contest={contest}
+        discipline={discipline}
+        onBack={vi.fn()}
+      />,
+    )
+
+    expect(
+      await screen.findByText('Resultado da exclusão ainda não confirmado'),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', {
+        name: 'Consultar novamente a exclusão de Direitos Fundamentais',
+      }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', {
+        name: 'Editar tópico Direitos Fundamentais',
+      }),
+    ).toBeDisabled()
   })
 })

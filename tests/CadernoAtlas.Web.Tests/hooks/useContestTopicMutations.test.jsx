@@ -1896,3 +1896,579 @@ describe('useContestTopicMutations — exclusão incerta delimitada', () => {
     expect(apiPost).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('useContestTopicMutations — liberação explícita da exclusão incerta', () => {
+  const arvore = [
+    ...topicos,
+    {
+      id: 4,
+      disciplinaEditalId: 2,
+      topicoPaiId: 2,
+      descricao: 'Controle concentrado',
+      ordem: 0,
+      status: 'Pendente',
+    },
+    {
+      id: 5,
+      disciplinaEditalId: 2,
+      topicoPaiId: 3,
+      descricao: 'Atos administrativos',
+      ordem: 0,
+      status: 'Pendente',
+    },
+  ]
+
+  function seedDeletion(topicoId, descricao) {
+    const stored = JSON.parse(sessionStorage.getItem(storageKey) ?? '[]')
+    stored.push({
+      concursoId: 10,
+      disciplinaId: 2,
+      topicoId,
+      descricao,
+      ordem: 0,
+      operation: 'delete',
+      timestamp: Date.now(),
+    })
+    sessionStorage.setItem(storageKey, JSON.stringify(stored))
+  }
+
+  function apiGetArvore() {
+    return vi.fn(async (path) => {
+      if (path === listPath) return arvore
+      const topic = arvore.find(
+        (candidate) => path === `${listPath}/${candidate.id}`,
+      )
+      if (topic) return topic
+      throw new HttpError('Tópico não encontrado.', 404)
+    })
+  }
+
+  it('recusa liberação sem consulta, com consulta falha e com lista não atualizada; libera após GET 200 com lista ok', async () => {
+    seedDeletion(1, 'Direito Constitucional')
+    seedDeletion(3, 'Direito Administrativo')
+
+    let mode = 'query-fails'
+    const apiGet = vi.fn(async (path) => {
+      if (mode === 'query-fails' && path === `${listPath}/1`) {
+        throw new TypeError('Failed to fetch')
+      }
+      if (mode === 'list-fails' && path === listPath) {
+        throw new TypeError('Failed to fetch')
+      }
+      if (path === listPath) return arvore
+      return arvore.find(
+        (candidate) => path === `${listPath}/${candidate.id}`,
+      )
+    })
+    const apiPost = vi.fn()
+    const apiPut = vi.fn()
+    const apiDelete = vi.fn()
+
+    const { result } = renderHook(() =>
+      useContestTopicMutations({
+        concursoId: 10,
+        disciplinaId: 2,
+        topics: arvore,
+        apiGet,
+        apiPost,
+        apiPut,
+        apiDelete,
+      }),
+    )
+
+    // Antes de qualquer consulta individual: recusada no hook.
+    expect(() => result.current.releaseDeleteTracking(1)).toThrow(
+      /Consulte novamente/,
+    )
+    expect(result.current.uncertainDeletions).toHaveLength(2)
+
+    // Consulta individual falhou: continua recusada.
+    await act(async () => {
+      await expect(result.current.reconcileDelete(1)).resolves.toMatchObject({
+        status: 'unavailable',
+      })
+    })
+    expect(() => result.current.releaseDeleteTracking(1)).toThrow(
+      /Consulte novamente/,
+    )
+
+    // GET 200, mas a lista não atualizou: continua recusada.
+    mode = 'list-fails'
+    await act(async () => {
+      await expect(result.current.reconcileDelete(1)).resolves.toMatchObject({
+        status: 'unavailable',
+      })
+    })
+    expect(() => result.current.releaseDeleteTracking(1)).toThrow(
+      /Consulte novamente/,
+    )
+    expect(readStoredDeletions()).toHaveLength(2)
+
+    // GET 200 com lista atualizada: pendência mantida, sem repetir
+    // DELETE, e a liberação passa a ser possível.
+    mode = 'ok'
+    await act(async () => {
+      await expect(result.current.reconcileDelete(1)).resolves.toMatchObject({
+        status: 'exists',
+      })
+    })
+    expect(result.current.uncertainDeletions).toHaveLength(2)
+    expect(apiDelete).not.toHaveBeenCalled()
+
+    act(() => {
+      result.current.releaseDeleteTracking(1)
+    })
+
+    // Só o registro selecionado saiu; o outro permanece intacto e
+    // nenhuma mutação foi chamada pela liberação.
+    expect(result.current.uncertainDeletions).toEqual([
+      expect.objectContaining({ topicoId: 3 }),
+    ])
+    expect(readStoredDeletions()).toEqual([
+      expect.objectContaining({ topicoId: 3 }),
+    ])
+    expect(apiPost).not.toHaveBeenCalled()
+    expect(apiPut).not.toHaveBeenCalled()
+    expect(apiDelete).not.toHaveBeenCalled()
+
+    // Segunda liberação (concorrente/duplicada) é recusada.
+    expect(() => result.current.releaseDeleteTracking(1)).toThrow(
+      /Não existe uma exclusão pendente/,
+    )
+  })
+
+  it('exclusão criada nesta montagem, ainda sem consulta, não pode ser liberada', async () => {
+    const apiGet = apiGetArvore()
+    const apiDelete = vi
+      .fn()
+      .mockRejectedValue(new TypeError('Failed to fetch'))
+
+    const { result } = renderHook(() =>
+      useContestTopicMutations({
+        concursoId: 10,
+        disciplinaId: 2,
+        topics: arvore,
+        apiGet,
+        apiDelete,
+      }),
+    )
+
+    await act(async () => {
+      await expect(result.current.deleteTopic(arvore[0])).rejects.toThrow()
+    })
+
+    // Verificada para operações independentes, mas sem GET 200 +
+    // lista atualizada não há liberação.
+    expect(result.current.unverifiedDeletionIds).toEqual([])
+    expect(() => result.current.releaseDeleteTracking(1)).toThrow(
+      /Consulte novamente/,
+    )
+    expect(result.current.uncertainDeletions).toHaveLength(1)
+  })
+
+  it('após liberar, retoma o gerenciamento do tópico e dos descendentes', async () => {
+    seedDeletion(1, 'Direito Constitucional')
+
+    const apiGet = apiGetArvore()
+    const apiPost = vi.fn().mockResolvedValue(createdTopic)
+    const apiPut = vi.fn(async (path, body) => ({
+      ...arvore[0],
+      ...body,
+    }))
+    const apiDelete = vi.fn().mockResolvedValue(undefined)
+
+    const { result } = renderHook(() =>
+      useContestTopicMutations({
+        concursoId: 10,
+        disciplinaId: 2,
+        topics: arvore,
+        apiGet,
+        apiPost,
+        apiPut,
+        apiDelete,
+      }),
+    )
+
+    await act(async () => {
+      await expect(result.current.reconcileDelete(1)).resolves.toMatchObject({
+        status: 'exists',
+      })
+    })
+
+    act(() => {
+      result.current.releaseDeleteTracking(1)
+    })
+
+    expect(result.current.uncertainDeletions).toEqual([])
+
+    // Adicionar subtópico ao tópico liberado e a um descendente.
+    await act(async () => {
+      await result.current.createTopic({ ...request, topicoPaiId: 1 })
+      await result.current.createTopic({ ...request, topicoPaiId: 2 })
+    })
+    expect(apiPost).toHaveBeenCalledTimes(2)
+
+    // Editar o tópico liberado e um descendente.
+    await act(async () => {
+      await result.current.updateTopic(1, updateRequest)
+      await result.current.updateTopic(2, {
+        descricao: 'Controle de Constitucionalidade Atualizado',
+        ordem: 0,
+        topicoPaiId: 1,
+        status: 'Estudando',
+      })
+    })
+    expect(apiPut).toHaveBeenCalledTimes(2)
+
+    // Excluir descendente e o próprio tópico liberado, pela
+    // confirmação normal (um DELETE cada, sem cascata manual).
+    await act(async () => {
+      await result.current.deleteTopic(arvore[3])
+      await result.current.deleteTopic(arvore[0])
+    })
+    expect(apiDelete).toHaveBeenCalledTimes(2)
+    expect(apiDelete).toHaveBeenCalledWith(`${listPath}/4`)
+    expect(apiDelete).toHaveBeenCalledWith(`${listPath}/1`)
+  })
+
+  it('liberar uma região mantém as proteções dos outros registros', async () => {
+    seedDeletion(1, 'Direito Constitucional')
+    seedDeletion(3, 'Direito Administrativo')
+
+    const apiGet = apiGetArvore()
+    const apiPost = vi.fn().mockResolvedValue(createdTopic)
+    const apiPut = vi.fn(async (path, body) => ({ ...arvore[0], ...body }))
+
+    const { result } = renderHook(() =>
+      useContestTopicMutations({
+        concursoId: 10,
+        disciplinaId: 2,
+        topics: arvore,
+        apiGet,
+        apiPost,
+        apiPut,
+      }),
+    )
+
+    await act(async () => {
+      await result.current.reconcileDelete(1)
+      await result.current.reconcileDelete(3)
+    })
+
+    act(() => {
+      result.current.releaseDeleteTracking(1)
+    })
+
+    // Região liberada editável; região do outro registro segue
+    // protegida no hook.
+    await act(async () => {
+      await result.current.updateTopic(1, updateRequest)
+    })
+
+    await act(async () => {
+      await expect(
+        result.current.updateTopic(5, {
+          descricao: 'Atos administrativos atualizados',
+          ordem: 0,
+          topicoPaiId: 3,
+          status: 'Pendente',
+        }),
+      ).rejects.toThrow(/região de uma exclusão/)
+      await expect(
+        result.current.createTopic({ ...request, topicoPaiId: 3 }),
+      ).rejects.toThrow(/região de uma exclusão/)
+    })
+
+    expect(result.current.uncertainDeletions).toEqual([
+      expect.objectContaining({ topicoId: 3 }),
+    ])
+  })
+
+  it('falha de gravação no sessionStorage expõe persistência indisponível e mantém a proteção', async () => {
+    const setItem = vi
+      .spyOn(Storage.prototype, 'setItem')
+      .mockImplementation(() => {
+        throw new Error('QuotaExceededError')
+      })
+
+    try {
+      const apiGet = apiGetArvore()
+      const apiDelete = vi
+        .fn()
+        .mockRejectedValue(new TypeError('Failed to fetch'))
+      const apiPut = vi
+        .fn()
+        .mockRejectedValue(new TypeError('Failed to fetch'))
+
+      const { result } = renderHook(() =>
+        useContestTopicMutations({
+          concursoId: 10,
+          disciplinaId: 2,
+          topics: arvore,
+          apiGet,
+          apiDelete,
+          apiPut,
+        }),
+      )
+
+      expect(result.current.isDeletePersistenceUnavailable).toBe(false)
+      expect(result.current.isEditPersistenceUnavailable).toBe(false)
+
+      await act(async () => {
+        await expect(result.current.deleteTopic(arvore[0])).rejects.toThrow()
+      })
+
+      // Acompanhamento só em memória, mas a região segue protegida
+      // nesta montagem.
+      expect(result.current.isDeletePersistenceUnavailable).toBe(true)
+      expect(result.current.uncertainDeletions).toHaveLength(1)
+      await act(async () => {
+        await expect(
+          result.current.updateTopic(2, {
+            descricao: 'Controle de Constitucionalidade Atualizado',
+            ordem: 0,
+            topicoPaiId: 1,
+            status: 'Estudando',
+          }),
+        ).rejects.toThrow(/região de uma exclusão/)
+      })
+
+      // Edição incerta independente também expõe a indisponibilidade.
+      await act(async () => {
+        await expect(
+          result.current.updateTopic(3, {
+            descricao: 'Direito Administrativo Atualizado',
+            ordem: 1,
+            topicoPaiId: null,
+            status: 'Estudando',
+          }),
+        ).rejects.toThrow()
+      })
+      expect(result.current.isEditPersistenceUnavailable).toBe(true)
+      expect(result.current.uncertainEdits).toHaveLength(1)
+    } finally {
+      setItem.mockRestore()
+    }
+  })
+
+  it('resultado exists de outra instância não libera registro novo do mesmo tópico sem nova consulta', async () => {
+    seedDeletion(1, 'Direito Constitucional')
+
+    const apiGet = apiGetArvore()
+    const apiDelete = vi
+      .fn()
+      .mockRejectedValue(new TypeError('Failed to fetch'))
+    const options = {
+      concursoId: 10,
+      disciplinaId: 2,
+      topics: arvore,
+      apiGet,
+      apiDelete,
+    }
+
+    const first = renderHook(() => useContestTopicMutations(options))
+    const second = renderHook(() => useContestTopicMutations(options))
+
+    // As duas instâncias reconciliam o mesmo registro.
+    await act(async () => {
+      await expect(
+        first.result.current.reconcileDelete(1),
+      ).resolves.toMatchObject({ status: 'exists' })
+      await expect(
+        second.result.current.reconcileDelete(1),
+      ).resolves.toMatchObject({ status: 'exists' })
+    })
+
+    // Uma libera; a outra vê a coleção sincronizada vazia.
+    act(() => {
+      first.result.current.releaseDeleteTracking(1)
+    })
+    expect(second.result.current.uncertainDeletions).toEqual([])
+
+    // Surge uma nova exclusão incerta do mesmo tópico.
+    await act(async () => {
+      await expect(first.result.current.deleteTopic(arvore[0])).rejects.toThrow()
+    })
+    expect(apiDelete).toHaveBeenCalledTimes(1)
+    expect(second.result.current.uncertainDeletions).toHaveLength(1)
+
+    // O 'exists' e a verificação do registro anterior não valem
+    // para o registro novo: sem resultado exibido, não verificado
+    // e liberação recusada sem consulta nova.
+    expect(second.result.current.deleteReconciliationResults).toEqual({})
+    expect(second.result.current.unverifiedDeletionIds).toEqual([1])
+    expect(() => second.result.current.releaseDeleteTracking(1)).toThrow(
+      /Consulte novamente/,
+    )
+    expect(second.result.current.uncertainDeletions).toHaveLength(1)
+
+    // Após consultar o registro novo, a liberação volta a valer.
+    await act(async () => {
+      await expect(
+        second.result.current.reconcileDelete(1),
+      ).resolves.toMatchObject({ status: 'exists' })
+    })
+    act(() => {
+      second.result.current.releaseDeleteTracking(1)
+    })
+    expect(second.result.current.uncertainDeletions).toEqual([])
+    expect(apiDelete).toHaveBeenCalledTimes(1)
+  })
+
+  it('recusa liberação com falha de sincronização ou não encontrado, preservando o estado global', async () => {
+    seedDeletion(1, 'Direito Constitucional')
+
+    let failListRefresh = false
+    const apiGet = vi.fn(async (path) => {
+      if (path === listPath) {
+        if (failListRefresh) throw new TypeError('Failed to fetch')
+        return arvore
+      }
+      return arvore.find(
+        (candidate) => path === `${listPath}/${candidate.id}`,
+      )
+    })
+    const apiPut = vi.fn(async (path, body) => {
+      failListRefresh = true
+      return { ...arvore[2], ...body }
+    })
+
+    const { result } = renderHook(() =>
+      useContestTopicMutations({
+        concursoId: 10,
+        disciplinaId: 2,
+        topics: arvore,
+        apiGet,
+        apiPut,
+      }),
+    )
+
+    await act(async () => {
+      await expect(result.current.reconcileDelete(1)).resolves.toMatchObject({
+        status: 'exists',
+      })
+    })
+
+    // Mutação independente confirmada, mas a lista não atualizou.
+    await act(async () => {
+      await expect(
+        result.current.updateTopic(3, {
+          descricao: 'Direito Administrativo Atualizado',
+          ordem: 1,
+          topicoPaiId: null,
+          status: 'Estudando',
+        }),
+      ).rejects.toThrow()
+    })
+    expect(result.current.state.status).toBe('sync-failed')
+
+    expect(() => result.current.releaseDeleteTracking(1)).toThrow(
+      /Atualize a lista/,
+    )
+    // Estado global e pendência preservados; sem beco sem saída:
+    // atualizar a lista (reset) permite liberar com o 'exists'
+    // já obtido.
+    expect(result.current.state.status).toBe('sync-failed')
+    expect(result.current.uncertainDeletions).toHaveLength(1)
+
+    act(() => {
+      result.current.reset()
+    })
+    act(() => {
+      result.current.releaseDeleteTracking(1)
+    })
+    expect(result.current.uncertainDeletions).toEqual([])
+  })
+
+  it('recusa liberação com não encontrado pendente até atualizar a lista', async () => {
+    seedDeletion(1, 'Direito Constitucional')
+
+    const apiGet = apiGetArvore()
+    const apiPut = vi
+      .fn()
+      .mockRejectedValue(new HttpError('Tópico não encontrado.', 404))
+
+    const { result } = renderHook(() =>
+      useContestTopicMutations({
+        concursoId: 10,
+        disciplinaId: 2,
+        topics: arvore,
+        apiGet,
+        apiPut,
+      }),
+    )
+
+    await act(async () => {
+      await expect(result.current.reconcileDelete(1)).resolves.toMatchObject({
+        status: 'exists',
+      })
+    })
+    await act(async () => {
+      await expect(
+        result.current.updateTopic(3, {
+          descricao: 'Direito Administrativo Atualizado',
+          ordem: 1,
+          topicoPaiId: null,
+          status: 'Estudando',
+        }),
+      ).rejects.toThrow()
+    })
+    expect(result.current.state.status).toBe('not-found')
+
+    expect(() => result.current.releaseDeleteTracking(1)).toThrow(
+      /Atualize a lista/,
+    )
+    expect(result.current.state.status).toBe('not-found')
+    expect(result.current.uncertainDeletions).toHaveLength(1)
+
+    act(() => {
+      result.current.reset()
+    })
+    act(() => {
+      result.current.releaseDeleteTracking(1)
+    })
+    expect(result.current.uncertainDeletions).toEqual([])
+  })
+
+  it('limpeza por 404 com gravação falhando expõe indisponibilidade e o registro permanece no storage', async () => {
+    seedDeletion(1, 'Direito Constitucional')
+
+    const apiGet = vi.fn(async (path) => {
+      if (path === listPath) return arvore
+      throw new HttpError('Tópico não encontrado.', 404)
+    })
+
+    const { result } = renderHook(() =>
+      useContestTopicMutations({
+        concursoId: 10,
+        disciplinaId: 2,
+        topics: arvore,
+        apiGet,
+      }),
+    )
+
+    const setItem = vi
+      .spyOn(Storage.prototype, 'setItem')
+      .mockImplementation(() => {
+        throw new Error('QuotaExceededError')
+      })
+
+    try {
+      await act(async () => {
+        await expect(
+          result.current.reconcileDelete(1),
+        ).resolves.toMatchObject({ status: 'deleted' })
+      })
+
+      // Nesta tela o registro saiu, mas a remoção não foi
+      // gravada: a indisponibilidade exposta sustenta o aviso
+      // global de que a pendência pode reaparecer ao recarregar.
+      expect(result.current.uncertainDeletions).toEqual([])
+      expect(result.current.isDeletePersistenceUnavailable).toBe(true)
+    } finally {
+      setItem.mockRestore()
+    }
+
+    expect(readStoredDeletions()).toHaveLength(1)
+  })
+})

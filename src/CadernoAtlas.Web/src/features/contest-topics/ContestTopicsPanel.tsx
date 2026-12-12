@@ -158,7 +158,28 @@ export default function ContestTopicsPanel({
   const [deleteTarget, setDeleteTarget] = useState<ConcursoTopico | null>(
     null,
   )
-  const [blockedNotice, setBlockedNotice] = useState<string | null>(null)
+  // Aviso dispensável do painel (operação bloqueada, erro ao
+  // encerrar acompanhamento, região que segue protegida).
+  const [panelNotice, setPanelNotice] = useState<{
+    title: string
+    message: string
+  } | null>(null)
+  // Persistência indisponível reconhecida pelo usuário nesta
+  // montagem: até reconhecer, as alterações ficam bloqueadas
+  // (pendências podem existir sem recuperação/proteção
+  // conhecida); o aviso global continua visível depois do
+  // reconhecimento, enquanto a indisponibilidade durar.
+  const [
+    persistenceWarningAcknowledged,
+    setPersistenceWarningAcknowledged,
+  ] = useState(false)
+  // Exclusão incerta aguardando confirmação explícita de
+  // encerramento do acompanhamento. Enquanto a confirmação está
+  // aberta (ou a liberação em processamento), nenhuma mutação é
+  // permitida.
+  const [releaseTargetId, setReleaseTargetId] = useState<number | null>(
+    null,
+  )
 
   const mutationState = mutations.state
   // Somente o cadastro incerto ocupa o estado global e bloqueia
@@ -167,17 +188,27 @@ export default function ContestTopicsPanel({
   // alcançar, sem bloquear ramos independentes nem a navegação.
   const createOutcomeUnknown = mutationState.status === 'uncertain'
   const syncFailed = mutationState.status === 'sync-failed'
+  const notFound = mutationState.status === 'not-found'
   const listNotReady = state.status !== 'success'
+  const persistenceUnavailable =
+    mutations.isDeletePersistenceUnavailable ||
+    mutations.isEditPersistenceUnavailable
+  const persistenceWarningPending =
+    persistenceUnavailable && !persistenceWarningAcknowledged
   // Registros restaurados ainda não consultados nesta montagem:
   // sem árvore verificada, nenhuma mutação é liberada (navegar é).
   const treeUnverified = mutations.unverifiedDeletionIds.length > 0
+  const releaseInProgress =
+    releaseTargetId !== null || mutations.isReleasingDeleteTracking
   const globalBlocked =
     listNotReady ||
     mutations.isSubmitting ||
     mutations.isReconciling ||
     createOutcomeUnknown ||
     syncFailed ||
-    treeUnverified
+    treeUnverified ||
+    releaseInProgress ||
+    persistenceWarningPending
 
   const topics = state.data ?? []
   const topicTree = buildContestTopicTree(topics)
@@ -386,6 +417,53 @@ export default function ContestTopicsPanel({
     }
   }
 
+  function handleConfirmReleaseDeleteTracking(): void {
+    if (releaseTargetId === null) return
+
+    const released = mutations.uncertainDeletions.find(
+      (deletion) => deletion.topicoId === releaseTargetId,
+    )
+    // Pendências restantes cuja região (tópico + descendentes)
+    // ainda alcança o tópico liberado — tipicamente um ancestral
+    // pendente: liberar o descendente não desprotege a região.
+    const stillProtecting = mutations.uncertainDeletions.filter(
+      (deletion) =>
+        deletion.topicoId !== releaseTargetId &&
+        collectProtectedTopicIds(topics, [deletion.topicoId]).has(
+          releaseTargetId,
+        ),
+    )
+
+    try {
+      // O hook valida novamente as pré-condições (registro
+      // existente e último resultado 'exists' deste registro);
+      // nenhuma chamada de mutação é feita pela liberação.
+      mutations.releaseDeleteTracking(releaseTargetId)
+
+      if (released && stillProtecting.length > 0) {
+        setPanelNotice({
+          title: 'Acompanhamento encerrado, região ainda protegida',
+          message: `O acompanhamento da exclusão de “${released.descricao}” foi encerrado, mas este tópico continua protegido pela exclusão ainda não confirmada de ${stillProtecting
+            .map((deletion) => `“${deletion.descricao}”`)
+            .join(', ')}. Consulte essa pendência antes de alterá-lo.`,
+        })
+      }
+    } catch (error: unknown) {
+      // Pré-condição mudou com a confirmação aberta: a pendência
+      // e as proteções permanecem, e o usuário é avisado em vez
+      // de o modal fechar em silêncio.
+      setPanelNotice({
+        title: 'Não foi possível encerrar o acompanhamento',
+        message:
+          error instanceof Error && error.message
+            ? `${error.message} Nenhum acompanhamento foi encerrado e a pendência permanece protegida.`
+            : 'Nenhum acompanhamento foi encerrado e a pendência permanece protegida. Consulte a exclusão novamente antes de tentar encerrar o acompanhamento.',
+      })
+    } finally {
+      setReleaseTargetId(null)
+    }
+  }
+
   function handleAcceptPossibleMatch(): ConcursoTopico | null {
     const topic = mutations.acceptPossibleMatch()
 
@@ -416,9 +494,11 @@ export default function ContestTopicsPanel({
     if (listNotReady || isDeleteDisabled(deleteTarget)) {
       // Pendência que surgiu com o modal aberto: fechar avisando,
       // em vez de fechar em silêncio.
-      setBlockedNotice(
-        'A exclusão foi bloqueada porque este tópico passou a estar protegido por uma operação ainda não confirmada. Consulte a pendência antes de excluir.',
-      )
+      setPanelNotice({
+        title: 'Operação bloqueada',
+        message:
+          'A exclusão foi bloqueada porque este tópico passou a estar protegido por uma operação ainda não confirmada. Consulte a pendência antes de excluir.',
+      })
       setDeleteTarget(null)
       return
     }
@@ -505,7 +585,8 @@ export default function ContestTopicsPanel({
               formMode !== null ||
               mutations.isSubmitting ||
               mutations.isReconciling ||
-              createOutcomeUnknown
+              createOutcomeUnknown ||
+              releaseInProgress
             }
           >
             Voltar às disciplinas
@@ -531,17 +612,49 @@ export default function ContestTopicsPanel({
         </div>
       )}
 
-      {blockedNotice && (
+      {panelNotice && (
         <div className="contest-management-uncertain" role="alert">
-          <strong>Operação bloqueada</strong>
-          <p>{blockedNotice}</p>
+          <strong>{panelNotice.title}</strong>
+          <p>{panelNotice.message}</p>
           <button
             className="button button-secondary"
             type="button"
-            onClick={() => setBlockedNotice(null)}
+            onClick={() => setPanelNotice(null)}
           >
             Entendi
           </button>
+        </div>
+      )}
+
+      {persistenceUnavailable && (
+        <div className="contest-management-uncertain" role="alert">
+          <strong>Armazenamento da aba indisponível</strong>
+          <p>
+            Não foi possível recuperar as pendências desta aba: o
+            armazenamento está indisponível e o acompanhamento está
+            apenas em memória, sem garantia de recuperação se a
+            página for recarregada. Pendências podem existir sem
+            proteção conhecida, e uma remoção ou liberação pode não
+            ter sido gravada — nesse caso, a pendência pode
+            reaparecer ao recarregar. As proteções conhecidas
+            continuam valendo nesta tela.
+          </p>
+          {persistenceWarningPending && (
+            <>
+              <p>
+                As alterações ficam bloqueadas até você confirmar que
+                entendeu este aviso. Consultar as pendências e voltar
+                às disciplinas continuam disponíveis.
+              </p>
+              <button
+                className="button button-secondary"
+                type="button"
+                onClick={() => setPersistenceWarningAcknowledged(true)}
+              >
+                Entendi, continuar
+              </button>
+            </>
+          )}
         </div>
       )}
 
@@ -615,7 +728,11 @@ export default function ContestTopicsPanel({
             <button
               className="button button-primary"
               type="button"
-              disabled={mutations.isSubmitting || mutations.isReconciling}
+              disabled={
+                mutations.isSubmitting ||
+                mutations.isReconciling ||
+                releaseInProgress
+              }
               aria-label={`Consultar novamente a exclusão de ${topicPaths.get(deletion.topicoId) ?? deletion.descricao}`}
               onClick={() => void handleReconcileDelete(deletion.topicoId)}
             >
@@ -624,12 +741,31 @@ export default function ContestTopicsPanel({
                 : 'Consultar novamente'}
             </button>
 
+            {result?.status === 'exists' && (
+              <button
+                className="button button-secondary"
+                type="button"
+                disabled={
+                  mutations.isSubmitting ||
+                  mutations.isReconciling ||
+                  releaseInProgress ||
+                  formMode !== null ||
+                  listNotReady ||
+                  syncFailed ||
+                  notFound ||
+                  persistenceWarningPending
+                }
+                aria-label={`Encerrar acompanhamento e liberar tópico ${topicPaths.get(deletion.topicoId) ?? deletion.descricao}`}
+                onClick={() => setReleaseTargetId(deletion.topicoId)}
+              >
+                Encerrar acompanhamento e liberar tópico
+              </button>
+            )}
+
             <p className="contest-management-form-note">
-              A exclusão permanece pendente nesta aba enquanto não for
-              reconciliada, inclusive se a página for recarregada. Não
-              repita a exclusão automaticamente: ela pode já ter sido
-              aplicada no servidor, com todos os subtópicos
-              descendentes.
+              {mutations.isDeletePersistenceUnavailable
+                ? 'O acompanhamento desta exclusão está apenas em memória: o armazenamento da aba está indisponível, então a pendência pode não ser recuperada se a página for recarregada. A proteção continua valendo nesta tela. Não repita a exclusão automaticamente: ela pode já ter sido aplicada no servidor, com todos os subtópicos descendentes.'
+                : 'A exclusão permanece pendente nesta aba enquanto não for reconciliada, inclusive se a página for recarregada. Não repita a exclusão automaticamente: ela pode já ter sido aplicada no servidor, com todos os subtópicos descendentes.'}
             </p>
           </div>
         )
@@ -666,7 +802,11 @@ export default function ContestTopicsPanel({
             <button
               className="button button-primary"
               type="button"
-              disabled={mutations.isSubmitting || mutations.isReconciling}
+              disabled={
+                mutations.isSubmitting ||
+                mutations.isReconciling ||
+                releaseInProgress
+              }
               aria-label={`Consultar novamente a edição de ${topicPaths.get(edit.topicoId) ?? edit.topicDescricao}`}
               onClick={() => void handleReconcileEdit(edit.topicoId)}
             >
@@ -676,10 +816,9 @@ export default function ContestTopicsPanel({
             </button>
 
             <p className="contest-management-form-note">
-              A edição permanece pendente nesta aba enquanto não for
-              reconciliada, inclusive se a página for recarregada. Não
-              repita a edição automaticamente: ela pode já ter sido
-              aplicada no servidor.
+              {mutations.isEditPersistenceUnavailable
+                ? 'O acompanhamento desta edição está apenas em memória: o armazenamento da aba está indisponível, então a pendência pode não ser recuperada se a página for recarregada. A proteção continua valendo nesta tela. Não repita a edição automaticamente: ela pode já ter sido aplicada no servidor.'
+                : 'A edição permanece pendente nesta aba enquanto não for reconciliada, inclusive se a página for recarregada. Não repita a edição automaticamente: ela pode já ter sido aplicada no servidor.'}
             </p>
           </div>
         )
@@ -714,6 +853,9 @@ export default function ContestTopicsPanel({
             formMode === 'edit' &&
             editingTopic !== null &&
             editUncertainIds.has(editingTopic.id)
+          }
+          isEditPersistenceUnavailable={
+            mutations.isEditPersistenceUnavailable
           }
           isReconciling={mutations.isReconciling}
           isListReady={!listNotReady}
@@ -811,6 +953,23 @@ export default function ContestTopicsPanel({
           if (!mutations.isSubmitting) setDeleteTarget(null)
         }}
         busy={mutations.isSubmitting}
+      />
+
+      <ConfirmActionModal
+        open={releaseTargetId !== null}
+        title="Encerrar acompanhamento da exclusão"
+        message={
+          'Você está encerrando o acompanhamento de uma exclusão cujo resultado ainda não foi confirmado.\n\nEsta decisão não cancela nem desfaz a requisição DELETE original. Ela ainda poderá ser aplicada posteriormente pelo servidor, removendo o tópico e todos os seus subtópicos, inclusive aqueles que forem criados depois desta decisão.\n\nAo confirmar, o CadernoAtlas deixará de proteger esta região contra novas alterações.'
+        }
+        confirmLabel="Encerrar acompanhamento"
+        confirmVariant="danger"
+        onConfirm={handleConfirmReleaseDeleteTracking}
+        onCancel={() => {
+          if (!mutations.isReleasingDeleteTracking) {
+            setReleaseTargetId(null)
+          }
+        }}
+        busy={mutations.isReleasingDeleteTracking}
       />
     </section>
   )

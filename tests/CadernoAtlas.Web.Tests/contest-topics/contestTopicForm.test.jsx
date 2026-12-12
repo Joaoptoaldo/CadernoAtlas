@@ -31,6 +31,8 @@ function renderForm({
   },
   parentOptions: options = parentOptions,
   mutationState = idleState,
+  isEditOutcomeUnknown = false,
+  isEditPersistenceUnavailable = false,
   isReconciling = false,
   isListReady = true,
   onSubmit = vi.fn().mockResolvedValue(undefined),
@@ -46,6 +48,8 @@ function renderForm({
       initialValue={initialValue}
       parentOptions={options}
       mutationState={mutationState}
+      isEditOutcomeUnknown={isEditOutcomeUnknown}
+      isEditPersistenceUnavailable={isEditPersistenceUnavailable}
       isReconciling={isReconciling}
       isListReady={isListReady}
       onSubmit={handlers.onSubmit}
@@ -622,5 +626,30 @@ describe('ContestTopicForm', () => {
     fireEvent.click(cancelButton)
 
     expect(onCancel).toHaveBeenCalledTimes(1)
+  })
+
+  it('edição incerta com persistência indisponível avisa acompanhamento só em memória', () => {
+    renderForm({
+      mode: 'edit',
+      initialValue: {
+        descricao: 'Direito Constitucional',
+        ordem: 0,
+        topicoPaiId: null,
+        status: 'Estudando',
+      },
+      isEditOutcomeUnknown: true,
+      isEditPersistenceUnavailable: true,
+    })
+
+    expect(
+      screen.getByText(/acompanhamento está apenas em memória/),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText(/inclusive se a página for recarregada/),
+    ).not.toBeInTheDocument()
+    expect(getDescriptionInput()).toBeDisabled()
+    expect(
+      screen.getByRole('button', { name: 'Cancelar' }),
+    ).toBeEnabled()
   })
 })

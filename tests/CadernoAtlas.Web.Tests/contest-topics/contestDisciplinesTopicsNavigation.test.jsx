@@ -75,6 +75,9 @@ function idleMutations(overrides = {}) {
     deleteResolutionInProgress: null,
     unverifiedDeletionIds: [],
     uncertainEdits: [],
+    isDeletePersistenceUnavailable: false,
+    isEditPersistenceUnavailable: false,
+    isReleasingDeleteTracking: false,
     editReconciliationResults: {},
     editResolutionInProgress: null,
     reset: vi.fn(),
@@ -110,6 +113,7 @@ function renderDisciplinesPanel({ listState, disciplineMutations } = {}) {
       deleteTopic: vi.fn().mockResolvedValue(undefined),
       reconcileDelete: vi.fn().mockResolvedValue({ status: 'deleted' }),
       reconcileEdit: vi.fn().mockResolvedValue({ status: 'missing' }),
+    releaseDeleteTracking: vi.fn(),
     }),
   )
 

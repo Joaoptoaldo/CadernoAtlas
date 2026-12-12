@@ -36,6 +36,9 @@ interface ContestTopicFormProps {
   // desabilitados, mas Cancelar liberado — a pendência continua
   // registrada no aviso do painel e pode ser reconciliada depois.
   isEditOutcomeUnknown?: boolean
+  // Acompanhamento da edição incerta só em memória (armazenamento
+  // da aba indisponível): não prometer recuperação após reload.
+  isEditPersistenceUnavailable?: boolean
   isReconciling: boolean
   isListReady: boolean
   onSubmit: (request: ConcursoTopicoRequest) => Promise<void>
@@ -142,6 +145,7 @@ export default function ContestTopicForm({
   parentOptions,
   mutationState,
   isEditOutcomeUnknown = false,
+  isEditPersistenceUnavailable = false,
   isReconciling,
   isListReady,
   onSubmit,
@@ -456,11 +460,9 @@ export default function ContestTopicForm({
           <div className="contest-management-uncertain" role="alert">
             <strong>Resultado da edição ainda não confirmado</strong>
             <p>
-              A edição deste tópico não foi confirmada e permanece
-              registrada nesta aba, inclusive se a página for
-              recarregada. Consulte o tópico antes de tentar
-              novamente; a edição não será repetida automaticamente.
-              Tópicos independentes continuam gerenciáveis.
+              {isEditPersistenceUnavailable
+                ? 'A edição deste tópico não foi confirmada e o acompanhamento está apenas em memória: o armazenamento da aba está indisponível, então a pendência pode não ser recuperada se a página for recarregada. Consulte o tópico antes de tentar novamente; a edição não será repetida automaticamente. Tópicos independentes continuam gerenciáveis.'
+                : 'A edição deste tópico não foi confirmada e permanece registrada nesta aba, inclusive se a página for recarregada. Consulte o tópico antes de tentar novamente; a edição não será repetida automaticamente. Tópicos independentes continuam gerenciáveis.'}
             </p>
 
             <button
