@@ -653,6 +653,7 @@ describe('useContestDisciplineMutations', () => {
       disciplineName: 'Direito Constitucional',
     })
 
+    expect(apiDelete).toHaveBeenCalledTimes(1)
     await act(async () => {
       await expect(
         secondRender.result.current.reconcile(),
@@ -669,6 +670,7 @@ describe('useContestDisciplineMutations', () => {
       disciplineId: 1,
     })
     expect(readStoredDeletions()).toEqual([])
+    expect(apiDelete).toHaveBeenCalledTimes(1)
   })
 
   it('reconcilia uma exclusão incerta restaurada de sessionStorage sem mutação anterior no hook', async () => {

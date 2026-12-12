@@ -43,6 +43,11 @@ export default function ContestDisciplinesPanel({
 
   const mutationState = mutations.state
   const outcomeUnknown = mutationState.status === 'uncertain'
+  // Somente exclusões incertas são persistidas em sessionStorage e
+  // podem ser restauradas ao reabrir esta sub-visão. Cadastro e edição
+  // incertos continuam exigindo que o usuário permaneça no painel.
+  const uncertainNonDelete =
+    mutationState.status === 'uncertain' && mutationState.mode !== 'delete'
   const syncFailed = mutationState.status === 'sync-failed'
   const listNotReady = state.status !== 'success'
   const mutationsBlocked =
@@ -224,7 +229,7 @@ export default function ContestDisciplinesPanel({
               formMode !== null ||
               mutations.isSubmitting ||
               mutations.isReconciling ||
-              outcomeUnknown
+              uncertainNonDelete
             }
           >
             Voltar ao concurso

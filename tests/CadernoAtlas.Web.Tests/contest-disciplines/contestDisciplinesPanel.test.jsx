@@ -750,4 +750,40 @@ describe('ContestDisciplinesPanel', () => {
       screen.getByRole('button', { name: 'Voltar ao concurso' }),
     ).toBeDisabled()
   })
+
+  it('permite voltar ao concurso durante uma exclusão incerta sem liberar outras mutações', () => {
+    const mutations = makeMutations({
+      state: {
+        status: 'uncertain',
+        mode: 'delete',
+        disciplineId: 1,
+        disciplineName: 'Direito Constitucional',
+        message:
+          'Não foi possível confirmar o resultado da exclusão. Consulte a disciplina antes de decidir o próximo passo.',
+      },
+    })
+    const { onBack } = renderPanel({ mutations })
+
+    expect(
+      screen.getByText('Resultado da exclusão ainda não confirmado'),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Cadastrar disciplina' }),
+    ).toBeDisabled()
+    expect(screen.getAllByRole('button', { name: 'Editar' })[0]).toBeDisabled()
+    expect(screen.getAllByRole('button', { name: 'Excluir' })[0]).toBeDisabled()
+    expect(
+      screen.getByRole('button', { name: 'Consultar novamente' }),
+    ).toBeEnabled()
+
+    const backButton = screen.getByRole('button', {
+      name: 'Voltar ao concurso',
+    })
+    expect(backButton).toBeEnabled()
+
+    fireEvent.click(backButton)
+
+    expect(onBack).toHaveBeenCalledTimes(1)
+    expect(mutations.deleteDiscipline).not.toHaveBeenCalled()
+  })
 })
