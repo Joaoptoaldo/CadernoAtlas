@@ -170,4 +170,73 @@ describe('ContestDisciplinesPanel — integração com hooks reais', () => {
     expect(postCalls).toBe(1)
     expect(listCalls).toBe(4)
   })
+
+  it('bloqueia mutações após DELETE 404 enquanto a atualização da lista termina em 404', async () => {
+    let listCalls = 0
+    let deleteCalls = 0
+
+    const fetchMock = vi.fn(async (input, init = {}) => {
+      const url = typeof input === 'string' ? input : input.url
+      const method = init.method ?? 'GET'
+
+      if (url === listPath && method === 'GET') {
+        listCalls += 1
+
+        if (listCalls === 1) return jsonResponse(initialDisciplines)
+
+        return jsonResponse(
+          { message: 'O concurso selecionado não foi encontrado.' },
+          404,
+        )
+      }
+
+      if (url === `${listPath}/1` && method === 'DELETE') {
+        deleteCalls += 1
+        return jsonResponse(
+          { message: 'Disciplina não encontrada.' },
+          404,
+        )
+      }
+
+      throw new Error(`fetch não esperado: ${method} ${url}`)
+    })
+
+    vi.stubGlobal('fetch', fetchMock)
+
+    const onBack = vi.fn()
+
+    render(<ContestDisciplinesPanel contest={contest} onBack={onBack} />)
+
+    await screen.findByText('Direito Constitucional')
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Excluir' })[0])
+    fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', {
+        name: 'Excluir disciplina',
+      }),
+    )
+
+    expect(
+      await screen.findByText('A lista pode estar desatualizada'),
+    ).toBeInTheDocument()
+    expect(screen.getByText('Direito Constitucional')).toBeInTheDocument()
+    expect(listCalls).toBe(2)
+    expect(deleteCalls).toBe(1)
+
+    expect(
+      screen.getByRole('button', { name: 'Cadastrar disciplina' }),
+    ).toBeDisabled()
+    expect(screen.getAllByRole('button', { name: 'Editar' })[0]).toBeDisabled()
+    expect(screen.getAllByRole('button', { name: 'Excluir' })[0]).toBeDisabled()
+    expect(
+      screen.getByRole('button', { name: 'Voltar ao concurso' }),
+    ).toBeEnabled()
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Voltar ao concurso' }),
+    )
+
+    expect(onBack).toHaveBeenCalledTimes(1)
+    expect(deleteCalls).toBe(1)
+  })
 })

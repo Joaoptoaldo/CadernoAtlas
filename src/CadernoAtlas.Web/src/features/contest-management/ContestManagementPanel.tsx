@@ -344,6 +344,12 @@ export default function ContestManagementPanel({
     setDisciplinesContestId(contest.id)
   }
 
+  function handleSelectContest(contestId: number): void {
+    if (disciplinesContestId !== null) return
+
+    setSelectedContestId(contestId)
+  }
+
   function handleBackFromDisciplines(): void {
     setDisciplinesContestId(null)
 
@@ -523,7 +529,8 @@ export default function ContestManagementPanel({
                       className="button button-secondary contest-management-detail-button"
                       type="button"
                       aria-pressed={selected}
-                      onClick={() => setSelectedContestId(contest.id)}
+                      onClick={() => handleSelectContest(contest.id)}
+                      disabled={disciplinesContestId !== null}
                     >
                       {selected ? 'Selecionado' : 'Ver detalhes'}
                     </button>
