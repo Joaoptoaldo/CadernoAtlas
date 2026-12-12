@@ -14,6 +14,7 @@ function renderForm({
   initialValue = { nome: '', ordem: 3 },
   mutationState = idleState,
   isReconciling = false,
+  isListReady = true,
   onSubmit = vi.fn().mockResolvedValue(undefined),
   onCancel = vi.fn(),
   onReconcile = vi.fn().mockResolvedValue(undefined),
@@ -27,6 +28,7 @@ function renderForm({
       initialValue={initialValue}
       mutationState={mutationState}
       isReconciling={isReconciling}
+      isListReady={isListReady}
       onSubmit={handlers.onSubmit}
       onCancel={handlers.onCancel}
       onReconcile={handlers.onReconcile}
@@ -161,7 +163,7 @@ describe('ContestDisciplineForm', () => {
     submitForm()
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Informe a ordem de apresentação como um número inteiro.',
+      'Informe a ordem como um número inteiro entre -2147483648 e 2147483647.',
     )
     expect(onSubmit).not.toHaveBeenCalled()
   })
@@ -174,9 +176,61 @@ describe('ContestDisciplineForm', () => {
     submitForm()
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Informe a ordem de apresentação como um número inteiro.',
+      'Informe a ordem como um número inteiro entre -2147483648 e 2147483647.',
     )
     expect(onSubmit).not.toHaveBeenCalled()
+  })
+
+  it('aceita os limites Int32 e mantém a ordem negativa válida', async () => {
+    const { onSubmit } = renderForm({
+      initialValue: { nome: 'Direito Civil', ordem: -2_147_483_648 },
+    })
+
+    submitForm()
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
+    expect(onSubmit).toHaveBeenLastCalledWith({
+      nome: 'Direito Civil',
+      ordem: -2_147_483_648,
+    })
+
+    fireEvent.change(getOrderInput(), {
+      target: { value: '2147483647' },
+    })
+    submitForm()
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2))
+    expect(onSubmit).toHaveBeenLastCalledWith({
+      nome: 'Direito Civil',
+      ordem: 2_147_483_647,
+    })
+  })
+
+  it.each([
+    ['abaixo do limite mínimo', '-2147483649'],
+    ['acima do limite máximo', '2147483648'],
+  ])('rejeita ordem %s', async (_description, ordem) => {
+    const { onSubmit } = renderForm({
+      initialValue: { nome: 'Direito Civil', ordem: 0 },
+    })
+
+    fireEvent.change(getOrderInput(), { target: { value: ordem } })
+    submitForm()
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Informe a ordem como um número inteiro entre -2147483648 e 2147483647.',
+    )
+    expect(onSubmit).not.toHaveBeenCalled()
+  })
+
+  it('desabilita submissão quando a lista do concurso não está atualizada', () => {
+    renderForm({ isListReady: false })
+
+    expect(getNameInput()).toBeDisabled()
+    expect(getOrderInput()).toBeDisabled()
+    expect(
+      screen.getByRole('button', { name: 'Cadastrar disciplina' }),
+    ).toBeDisabled()
   })
 
   it('envia somente nome e ordem no payload', async () => {

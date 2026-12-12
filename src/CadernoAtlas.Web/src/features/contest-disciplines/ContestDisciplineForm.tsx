@@ -3,6 +3,9 @@ import { isMutationSyncError } from '../shared/mutationOutcome'
 import type { ConcursoDisciplinaRequest } from './contestDisciplineTypes'
 import type { DisciplineMutationState } from './useContestDisciplineMutations'
 
+const MIN_INT32 = -2_147_483_648
+const MAX_INT32 = 2_147_483_647
+
 export interface ContestDisciplineFormInitialValue {
   nome: string
   ordem: number
@@ -13,6 +16,7 @@ interface ContestDisciplineFormProps {
   initialValue: ContestDisciplineFormInitialValue
   mutationState: DisciplineMutationState
   isReconciling: boolean
+  isListReady: boolean
   onSubmit: (request: ConcursoDisciplinaRequest) => Promise<void>
   onCancel: () => void
   onReconcile: () => Promise<void>
@@ -50,12 +54,17 @@ function validate(values: ContestDisciplineFormValues): FieldErrors {
       'Informe o nome da disciplina, com no mínimo 2 e no máximo 120 caracteres.'
   }
 
-  // A ordem é um número inteiro obrigatório, sem limites no contrato:
-  // valores negativos e duplicados são aceitos pela API
   const ordemValue = values.ordem.trim()
+  const ordem = Number(ordemValue)
 
-  if (!/^-?\d+$/.test(ordemValue)) {
-    errors.ordem = 'Informe a ordem de apresentação como um número inteiro.'
+  if (
+    !/^-?\d+$/.test(ordemValue) ||
+    !Number.isSafeInteger(ordem) ||
+    ordem < MIN_INT32 ||
+    ordem > MAX_INT32
+  ) {
+    errors.ordem =
+      'Informe a ordem como um número inteiro entre -2147483648 e 2147483647.'
   }
 
   return errors
@@ -81,6 +90,7 @@ export default function ContestDisciplineForm({
   initialValue,
   mutationState,
   isReconciling,
+  isListReady,
   onSubmit,
   onCancel,
   onReconcile,
@@ -99,7 +109,11 @@ export default function ContestDisciplineForm({
   const syncFailed = mutationState.status === 'sync-failed'
 
   const controlsDisabled =
-    isSubmitting || isReconciling || outcomeUnknown || syncFailed
+    !isListReady ||
+    isSubmitting ||
+    isReconciling ||
+    outcomeUnknown ||
+    syncFailed
 
   async function handleReconcile(): Promise<void> {
     if (!outcomeUnknown || isReconciling) return
