@@ -12,6 +12,8 @@ import type {
 import { useContestDisciplines } from './useContestDisciplines'
 import { useContestDisciplineMutations } from './useContestDisciplineMutations'
 
+const MAX_INT32 = 2_147_483_647
+
 interface ContestDisciplinesPanelProps {
   contest: ConcursoGerenciado
   onBack: () => void
@@ -42,7 +44,9 @@ export default function ContestDisciplinesPanel({
   const mutationState = mutations.state
   const outcomeUnknown = mutationState.status === 'uncertain'
   const syncFailed = mutationState.status === 'sync-failed'
+  const listNotReady = state.status !== 'success'
   const mutationsBlocked =
+    listNotReady ||
     mutations.isSubmitting ||
     mutations.isReconciling ||
     outcomeUnknown ||
@@ -54,7 +58,10 @@ export default function ContestDisciplinesPanel({
   // única nem valor mínimo.
   const suggestedOrdem =
     state.data && state.data.length > 0
-      ? Math.max(...state.data.map((discipline) => discipline.ordem)) + 1
+      ? Math.min(
+          Math.max(...state.data.map((discipline) => discipline.ordem)) + 1,
+          MAX_INT32,
+        )
       : 0
 
   function startCreate(): void {
@@ -80,6 +87,8 @@ export default function ContestDisciplinesPanel({
   async function handleSubmit(
     request: ConcursoDisciplinaRequest,
   ): Promise<void> {
+    if (listNotReady || mutationsBlocked) return
+
     try {
       if (formMode === 'create') {
         await mutations.createDiscipline(request)
@@ -140,6 +149,11 @@ export default function ContestDisciplinesPanel({
 
   async function handleConfirmDelete(): Promise<void> {
     if (!deleteTarget) return
+
+    if (listNotReady || mutationsBlocked) {
+      setDeleteTarget(null)
+      return
+    }
 
     try {
       await mutations.deleteDiscipline(deleteTarget)
@@ -206,7 +220,13 @@ export default function ContestDisciplinesPanel({
             className="button button-secondary"
             type="button"
             onClick={onBack}
-            disabled={formMode !== null || mutationsBlocked}
+            disabled={
+              formMode !== null ||
+              mutations.isSubmitting ||
+              mutations.isReconciling ||
+              outcomeUnknown ||
+              syncFailed
+            }
           >
             Voltar ao concurso
           </button>
@@ -316,6 +336,7 @@ export default function ContestDisciplinesPanel({
           }
           mutationState={mutationState}
           isReconciling={mutations.isReconciling}
+          isListReady={!listNotReady}
           onSubmit={handleSubmit}
           onCancel={handleCancelForm}
           onReconcile={handleReconcile}

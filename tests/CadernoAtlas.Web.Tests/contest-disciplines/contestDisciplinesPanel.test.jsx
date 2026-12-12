@@ -230,6 +230,31 @@ describe('ContestDisciplinesPanel', () => {
     expect(onRetry).toHaveBeenCalledTimes(1)
   })
 
+  it.each([
+    ['atualização pendente', { status: 'loading' }],
+    ['falha da atualização', { status: 'error', error: 'Falha ao atualizar disciplinas.' }],
+    ['consulta 404', { status: 'error', error: 'O concurso selecionado não foi encontrado.' }],
+  ])('bloqueia mutações durante %s sem bloquear retorno', (_scenario, state) => {
+    const { onBack } = renderPanel({
+      listState: makeState(state),
+    })
+
+    expect(
+      screen.getByRole('button', { name: 'Cadastrar disciplina' }),
+    ).toBeDisabled()
+    expect(screen.getAllByRole('button', { name: 'Editar' })[0]).toBeDisabled()
+    expect(screen.getAllByRole('button', { name: 'Excluir' })[0]).toBeDisabled()
+    expect(
+      screen.getByRole('button', { name: 'Voltar ao concurso' }),
+    ).toBeEnabled()
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Voltar ao concurso' }),
+    )
+
+    expect(onBack).toHaveBeenCalledTimes(1)
+  })
+
   it('volta ao concurso ao clicar no botão de retorno', () => {
     const { onBack } = renderPanel()
 
@@ -263,6 +288,22 @@ describe('ContestDisciplinesPanel', () => {
     )
 
     expect(form.getByLabelText('Ordem de apresentação')).toHaveValue(0)
+  })
+
+  it('sugere uma ordem dentro de Int32 quando a maior ordem já está no limite', () => {
+    renderPanel({
+      listState: makeState({
+        data: [
+          { id: 8, concursoId: 10, nome: 'Direito Tributário', ordem: 2_147_483_647 },
+        ],
+      }),
+    })
+
+    const form = openCreateForm()
+
+    expect(form.getByLabelText('Ordem de apresentação')).toHaveValue(
+      2_147_483_647,
+    )
   })
 
   it('cadastra uma disciplina com sucesso e atualiza a lista', async () => {
