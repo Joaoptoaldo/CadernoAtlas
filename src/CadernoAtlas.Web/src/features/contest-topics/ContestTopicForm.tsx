@@ -32,6 +32,10 @@ interface ContestTopicFormProps {
   // formulário e corresponde a topicoPaiId null.
   parentOptions: ContestTopicParentOption[]
   mutationState: TopicMutationState
+  // Edição incerta persistida deste tópico: campos e Salvar
+  // desabilitados, mas Cancelar liberado — a pendência continua
+  // registrada no aviso do painel e pode ser reconciliada depois.
+  isEditOutcomeUnknown?: boolean
   isReconciling: boolean
   isListReady: boolean
   onSubmit: (request: ConcursoTopicoRequest) => Promise<void>
@@ -137,6 +141,7 @@ export default function ContestTopicForm({
   initialValue,
   parentOptions,
   mutationState,
+  isEditOutcomeUnknown = false,
   isReconciling,
   isListReady,
   onSubmit,
@@ -166,12 +171,17 @@ export default function ContestTopicForm({
     isSubmitting ||
     isReconciling ||
     outcomeUnknown ||
+    isEditOutcomeUnknown ||
     syncFailed
+  // Cancelar só bloqueia durante submissão, reconciliação ou
+  // cadastro incerto (estado global, sem persistência). Na edição
+  // incerta o registro está persistido e o aviso do painel mantém
+  // a pendência visível após cancelar.
   const navigationDisabled =
     isSubmitting || isReconciling || outcomeUnknown
 
   async function handleReconcile(): Promise<void> {
-    if (!outcomeUnknown || isReconciling) return
+    if ((!outcomeUnknown && !isEditOutcomeUnknown) || isReconciling) return
 
     try {
       await onReconcile()
@@ -434,10 +444,36 @@ export default function ContestTopicForm({
           irmãos e pode ser alterada. O contrato não exige ordem única.
         </p>
 
-        {error && mutationState.status !== 'uncertain' && (
+        {error &&
+          mutationState.status !== 'uncertain' &&
+          !isEditOutcomeUnknown && (
           <p className="form-error" role="alert">
             {error}
           </p>
+        )}
+
+        {isEditOutcomeUnknown && (
+          <div className="contest-management-uncertain" role="alert">
+            <strong>Resultado da edição ainda não confirmado</strong>
+            <p>
+              A edição deste tópico não foi confirmada e permanece
+              registrada nesta aba, inclusive se a página for
+              recarregada. Consulte o tópico antes de tentar
+              novamente; a edição não será repetida automaticamente.
+              Tópicos independentes continuam gerenciáveis.
+            </p>
+
+            <button
+              className="button button-primary"
+              type="button"
+              disabled={isReconciling}
+              onClick={() => void handleReconcile()}
+            >
+              {isReconciling
+                ? 'Consultando...'
+                : 'Consultar antes de tentar novamente'}
+            </button>
+          </div>
         )}
 
         {outcomeUnknown && mutationState.status === 'uncertain' && (

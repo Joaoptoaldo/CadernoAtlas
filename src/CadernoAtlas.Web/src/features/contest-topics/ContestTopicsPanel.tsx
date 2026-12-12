@@ -10,6 +10,7 @@ import {
   buildContestTopicTree,
   buildParentOptions,
   collectDescendantIds,
+  collectProtectedTopicIds,
   suggestTopicOrdem,
   type ContestTopicNode,
 } from './contestTopicTree'
@@ -34,7 +35,12 @@ interface TopicTreeNodeProps {
   // acessíveis: descrições repetidas em ramos diferentes geram
   // ações distinguíveis, como no seletor de tópico pai.
   path: string
-  actionsDisabled: boolean
+  // Bloqueios por ação e por tópico: a região protegida por uma
+  // exclusão incerta bloqueia só as operações que a cascata pode
+  // alcançar; ramos independentes continuam liberados.
+  isAddSubtopicDisabled: (topic: ConcursoTopico) => boolean
+  isEditDisabled: (topic: ConcursoTopico) => boolean
+  isDeleteDisabled: (topic: ConcursoTopico) => boolean
   onAddSubtopic: (topic: ConcursoTopico) => void
   onEdit: (topic: ConcursoTopico) => void
   onDelete: (topic: ConcursoTopico) => void
@@ -46,7 +52,9 @@ interface TopicTreeNodeProps {
 function TopicTreeNode({
   node,
   path,
-  actionsDisabled,
+  isAddSubtopicDisabled,
+  isEditDisabled,
+  isDeleteDisabled,
   onAddSubtopic,
   onEdit,
   onDelete,
@@ -72,7 +80,7 @@ function TopicTreeNode({
             type="button"
             aria-label={`Adicionar subtópico a ${path}`}
             onClick={() => onAddSubtopic(topic)}
-            disabled={actionsDisabled}
+            disabled={isAddSubtopicDisabled(topic)}
           >
             Adicionar subtópico
           </button>
@@ -82,7 +90,7 @@ function TopicTreeNode({
             type="button"
             aria-label={`Editar tópico ${path}`}
             onClick={() => onEdit(topic)}
-            disabled={actionsDisabled}
+            disabled={isEditDisabled(topic)}
           >
             Editar
           </button>
@@ -92,7 +100,7 @@ function TopicTreeNode({
             type="button"
             aria-label={`Excluir tópico ${path}`}
             onClick={() => onDelete(topic)}
-            disabled={actionsDisabled}
+            disabled={isDeleteDisabled(topic)}
           >
             Excluir
           </button>
@@ -106,7 +114,9 @@ function TopicTreeNode({
               key={child.topic.id}
               node={child}
               path={`${path} › ${child.topic.descricao}`}
-              actionsDisabled={actionsDisabled}
+              isAddSubtopicDisabled={isAddSubtopicDisabled}
+              isEditDisabled={isEditDisabled}
+              isDeleteDisabled={isDeleteDisabled}
               onAddSubtopic={onAddSubtopic}
               onEdit={onEdit}
               onDelete={onDelete}
@@ -137,6 +147,7 @@ export default function ContestTopicsPanel({
   const mutations = useContestTopicMutations({
     concursoId: contest.id,
     disciplinaId: discipline.id,
+    topics: state.data ?? [],
   })
 
   const [formMode, setFormMode] = useState<TopicFormMode>(null)
@@ -147,30 +158,96 @@ export default function ContestTopicsPanel({
   const [deleteTarget, setDeleteTarget] = useState<ConcursoTopico | null>(
     null,
   )
+  const [blockedNotice, setBlockedNotice] = useState<string | null>(null)
 
   const mutationState = mutations.state
-  const outcomeUnknown = mutationState.status === 'uncertain'
+  // Somente o cadastro incerto ocupa o estado global e bloqueia
+  // tudo. Exclusões e edições incertas são registros persistidos
+  // individuais: protegem só a região que a operação pendente pode
+  // alcançar, sem bloquear ramos independentes nem a navegação.
+  const createOutcomeUnknown = mutationState.status === 'uncertain'
   const syncFailed = mutationState.status === 'sync-failed'
   const listNotReady = state.status !== 'success'
-  const mutationsBlocked =
+  // Registros restaurados ainda não consultados nesta montagem:
+  // sem árvore verificada, nenhuma mutação é liberada (navegar é).
+  const treeUnverified = mutations.unverifiedDeletionIds.length > 0
+  const globalBlocked =
     listNotReady ||
     mutations.isSubmitting ||
     mutations.isReconciling ||
-    outcomeUnknown ||
-    syncFailed
+    createOutcomeUnknown ||
+    syncFailed ||
+    treeUnverified
 
   const topics = state.data ?? []
   const topicTree = buildContestTopicTree(topics)
+  const pendingDeletionIds = mutations.uncertainDeletions.map(
+    (deletion) => deletion.topicoId,
+  )
+  const protectedIds = collectProtectedTopicIds(
+    topics,
+    pendingDeletionIds,
+  )
+  const editUncertainIds = new Set(
+    mutations.uncertainEdits.map((edit) => edit.topicoId),
+  )
+  // Excluir também é bloqueado nos ancestrais de um tópico
+  // pendente: a cascata alcançaria a operação não confirmada.
+  const deleteBlockedIds = new Set<number>([
+    ...protectedIds,
+    ...editUncertainIds,
+  ])
+  for (const topic of topics) {
+    const descendants = collectDescendantIds(topics, topic.id)
+    const reachesPending = [...pendingDeletionIds, ...editUncertainIds].some(
+      (pendingId) => descendants.has(pendingId),
+    )
+    if (reachesPending) deleteBlockedIds.add(topic.id)
+  }
+
   const parentOptions = buildParentOptions(
     topics,
     formMode === 'edit' && editingTopic ? editingTopic.id : null,
+  ).filter((option) => !protectedIds.has(option.id))
+  // Caminho hierárquico de cada tópico para os nomes acessíveis
+  // dos banners de pendência (descrições repetidas em ramos
+  // diferentes geram botões distinguíveis, como nas ações da
+  // árvore). Tópico ausente da lista usa a descrição do registro.
+  const topicPaths = new Map(
+    buildParentOptions(topics).map((option) => [option.id, option.path]),
   )
+
+  function isAddSubtopicDisabled(topic: ConcursoTopico): boolean {
+    return (
+      globalBlocked || formMode !== null || protectedIds.has(topic.id)
+    )
+  }
+
+  function isEditDisabled(topic: ConcursoTopico): boolean {
+    return (
+      globalBlocked ||
+      formMode !== null ||
+      protectedIds.has(topic.id) ||
+      editUncertainIds.has(topic.id)
+    )
+  }
+
+  function isDeleteDisabled(topic: ConcursoTopico): boolean {
+    return (
+      globalBlocked || formMode !== null || deleteBlockedIds.has(topic.id)
+    )
+  }
   const deleteDescendantCount = deleteTarget
     ? collectDescendantIds(topics, deleteTarget.id).size
     : 0
 
   function startCreate(parentId: number | null): void {
-    if (state.status !== 'success' || mutationsBlocked || formMode !== null) {
+    if (
+      state.status !== 'success' ||
+      globalBlocked ||
+      formMode !== null ||
+      (parentId !== null && protectedIds.has(parentId))
+    ) {
       return
     }
 
@@ -181,7 +258,7 @@ export default function ContestTopicsPanel({
   }
 
   function startEdit(topic: ConcursoTopico): void {
-    if (state.status !== 'success' || mutationsBlocked || formMode !== null) {
+    if (state.status !== 'success' || isEditDisabled(topic)) {
       return
     }
 
@@ -193,13 +270,38 @@ export default function ContestTopicsPanel({
   async function handleSubmit(
     request: ConcursoTopicoRequest,
   ): Promise<void> {
-    if (listNotReady || mutationsBlocked) return
+    if (listNotReady || globalBlocked) return
+    // Pendência que surgiu com o formulário aberto (sincronização
+    // entre instâncias): avisar no formulário em vez de retornar
+    // em silêncio; Cancelar continua disponível.
+    if (
+      request.topicoPaiId !== null &&
+      protectedIds.has(request.topicoPaiId)
+    ) {
+      throw new Error(
+        'O tópico pai entrou na região de uma exclusão ainda não confirmada. Consulte a pendência ou escolha outro tópico pai.',
+      )
+    }
+    if (
+      formMode === 'edit' &&
+      editingTopic &&
+      (protectedIds.has(editingTopic.id) ||
+        editUncertainIds.has(editingTopic.id))
+    ) {
+      throw new Error(
+        'Este tópico possui uma operação ainda não confirmada. Consulte a pendência antes de alterá-lo.',
+      )
+    }
 
     try {
       if (formMode === 'create') {
         await mutations.createTopic(request)
       } else if (formMode === 'edit' && editingTopic) {
-        await mutations.updateTopic(editingTopic.id, request)
+        await mutations.updateTopic(
+          editingTopic.id,
+          request,
+          editingTopic.descricao,
+        )
       } else {
         throw new Error('Não foi possível identificar a operação solicitada.')
       }
@@ -219,6 +321,24 @@ export default function ContestTopicsPanel({
 
   async function handleReconcile(): Promise<void> {
     try {
+      if (
+        formMode === 'edit' &&
+        editingTopic &&
+        editUncertainIds.has(editingTopic.id)
+      ) {
+        const result = await mutations.reconcileEdit(editingTopic.id)
+
+        if (result.status === 'updated' || result.status === 'missing') {
+          setFormMode(null)
+          setEditingTopic(null)
+          retry()
+        } else if (result.status === 'different') {
+          retry()
+        }
+
+        return
+      }
+
       const reconciled = await mutations.reconcile()
 
       if (!reconciled) return
@@ -229,6 +349,40 @@ export default function ContestTopicsPanel({
       retry()
     } catch {
       // O hook mantém a incerteza e apresenta o erro da reconciliação.
+    }
+  }
+
+  async function handleReconcileDelete(topicoId: number): Promise<void> {
+    try {
+      const result = await mutations.reconcileDelete(topicoId)
+
+      // 200 e 404 atualizam a lista exibida; falha de consulta
+      // mantém a pendência e o aviso, sem liberar dependentes.
+      if (result.status !== 'unavailable') {
+        retry()
+      }
+    } catch {
+      // Pré-condição não atendida; a pendência permanece visível.
+    }
+  }
+
+  async function handleReconcileEdit(topicoId: number): Promise<void> {
+    try {
+      const result = await mutations.reconcileEdit(topicoId)
+
+      if (result.status === 'updated' || result.status === 'missing') {
+        if (editingTopic?.id === topicoId) {
+          setFormMode(null)
+          setEditingTopic(null)
+        }
+        retry()
+      } else if (result.status === 'different') {
+        // Mostrar os dados atuais na árvore, não só afirmar a
+        // diferença na mensagem.
+        retry()
+      }
+    } catch {
+      // Pré-condição não atendida; a pendência permanece visível.
     }
   }
 
@@ -247,6 +401,9 @@ export default function ContestTopicsPanel({
   function handleCancelForm(): void {
     mutations.reset()
 
+    // Cadastro incerto não é persistido e prende o formulário;
+    // edição incerta está registrada e o aviso do painel mantém a
+    // pendência após cancelar.
     if (mutations.state.status === 'uncertain') return
 
     setFormMode(null)
@@ -256,7 +413,12 @@ export default function ContestTopicsPanel({
   async function handleConfirmDelete(): Promise<void> {
     if (!deleteTarget) return
 
-    if (listNotReady || mutationsBlocked) {
+    if (listNotReady || isDeleteDisabled(deleteTarget)) {
+      // Pendência que surgiu com o modal aberto: fechar avisando,
+      // em vez de fechar em silêncio.
+      setBlockedNotice(
+        'A exclusão foi bloqueada porque este tópico passou a estar protegido por uma operação ainda não confirmada. Consulte a pendência antes de excluir.',
+      )
       setDeleteTarget(null)
       return
     }
@@ -328,7 +490,7 @@ export default function ContestTopicsPanel({
             onClick={() => startCreate(null)}
             disabled={
               state.status !== 'success' ||
-              mutationsBlocked ||
+              globalBlocked ||
               formMode !== null
             }
           >
@@ -343,7 +505,7 @@ export default function ContestTopicsPanel({
               formMode !== null ||
               mutations.isSubmitting ||
               mutations.isReconciling ||
-              outcomeUnknown
+              createOutcomeUnknown
             }
           >
             Voltar às disciplinas
@@ -365,6 +527,20 @@ export default function ContestTopicsPanel({
             onClick={handleDismissNotFound}
           >
             Atualizar lista
+          </button>
+        </div>
+      )}
+
+      {blockedNotice && (
+        <div className="contest-management-uncertain" role="alert">
+          <strong>Operação bloqueada</strong>
+          <p>{blockedNotice}</p>
+          <button
+            className="button button-secondary"
+            type="button"
+            onClick={() => setBlockedNotice(null)}
+          >
+            Entendi
           </button>
         </div>
       )}
@@ -402,27 +578,48 @@ export default function ContestTopicsPanel({
           </div>
         )}
 
-      {outcomeUnknown &&
-        mutationState.status === 'uncertain' &&
-        mutationState.mode === 'delete' && (
-          <div className="contest-management-uncertain" role="alert">
+      {mutations.uncertainDeletions.map((deletion) => {
+        const result =
+          mutations.deleteReconciliationResults[deletion.topicoId]
+        const resolutionInProgress =
+          mutations.deleteResolutionInProgress?.topicoId ===
+          deletion.topicoId
+        const unverified = mutations.unverifiedDeletionIds.includes(
+          deletion.topicoId,
+        )
+
+        return (
+          <div
+            className="contest-management-uncertain"
+            role="alert"
+            key={deletion.topicoId}
+          >
             <strong>Resultado da exclusão ainda não confirmado</strong>
             <p>
-              Exclusão de “{mutationState.topicDescricao}” não confirmada.
+              Exclusão de “{deletion.descricao}” não confirmada.
+              Somente este tópico e seus subtópicos estão protegidos:
+              os demais ramos podem ser gerenciados normalmente.
             </p>
-            <p>{mutationState.message}</p>
 
-            {mutationState.reconciliationError && (
-              <p>{mutationState.reconciliationError}</p>
+            {result?.status === 'exists' && result.message && (
+              <p>{result.message}</p>
+            )}
+            {result?.status === 'unavailable' && <p>{result.message}</p>}
+            {unverified && !result && (
+              <p>
+                Consulte novamente para verificar a árvore atual
+                antes de alterar os tópicos.
+              </p>
             )}
 
             <button
               className="button button-primary"
               type="button"
-              disabled={mutations.isReconciling}
-              onClick={() => void handleReconcile()}
+              disabled={mutations.isSubmitting || mutations.isReconciling}
+              aria-label={`Consultar novamente a exclusão de ${topicPaths.get(deletion.topicoId) ?? deletion.descricao}`}
+              onClick={() => void handleReconcileDelete(deletion.topicoId)}
             >
-              {mutations.isReconciling
+              {resolutionInProgress
                 ? 'Consultando...'
                 : 'Consultar novamente'}
             </button>
@@ -431,10 +628,62 @@ export default function ContestTopicsPanel({
               A exclusão permanece pendente nesta aba enquanto não for
               reconciliada, inclusive se a página for recarregada. Não
               repita a exclusão automaticamente: ela pode já ter sido
-              aplicada no servidor, com todos os subtópicos descendentes.
+              aplicada no servidor, com todos os subtópicos
+              descendentes.
             </p>
           </div>
-        )}
+        )
+      })}
+
+      {mutations.uncertainEdits.map((edit) => {
+        const result =
+          mutations.editReconciliationResults[edit.topicoId]
+        const resolutionInProgress =
+          mutations.editResolutionInProgress?.topicoId === edit.topicoId
+
+        return (
+          <div
+            className="contest-management-uncertain"
+            role="alert"
+            key={edit.topicoId}
+          >
+            <strong>Resultado da edição ainda não confirmado</strong>
+            <p>
+              Edição de “{edit.topicDescricao}” não confirmada.
+              Somente este tópico está protegido: os demais podem ser
+              gerenciados normalmente.
+            </p>
+            <p>
+              Valores enviados: “{edit.requested.descricao}”, ordem{' '}
+              {edit.requested.ordem}, status {edit.requested.status}.
+            </p>
+
+            {result?.status === 'different' && result.message && (
+              <p>{result.message}</p>
+            )}
+            {result?.status === 'unavailable' && <p>{result.message}</p>}
+
+            <button
+              className="button button-primary"
+              type="button"
+              disabled={mutations.isSubmitting || mutations.isReconciling}
+              aria-label={`Consultar novamente a edição de ${topicPaths.get(edit.topicoId) ?? edit.topicDescricao}`}
+              onClick={() => void handleReconcileEdit(edit.topicoId)}
+            >
+              {resolutionInProgress
+                ? 'Consultando...'
+                : 'Consultar novamente'}
+            </button>
+
+            <p className="contest-management-form-note">
+              A edição permanece pendente nesta aba enquanto não for
+              reconciliada, inclusive se a página for recarregada. Não
+              repita a edição automaticamente: ela pode já ter sido
+              aplicada no servidor.
+            </p>
+          </div>
+        )
+      })}
 
       {formMode !== null && (
         <ContestTopicForm
@@ -461,6 +710,11 @@ export default function ContestTopicsPanel({
           }
           parentOptions={parentOptions}
           mutationState={mutationState}
+          isEditOutcomeUnknown={
+            formMode === 'edit' &&
+            editingTopic !== null &&
+            editUncertainIds.has(editingTopic.id)
+          }
           isReconciling={mutations.isReconciling}
           isListReady={!listNotReady}
           onSubmit={handleSubmit}
@@ -517,7 +771,7 @@ export default function ContestTopicsPanel({
                   className="button button-primary"
                   type="button"
                   onClick={() => startCreate(null)}
-                  disabled={mutationsBlocked || formMode !== null}
+                  disabled={globalBlocked || formMode !== null}
                 >
                   Cadastrar primeiro tópico
                 </button>
@@ -533,7 +787,9 @@ export default function ContestTopicsPanel({
                   key={node.topic.id}
                   node={node}
                   path={node.topic.descricao}
-                  actionsDisabled={mutationsBlocked || formMode !== null}
+                  isAddSubtopicDisabled={isAddSubtopicDisabled}
+                  isEditDisabled={isEditDisabled}
+                  isDeleteDisabled={isDeleteDisabled}
                   onAddSubtopic={(topic) => startCreate(topic.id)}
                   onEdit={startEdit}
                   onDelete={setDeleteTarget}

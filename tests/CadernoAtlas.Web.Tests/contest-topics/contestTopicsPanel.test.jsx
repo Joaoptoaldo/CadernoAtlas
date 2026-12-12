@@ -123,10 +123,19 @@ function makeMutations(overrides = {}) {
     state: idleMutationState,
     isSubmitting: false,
     isReconciling: false,
+    uncertainDeletions: [],
+    deleteReconciliationResults: {},
+    deleteResolutionInProgress: null,
+    unverifiedDeletionIds: [],
+    uncertainEdits: [],
+    editReconciliationResults: {},
+    editResolutionInProgress: null,
     createTopic: vi.fn().mockResolvedValue(undefined),
     updateTopic: vi.fn().mockResolvedValue(undefined),
     deleteTopic: vi.fn().mockResolvedValue(undefined),
     reconcile: vi.fn().mockResolvedValue(null),
+    reconcileDelete: vi.fn().mockResolvedValue({ status: 'deleted' }),
+    reconcileEdit: vi.fn().mockResolvedValue({ status: 'missing' }),
     acceptPossibleMatch: vi.fn().mockReturnValue(null),
     reset: vi.fn(),
     ...overrides,
@@ -483,12 +492,16 @@ describe('ContestTopicsPanel', () => {
     fireEvent.click(form.getByRole('button', { name: 'Salvar alterações' }))
 
     await waitFor(() => {
-      expect(mutations.updateTopic).toHaveBeenCalledWith(2, {
-        descricao: 'Controle concentrado',
-        ordem: 0,
-        topicoPaiId: 1,
-        status: 'Estudando',
-      })
+      expect(mutations.updateTopic).toHaveBeenCalledWith(
+        2,
+        {
+          descricao: 'Controle concentrado',
+          ordem: 0,
+          topicoPaiId: 1,
+          status: 'Estudando',
+        },
+        'Controle concentrado',
+      )
     })
 
     expect(onRetry).toHaveBeenCalled()
@@ -580,17 +593,19 @@ describe('ContestTopicsPanel', () => {
   })
 
   it('exibe a exclusão incerta e permite reconciliar pela consulta individual', async () => {
-    const { onRetry, mutations } = renderPanel({
+    const { onRetry, onBack, mutations } = renderPanel({
       mutations: makeMutations({
-        state: {
-          status: 'uncertain',
-          mode: 'delete',
-          topicId: 1,
-          topicDescricao: 'Controle de Constitucionalidade',
-          message:
-            'Não foi possível confirmar se a exclusão foi aplicada no servidor.',
-        },
-        reconcile: vi.fn().mockResolvedValue(topicos[0]),
+        uncertainDeletions: [
+          {
+            concursoId: 10,
+            disciplinaId: 2,
+            topicoId: 1,
+            descricao: 'Controle de Constitucionalidade',
+            ordem: 0,
+            operation: 'delete',
+            timestamp: Date.now(),
+          },
+        ],
       }),
     })
 
@@ -603,15 +618,24 @@ describe('ContestTopicsPanel', () => {
       ),
     ).toBeInTheDocument()
 
+    // Voltar é navegação: liberado durante a exclusão incerta.
+    const backButton = screen.getByRole('button', {
+      name: 'Voltar às disciplinas',
+    })
+    expect(backButton).toBeEnabled()
+
     fireEvent.click(
-      screen.getByRole('button', { name: 'Consultar novamente' }),
+      screen.getByRole('button', {
+        name: 'Consultar novamente a exclusão de Controle de Constitucionalidade',
+      }),
     )
 
     await waitFor(() => {
-      expect(mutations.reconcile).toHaveBeenCalledTimes(1)
+      expect(mutations.reconcileDelete).toHaveBeenCalledWith(1)
     })
 
     expect(onRetry).toHaveBeenCalled()
+    expect(onBack).not.toHaveBeenCalled()
   })
 
   it('exibe a falha de sincronização e permite somente atualizar a lista', () => {
@@ -863,5 +887,196 @@ describe('ContestTopicsPanel', () => {
     expect(
       screen.getByRole('button', { name: 'Voltar às disciplinas' }),
     ).toBeDisabled()
+  })
+})
+
+describe('ContestTopicsPanel — proteção delimitada da exclusão incerta', () => {
+  const pendingDelete = {
+    concursoId: 10,
+    disciplinaId: 2,
+    topicoId: 1,
+    descricao: 'Controle de Constitucionalidade',
+    ordem: 0,
+    operation: 'delete',
+    timestamp: Date.now(),
+  }
+
+  it('bloqueia só a região do pendente e mantém independentes e Voltar liberados', () => {
+    renderPanel({
+      mutations: makeMutations({ uncertainDeletions: [pendingDelete] }),
+    })
+
+    expect(
+      screen.getByRole('button', { name: 'Voltar às disciplinas' }),
+    ).toBeEnabled()
+    expect(
+      screen.getByRole('button', { name: 'Cadastrar tópico' }),
+    ).toBeEnabled()
+
+    // Região protegida: pendente e descendentes.
+    for (const nome of [
+      'Controle de Constitucionalidade',
+      'Controle de Constitucionalidade › Controle concentrado',
+      'Controle de Constitucionalidade › Controle difuso',
+    ]) {
+      expect(
+        screen.getByRole('button', { name: `Editar tópico ${nome}` }),
+      ).toBeDisabled()
+      expect(
+        screen.getByRole('button', { name: `Excluir tópico ${nome}` }),
+      ).toBeDisabled()
+      expect(
+        screen.getByRole('button', {
+          name: `Adicionar subtópico a ${nome}`,
+        }),
+      ).toBeDisabled()
+    }
+
+    // Ramo independente continua gerenciável.
+    expect(
+      screen.getByRole('button', {
+        name: 'Editar tópico Direitos Fundamentais',
+      }),
+    ).toBeEnabled()
+    expect(
+      screen.getByRole('button', {
+        name: 'Excluir tópico Direitos Fundamentais',
+      }),
+    ).toBeEnabled()
+    expect(
+      screen.getByRole('button', {
+        name: 'Adicionar subtópico a Direitos Fundamentais',
+      }),
+    ).toBeEnabled()
+  })
+
+  it('não oferece a região protegida como pai ao editar um tópico independente', () => {
+    renderPanel({
+      mutations: makeMutations({ uncertainDeletions: [pendingDelete] }),
+    })
+
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Editar tópico Direitos Fundamentais',
+      }),
+    )
+
+    const form = within(
+      screen.getByRole('form', { name: 'Formulário de edição de tópico' }),
+    )
+    const options = [...form.getByLabelText('Tópico pai').options].map(
+      (option) => option.textContent,
+    )
+
+    expect(options).not.toContain('Controle de Constitucionalidade')
+    expect(options).not.toContain(
+      'Controle de Constitucionalidade › Controle concentrado',
+    )
+  })
+
+  it('com exclusão restaurada não verificada, bloqueia mutações mas libera Voltar e Consultar novamente', () => {
+    renderPanel({
+      mutations: makeMutations({
+        uncertainDeletions: [pendingDelete],
+        unverifiedDeletionIds: [1],
+      }),
+    })
+
+    expect(
+      screen.getByRole('button', { name: 'Voltar às disciplinas' }),
+    ).toBeEnabled()
+    expect(
+      screen.getByRole('button', {
+        name: 'Consultar novamente a exclusão de Controle de Constitucionalidade',
+      }),
+    ).toBeEnabled()
+    expect(
+      screen.getByRole('button', { name: 'Cadastrar tópico' }),
+    ).toBeDisabled()
+    expect(
+      screen.getByRole('button', {
+        name: 'Editar tópico Direitos Fundamentais',
+      }),
+    ).toBeDisabled()
+    expect(
+      screen.getByText(/Consulte novamente para verificar a árvore atual/),
+    ).toBeInTheDocument()
+  })
+
+  it('exibe um aviso por exclusão incerta, cada um com sua consulta', () => {
+    renderPanel({
+      mutations: makeMutations({
+        uncertainDeletions: [
+          pendingDelete,
+          {
+            ...pendingDelete,
+            topicoId: 5,
+            descricao: 'Direitos Fundamentais',
+          },
+        ],
+      }),
+    })
+
+    expect(
+      screen.getAllByText('Resultado da exclusão ainda não confirmado'),
+    ).toHaveLength(2)
+    expect(
+      screen.getByRole('button', {
+        name: 'Consultar novamente a exclusão de Controle de Constitucionalidade',
+      }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', {
+        name: 'Consultar novamente a exclusão de Direitos Fundamentais',
+      }),
+    ).toBeInTheDocument()
+  })
+
+  it('edição incerta bloqueia o próprio tópico sem bloquear independentes', () => {
+    renderPanel({
+      mutations: makeMutations({
+        uncertainEdits: [
+          {
+            concursoId: 10,
+            disciplinaId: 2,
+            topicoId: 1,
+            topicDescricao: 'Controle de Constitucionalidade',
+            requested: {
+              descricao: 'Controle de Constitucionalidade',
+              ordem: 0,
+              topicoPaiId: null,
+              status: 'Estudado',
+            },
+            operation: 'edit',
+            timestamp: Date.now(),
+          },
+        ],
+      }),
+    })
+
+    expect(
+      screen.getByText('Resultado da edição ainda não confirmado'),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Voltar às disciplinas' }),
+    ).toBeEnabled()
+    expect(
+      screen.getByRole('button', {
+        name: 'Editar tópico Controle de Constitucionalidade',
+      }),
+    ).toBeDisabled()
+    expect(
+      screen.getByRole('button', {
+        name: 'Excluir tópico Controle de Constitucionalidade',
+      }),
+    ).toBeDisabled()
+    expect(
+      screen.getByRole('button', {
+        name: 'Editar tópico Direitos Fundamentais',
+      }),
+    ).toBeEnabled()
+    expect(
+      screen.getByRole('button', { name: 'Cadastrar tópico' }),
+    ).toBeEnabled()
   })
 })

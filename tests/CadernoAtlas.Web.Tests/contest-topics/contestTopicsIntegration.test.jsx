@@ -16,6 +16,7 @@ import {
 } from '@testing-library/react'
 import ContestTopicsPanel from '../../../src/CadernoAtlas.Web/src/features/contest-topics/ContestTopicsPanel'
 import { clearAllUncertainTopicDeletions } from '../../../src/CadernoAtlas.Web/src/features/contest-topics/useContestTopicUncertainDeletions'
+import { clearAllUncertainTopicEdits } from '../../../src/CadernoAtlas.Web/src/features/contest-topics/useContestTopicUncertainEdits'
 
 // Integração painel + hooks reais (sem mock de hooks), com fetch
 // mockado, no molde de contestDisciplinesIntegration.test.jsx. Os
@@ -114,6 +115,7 @@ function jsonResponse(data, status = 200) {
 
 beforeEach(() => {
   clearAllUncertainTopicDeletions()
+  clearAllUncertainTopicEdits()
   sessionStorage.clear()
 })
 
@@ -121,6 +123,7 @@ afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
   clearAllUncertainTopicDeletions()
+  clearAllUncertainTopicEdits()
   sessionStorage.clear()
   vi.clearAllMocks()
 })
@@ -359,13 +362,16 @@ describe('ContestTopicsPanel — integração com hooks reais', () => {
     ).toBeInTheDocument()
     expect(deleteCalls).toBe(1)
 
-    // Enquanto a incerteza não é reconciliada, a saída fica bloqueada.
+    // Voltar é navegação, não mutação: liberado durante a
+    // exclusão incerta, com a pendência persistida.
     expect(
       screen.getByRole('button', { name: 'Voltar às disciplinas' }),
-    ).toBeDisabled()
+    ).toBeEnabled()
 
     fireEvent.click(
-      screen.getByRole('button', { name: 'Consultar novamente' }),
+      screen.getByRole('button', {
+        name: 'Consultar novamente a exclusão de Direitos Fundamentais',
+      }),
     )
 
     await waitFor(() => {
@@ -381,5 +387,138 @@ describe('ContestTopicsPanel — integração com hooks reais', () => {
     expect(
       screen.getByRole('button', { name: 'Voltar às disciplinas' }),
     ).toBeEnabled()
+  })
+
+  it('exclusão incerta permite operação independente, sair e retornar com a pendência restaurada', async () => {
+    let deleteCalls = 0
+    let postCalls = 0
+    let created = false
+
+    const fetchMock = vi.fn(async (input, init = {}) => {
+      const url = typeof input === 'string' ? input : input.url
+      const method = init.method ?? 'GET'
+
+      if (url === listPath && method === 'GET') {
+        return jsonResponse(
+          created ? [...initialTopics, createdTopic] : initialTopics,
+        )
+      }
+
+      if (url === listPath && method === 'POST') {
+        postCalls += 1
+        created = true
+        return jsonResponse(createdTopic, 201)
+      }
+
+      if (url === `${listPath}/5` && method === 'DELETE') {
+        deleteCalls += 1
+        throw new TypeError('Failed to fetch')
+      }
+
+      if (url === `${listPath}/5` && method === 'GET') {
+        return jsonResponse(initialTopics[4])
+      }
+
+      throw new Error(`fetch não esperado: ${method} ${url}`)
+    })
+
+    vi.stubGlobal('fetch', fetchMock)
+
+    const onBack = vi.fn()
+    const firstRender = render(
+      <ContestTopicsPanel
+        contest={contest}
+        discipline={discipline}
+        onBack={onBack}
+      />,
+    )
+
+    await screen.findByText('Direitos Fundamentais')
+
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Excluir tópico Direitos Fundamentais',
+      }),
+    )
+    fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', {
+        name: 'Excluir tópico',
+      }),
+    )
+
+    expect(
+      await screen.findByText('Resultado da exclusão ainda não confirmado'),
+    ).toBeInTheDocument()
+
+    // Operação independente: cadastrar tópico principal.
+    fireEvent.click(screen.getByRole('button', { name: 'Cadastrar tópico' }))
+
+    const form = within(
+      screen.getByRole('form', {
+        name: 'Formulário de cadastro de tópico',
+      }),
+    )
+    fireEvent.change(form.getByLabelText('Descrição do tópico'), {
+      target: { value: 'Organização do Estado' },
+    })
+    fireEvent.click(form.getByRole('button', { name: 'Cadastrar tópico' }))
+
+    expect(
+      await screen.findByText('Organização do Estado'),
+    ).toBeInTheDocument()
+    expect(postCalls).toBe(1)
+
+    // O aviso da exclusão pendente permanece visível após o sucesso.
+    expect(
+      screen.getByText('Resultado da exclusão ainda não confirmado'),
+    ).toBeInTheDocument()
+
+    // Sair é permitido; a pendência fica persistida.
+    const backButton = screen.getByRole('button', {
+      name: 'Voltar às disciplinas',
+    })
+    expect(backButton).toBeEnabled()
+    fireEvent.click(backButton)
+    expect(onBack).toHaveBeenCalledTimes(1)
+
+    firstRender.unmount()
+
+    // Ao retornar, a pendência é restaurada e, antes da consulta,
+    // as mutações dependentes da árvore ficam bloqueadas.
+    render(
+      <ContestTopicsPanel
+        contest={contest}
+        discipline={discipline}
+        onBack={vi.fn()}
+      />,
+    )
+
+    expect(
+      await screen.findByText('Resultado da exclusão ainda não confirmado'),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Cadastrar tópico' }),
+    ).toBeDisabled()
+    expect(
+      screen.getByRole('button', { name: 'Voltar às disciplinas' }),
+    ).toBeEnabled()
+
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Consultar novamente a exclusão de Direitos Fundamentais',
+      }),
+    )
+
+    // GET 200: registro mantido, sem repetir DELETE, e as
+    // operações independentes são liberadas.
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', { name: 'Cadastrar tópico' }),
+      ).toBeEnabled()
+    })
+    expect(
+      screen.getByText('Resultado da exclusão ainda não confirmado'),
+    ).toBeInTheDocument()
+    expect(deleteCalls).toBe(1)
   })
 })
