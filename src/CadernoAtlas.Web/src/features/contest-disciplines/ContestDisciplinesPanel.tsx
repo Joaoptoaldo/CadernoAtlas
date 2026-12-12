@@ -42,20 +42,24 @@ export default function ContestDisciplinesPanel({
     useState<ConcursoDisciplina | null>(null)
 
   const mutationState = mutations.state
+  // Cadastro/edição incertos vivem no estado global e continuam
+  // exigindo que o usuário permaneça no painel. Exclusões incertas
+  // são persistidas em sessionStorage, restauradas ao reabrir esta
+  // sub-visão e acompanhadas pela coleção própria do hook.
   const outcomeUnknown = mutationState.status === 'uncertain'
-  // Somente exclusões incertas são persistidas em sessionStorage e
-  // podem ser restauradas ao reabrir esta sub-visão. Cadastro e edição
-  // incertos continuam exigindo que o usuário permaneça no painel.
-  const uncertainNonDelete =
-    mutationState.status === 'uncertain' && mutationState.mode !== 'delete'
+  const hasUncertainDeletions = mutations.uncertainDeletions.length > 0
   const syncFailed = mutationState.status === 'sync-failed'
   const listNotReady = state.status !== 'success'
-  const mutationsBlocked =
+  // Bloqueios separados por tipo de operação: uma exclusão incerta
+  // persistida, isoladamente, não bloqueia um novo cadastro, mas
+  // continua bloqueando edição e exclusão neste concurso.
+  const createBlocked =
     listNotReady ||
     mutations.isSubmitting ||
     mutations.isReconciling ||
     outcomeUnknown ||
     syncFailed
+  const editDeleteBlocked = createBlocked || hasUncertainDeletions
 
   // Ordem inicial sugerida para um novo cadastro: maior ordem
   // existente + 1 (0 quando a lista está vazia). É conveniência de
@@ -70,7 +74,7 @@ export default function ContestDisciplinesPanel({
       : 0
 
   function startCreate(): void {
-    if (state.status !== 'success' || mutationsBlocked || formMode !== null) {
+    if (state.status !== 'success' || createBlocked || formMode !== null) {
       return
     }
 
@@ -80,7 +84,11 @@ export default function ContestDisciplinesPanel({
   }
 
   function startEdit(discipline: ConcursoDisciplina): void {
-    if (state.status !== 'success' || mutationsBlocked || formMode !== null) {
+    if (
+      state.status !== 'success' ||
+      editDeleteBlocked ||
+      formMode !== null
+    ) {
       return
     }
 
@@ -92,7 +100,9 @@ export default function ContestDisciplinesPanel({
   async function handleSubmit(
     request: ConcursoDisciplinaRequest,
   ): Promise<void> {
-    if (listNotReady || mutationsBlocked) return
+    if (listNotReady) return
+    if (formMode === 'create' && createBlocked) return
+    if (formMode === 'edit' && editDeleteBlocked) return
 
     try {
       if (formMode === 'create') {
@@ -131,6 +141,22 @@ export default function ContestDisciplinesPanel({
     }
   }
 
+  async function handleReconcileDelete(
+    disciplineId: number,
+  ): Promise<void> {
+    try {
+      const resolved = await mutations.reconcileDelete(disciplineId)
+
+      // Somente atualiza a lista: não fecha o formulário nem limpa
+      // formMode/deleteTarget, para a reconciliação da exclusão não
+      // interferir em um cadastro em andamento ou incerto.
+      if (resolved) retry()
+    } catch {
+      // Pré-condição não atendida (operação em andamento ou registro
+      // inexistente); falhas de consulta ficam na mensagem do aviso.
+    }
+  }
+
   function handleAcceptPossibleMatch(): ConcursoDisciplina | null {
     const discipline = mutations.acceptPossibleMatch()
 
@@ -155,7 +181,7 @@ export default function ContestDisciplinesPanel({
   async function handleConfirmDelete(): Promise<void> {
     if (!deleteTarget) return
 
-    if (listNotReady || mutationsBlocked) {
+    if (listNotReady || editDeleteBlocked) {
       setDeleteTarget(null)
       return
     }
@@ -214,7 +240,7 @@ export default function ContestDisciplinesPanel({
             onClick={startCreate}
             disabled={
               state.status !== 'success' ||
-              mutationsBlocked ||
+              createBlocked ||
               formMode !== null
             }
           >
@@ -229,7 +255,7 @@ export default function ContestDisciplinesPanel({
               formMode !== null ||
               mutations.isSubmitting ||
               mutations.isReconciling ||
-              uncertainNonDelete
+              outcomeUnknown
             }
           >
             Voltar ao concurso
@@ -288,39 +314,56 @@ export default function ContestDisciplinesPanel({
           </div>
         )}
 
-      {outcomeUnknown &&
-        mutationState.status === 'uncertain' &&
-        mutationState.mode === 'delete' && (
-          <div className="contest-management-uncertain" role="alert">
-            <strong>Resultado da exclusão ainda não confirmado</strong>
+      {mutations.uncertainDeletions.map((deletion) => (
+        <div
+          className="contest-management-uncertain"
+          role="alert"
+          key={deletion.disciplineId}
+        >
+          <strong>Resultado da exclusão ainda não confirmado</strong>
+          <p>
+            Exclusão de “{deletion.disciplineName}” não confirmada.
+          </p>
+          <p>
+            A exclusão desta disciplina não foi confirmada. Consulte a
+            disciplina antes de decidir o próximo passo.
+          </p>
+
+          {mutations.deleteReconciliationMessages[
+            deletion.disciplineId
+          ] && (
             <p>
-              Exclusão de “{mutationState.disciplineName}” não confirmada.
+              {
+                mutations.deleteReconciliationMessages[
+                  deletion.disciplineId
+                ]
+              }
             </p>
-            <p>{mutationState.message}</p>
+          )}
 
-            {mutationState.reconciliationError && (
-              <p>{mutationState.reconciliationError}</p>
-            )}
+          <button
+            className="button button-primary"
+            type="button"
+            disabled={mutations.isSubmitting || mutations.isReconciling}
+            onClick={() =>
+              void handleReconcileDelete(deletion.disciplineId)
+            }
+          >
+            {mutations.reconcilingDeleteId === deletion.disciplineId
+              ? 'Consultando...'
+              : 'Consultar novamente'}
+          </button>
 
-            <button
-              className="button button-primary"
-              type="button"
-              disabled={mutations.isReconciling}
-              onClick={() => void handleReconcile()}
-            >
-              {mutations.isReconciling
-                ? 'Consultando...'
-                : 'Consultar novamente'}
-            </button>
-
-            <p className="contest-management-form-note">
-              A exclusão permanece pendente nesta aba enquanto não for
-              reconciliada, inclusive se a página for recarregada. Não
-              repita a exclusão automaticamente: ela pode já ter sido
-              aplicada no servidor.
-            </p>
-          </div>
-        )}
+          <p className="contest-management-form-note">
+            A exclusão permanece pendente nesta aba enquanto não for
+            reconciliada, inclusive se a página for recarregada. Não
+            repita a exclusão automaticamente: ela pode já ter sido
+            aplicada no servidor. Você pode cadastrar novas
+            disciplinas, mas edição e exclusão continuam bloqueadas
+            até a reconciliação.
+          </p>
+        </div>
+      ))}
 
       {formMode !== null && (
         <ContestDisciplineForm
@@ -395,7 +438,7 @@ export default function ContestDisciplinesPanel({
                   className="button button-primary"
                   type="button"
                   onClick={startCreate}
-                  disabled={mutationsBlocked || formMode !== null}
+                  disabled={createBlocked || formMode !== null}
                 >
                   Cadastrar primeira disciplina
                 </button>
@@ -421,7 +464,7 @@ export default function ContestDisciplinesPanel({
                     className="button button-secondary button-small"
                     type="button"
                     onClick={() => startEdit(discipline)}
-                    disabled={mutationsBlocked || formMode !== null}
+                    disabled={editDeleteBlocked || formMode !== null}
                   >
                     Editar
                   </button>
@@ -430,7 +473,7 @@ export default function ContestDisciplinesPanel({
                     className="button button-danger button-small"
                     type="button"
                     onClick={() => setDeleteTarget(discipline)}
-                    disabled={mutationsBlocked || formMode !== null}
+                    disabled={editDeleteBlocked || formMode !== null}
                   >
                     Excluir
                   </button>

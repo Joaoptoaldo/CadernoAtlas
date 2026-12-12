@@ -494,12 +494,16 @@ describe('useContestDisciplineMutations', () => {
     })
 
     expect(apiDelete).toHaveBeenCalledTimes(1)
-    expect(result.current.state).toMatchObject({
-      status: 'uncertain',
-      mode: 'delete',
-      disciplineId: 1,
-      disciplineName: 'Direito Constitucional',
-    })
+    // O estado global não representa mais a exclusão incerta: o
+    // acompanhamento é somente a coleção persistida.
+    expect(result.current.state).toEqual({ status: 'idle' })
+    expect(result.current.uncertainDeletions).toEqual([
+      expect.objectContaining({
+        concursoId: 10,
+        disciplineId: 1,
+        disciplineName: 'Direito Constitucional',
+      }),
+    ])
 
     expect(readStoredDeletions()).toEqual([
       expect.objectContaining({
@@ -538,23 +542,21 @@ describe('useContestDisciplineMutations', () => {
       ).rejects.toThrow()
     })
 
-    expect(result.current.state.status).toBe('uncertain')
+    expect(result.current.uncertainDeletions).toHaveLength(1)
+
+    // A reconciliação genérica não seleciona a exclusão persistida.
+    await expect(result.current.reconcile()).rejects.toThrow(
+      'Não existe uma operação pendente de reconciliação.',
+    )
 
     await act(async () => {
-      await expect(result.current.reconcile()).resolves.toEqual({
-        id: 1,
-        concursoId: 10,
-        nome: 'Direito Constitucional',
-        ordem: 0,
-      })
+      await expect(result.current.reconcileDelete(1)).resolves.toBe(true)
     })
 
     expect(apiGet).toHaveBeenCalledWith('/api/concursos/10/disciplinas/1')
-    expect(result.current.state).toMatchObject({
-      status: 'deleted',
-      disciplineId: 1,
-      disciplineName: 'Direito Constitucional',
-    })
+    expect(apiDelete).toHaveBeenCalledTimes(1)
+    expect(result.current.state).toEqual({ status: 'idle' })
+    expect(result.current.uncertainDeletions).toEqual([])
     expect(readStoredDeletions()).toEqual([])
   })
 
@@ -575,11 +577,14 @@ describe('useContestDisciplineMutations', () => {
     })
 
     await act(async () => {
-      await expect(result.current.reconcile()).resolves.toBeNull()
+      await expect(result.current.reconcileDelete(1)).resolves.toBe(false)
     })
 
-    expect(result.current.state.status).toBe('uncertain')
-    expect(result.current.state.message).toMatch(/ainda existe/i)
+    expect(result.current.state).toEqual({ status: 'idle' })
+    expect(result.current.deleteReconciliationMessages[1]).toMatch(
+      /ainda existe/i,
+    )
+    expect(result.current.uncertainDeletions).toHaveLength(1)
     expect(apiDelete).toHaveBeenCalledTimes(1)
     expect(readStoredDeletions()).toHaveLength(1)
   })
@@ -602,21 +607,22 @@ describe('useContestDisciplineMutations', () => {
       ).rejects.toThrow()
     })
 
+    // A falha de consulta não relança: a mensagem fica no mapa da
+    // exclusão e o registro permanece para uma nova consulta.
     await act(async () => {
-      await expect(result.current.reconcile()).rejects.toThrow(
-        'Falha ao consultar disciplina',
-      )
+      await expect(result.current.reconcileDelete(1)).resolves.toBe(false)
     })
 
-    expect(result.current.state.status).toBe('uncertain')
-    expect(result.current.state.reconciliationError).toBe(
+    expect(result.current.state).toEqual({ status: 'idle' })
+    expect(result.current.deleteReconciliationMessages[1]).toBe(
       'Falha ao consultar disciplina',
     )
+    expect(result.current.uncertainDeletions).toHaveLength(1)
     expect(apiDelete).toHaveBeenCalledTimes(1)
     expect(readStoredDeletions()).toHaveLength(1)
   })
 
-  it('recupera uma exclusão incerta após desmontar e montar novamente', async () => {
+  it('recupera uma exclusão incerta após desmontar e montar novamente e permite cadastrar', async () => {
     const apiDelete = vi.fn().mockRejectedValue(
       new TypeError('Failed to fetch'),
     )
@@ -631,44 +637,57 @@ describe('useContestDisciplineMutations', () => {
       ).rejects.toThrow()
     })
 
-    expect(result.current.state.status).toBe('uncertain')
+    expect(result.current.uncertainDeletions).toHaveLength(1)
 
     unmount()
 
-    const apiGet = vi.fn().mockRejectedValue(
-      new HttpError('Disciplina não encontrada.', 404),
-    )
+    const apiGet = vi.fn(async (path) => {
+      if (path === '/api/concursos/10/disciplinas/1') {
+        throw new HttpError('Disciplina não encontrada.', 404)
+      }
+
+      return disciplinas
+    })
+    const apiPost = vi.fn().mockResolvedValue(createdDiscipline)
 
     const secondRender = renderHook(() =>
-      useContestDisciplineMutations({ concursoId: 10, apiGet, apiDelete }),
+      useContestDisciplineMutations({
+        concursoId: 10,
+        apiGet,
+        apiPost,
+        apiDelete,
+      }),
     )
 
-    await waitFor(() => {
-      expect(secondRender.result.current.state.status).toBe('uncertain')
-    })
+    expect(secondRender.result.current.state).toEqual({ status: 'idle' })
+    expect(secondRender.result.current.uncertainDeletions).toEqual([
+      expect.objectContaining({
+        disciplineId: 1,
+        disciplineName: 'Direito Constitucional',
+      }),
+    ])
 
-    expect(secondRender.result.current.state).toMatchObject({
-      mode: 'delete',
-      disciplineId: 1,
-      disciplineName: 'Direito Constitucional',
-    })
-
-    expect(apiDelete).toHaveBeenCalledTimes(1)
+    // Após a remontagem, um novo cadastro funciona e não apaga o
+    // registro restaurado.
     await act(async () => {
       await expect(
-        secondRender.result.current.reconcile(),
-      ).resolves.toEqual({
-        id: 1,
-        concursoId: 10,
-        nome: 'Direito Constitucional',
-        ordem: 0,
-      })
+        secondRender.result.current.createDiscipline({
+          nome: 'Direito Administrativo',
+          ordem: 3,
+        }),
+      ).resolves.toEqual(createdDiscipline)
     })
 
-    expect(secondRender.result.current.state).toMatchObject({
-      status: 'deleted',
-      disciplineId: 1,
+    expect(apiPost).toHaveBeenCalledTimes(1)
+    expect(readStoredDeletions()).toHaveLength(1)
+
+    await act(async () => {
+      await expect(
+        secondRender.result.current.reconcileDelete(1),
+      ).resolves.toBe(true)
     })
+
+    expect(secondRender.result.current.uncertainDeletions).toEqual([])
     expect(readStoredDeletions()).toEqual([])
     expect(apiDelete).toHaveBeenCalledTimes(1)
   })
@@ -696,27 +715,20 @@ describe('useContestDisciplineMutations', () => {
       useContestDisciplineMutations({ concursoId: 10, apiGet }),
     )
 
-    expect(result.current.state).toMatchObject({
-      status: 'uncertain',
-      mode: 'delete',
-      disciplineId: 1,
-      disciplineName: 'Direito Constitucional',
-    })
+    expect(result.current.state).toEqual({ status: 'idle' })
+    expect(result.current.uncertainDeletions).toEqual([
+      expect.objectContaining({
+        disciplineId: 1,
+        disciplineName: 'Direito Constitucional',
+      }),
+    ])
 
     await act(async () => {
-      await expect(result.current.reconcile()).resolves.toEqual({
-        id: 1,
-        concursoId: 10,
-        nome: 'Direito Constitucional',
-        ordem: 0,
-      })
+      await expect(result.current.reconcileDelete(1)).resolves.toBe(true)
     })
 
     expect(apiGet).toHaveBeenCalledWith('/api/concursos/10/disciplinas/1')
-    expect(result.current.state).toMatchObject({
-      status: 'deleted',
-      disciplineId: 1,
-    })
+    expect(result.current.uncertainDeletions).toEqual([])
     expect(readStoredDeletions()).toEqual([])
   })
 
@@ -750,16 +762,14 @@ describe('useContestDisciplineMutations', () => {
       { initialProps: { concursoId: 10 } },
     )
 
-    expect(result.current.state).toMatchObject({
-      status: 'uncertain',
-      mode: 'delete',
-      disciplineId: 1,
-      disciplineName: 'Direito Constitucional',
-    })
+    expect(result.current.state).toEqual({ status: 'idle' })
+    expect(result.current.uncertainDeletions).toHaveLength(1)
 
     rerender({ concursoId: 20 })
 
     expect(result.current.state.status).toBe('idle')
+    // A pendência do concurso 10 não aparece nem bloqueia o 20.
+    expect(result.current.uncertainDeletions).toEqual([])
 
     await act(async () => {
       await expect(
@@ -782,26 +792,19 @@ describe('useContestDisciplineMutations', () => {
 
     rerender({ concursoId: 10 })
 
-    expect(result.current.state).toMatchObject({
-      status: 'uncertain',
-      mode: 'delete',
-      disciplineId: 1,
-      disciplineName: 'Direito Constitucional',
-    })
+    expect(result.current.state).toEqual({ status: 'idle' })
+    expect(result.current.uncertainDeletions).toEqual([
+      expect.objectContaining({
+        disciplineId: 1,
+        disciplineName: 'Direito Constitucional',
+      }),
+    ])
 
     await act(async () => {
-      await expect(result.current.reconcile()).resolves.toEqual({
-        id: 1,
-        concursoId: 10,
-        nome: 'Direito Constitucional',
-        ordem: 0,
-      })
+      await expect(result.current.reconcileDelete(1)).resolves.toBe(true)
     })
 
-    expect(result.current.state).toMatchObject({
-      status: 'deleted',
-      disciplineId: 1,
-    })
+    expect(result.current.uncertainDeletions).toEqual([])
     expect(readStoredDeletions()).toEqual([])
   })
 
@@ -837,29 +840,19 @@ describe('useContestDisciplineMutations', () => {
       freshHook({ concursoId: 10, apiGet }),
     )
 
-    await waitFor(() => {
-      expect(result.current.state.status).toBe('uncertain')
-    })
-
-    expect(result.current.state).toMatchObject({
-      mode: 'delete',
-      disciplineId: 1,
-      disciplineName: 'Direito Constitucional',
-    })
+    expect(result.current.state).toEqual({ status: 'idle' })
+    expect(result.current.uncertainDeletions).toEqual([
+      expect.objectContaining({
+        disciplineId: 1,
+        disciplineName: 'Direito Constitucional',
+      }),
+    ])
 
     await act(async () => {
-      await expect(result.current.reconcile()).resolves.toEqual({
-        id: 1,
-        concursoId: 10,
-        nome: 'Direito Constitucional',
-        ordem: 0,
-      })
+      await expect(result.current.reconcileDelete(1)).resolves.toBe(true)
     })
 
-    expect(result.current.state).toMatchObject({
-      status: 'deleted',
-      disciplineId: 1,
-    })
+    expect(result.current.uncertainDeletions).toEqual([])
     expect(readStoredDeletions()).toEqual([])
   })
 
@@ -1079,5 +1072,434 @@ describe('useContestDisciplineMutations', () => {
     await expect(result.current.reconcile()).rejects.toThrow(
       'Não existe uma operação pendente de reconciliação.',
     )
+  })
+
+  it('cadastra outra disciplina com uma exclusão incerta existente sem perder o registro', async () => {
+    const apiDelete = vi.fn().mockRejectedValue(
+      new TypeError('Failed to fetch'),
+    )
+    const apiGet = vi.fn().mockResolvedValue(disciplinas)
+    const apiPost = vi.fn().mockResolvedValue(createdDiscipline)
+
+    const { result } = renderHook(() =>
+      useContestDisciplineMutations({
+        concursoId: 10,
+        apiGet,
+        apiPost,
+        apiDelete,
+      }),
+    )
+
+    await act(async () => {
+      await expect(
+        result.current.deleteDiscipline(disciplinas[0]),
+      ).rejects.toThrow('Failed to fetch')
+    })
+
+    expect(readStoredDeletions()).toHaveLength(1)
+
+    await act(async () => {
+      await expect(
+        result.current.createDiscipline({
+          nome: 'Direito Administrativo',
+          ordem: 3,
+        }),
+      ).resolves.toEqual(createdDiscipline)
+    })
+
+    expect(apiPost).toHaveBeenCalledTimes(1)
+    expect(apiDelete).toHaveBeenCalledTimes(1)
+    expect(result.current.state).toMatchObject({
+      status: 'success',
+      mode: 'create',
+      discipline: createdDiscipline,
+    })
+    // O cadastro confirmado não resolve nem apaga a exclusão.
+    expect(result.current.uncertainDeletions).toHaveLength(1)
+    expect(readStoredDeletions()).toEqual([
+      expect.objectContaining({ disciplineId: 1 }),
+    ])
+  })
+
+  it('mantém cadastro incerto e exclusão incerta independentes nas duas reconciliações', async () => {
+    const apiDelete = vi.fn().mockRejectedValue(
+      new TypeError('Failed to fetch'),
+    )
+    let listCalls = 0
+    const apiGet = vi.fn(async (path) => {
+      if (path === '/api/concursos/10/disciplinas/1') {
+        throw new HttpError('Disciplina não encontrada.', 404)
+      }
+
+      listCalls += 1
+
+      return listCalls === 1
+        ? disciplinas
+        : [...disciplinas, createdDiscipline]
+    })
+    const apiPost = vi.fn().mockRejectedValue(
+      new TypeError('Failed to fetch'),
+    )
+
+    const { result } = renderHook(() =>
+      useContestDisciplineMutations({
+        concursoId: 10,
+        apiGet,
+        apiPost,
+        apiDelete,
+      }),
+    )
+
+    await act(async () => {
+      await expect(
+        result.current.deleteDiscipline(disciplinas[0]),
+      ).rejects.toThrow()
+    })
+
+    await act(async () => {
+      await expect(
+        result.current.createDiscipline({
+          nome: 'Direito Administrativo',
+          ordem: 3,
+        }),
+      ).rejects.toThrow('Failed to fetch')
+    })
+
+    // As duas pendências coexistem sem uma sobrescrever a outra.
+    expect(result.current.state).toMatchObject({
+      status: 'uncertain',
+      mode: 'create',
+    })
+    expect(result.current.uncertainDeletions).toHaveLength(1)
+    expect(readStoredDeletions()).toHaveLength(1)
+
+    await act(async () => {
+      await expect(result.current.reconcile()).resolves.toBeNull()
+    })
+
+    expect(result.current.state).toMatchObject({
+      status: 'uncertain',
+      mode: 'create',
+      possibleMatch: createdDiscipline,
+    })
+    expect(readStoredDeletions()).toHaveLength(1)
+
+    // Reconciliar a exclusão (404) não apaga a pendência do
+    // cadastro nem o possibleMatch.
+    await act(async () => {
+      await expect(result.current.reconcileDelete(1)).resolves.toBe(true)
+    })
+
+    expect(result.current.uncertainDeletions).toEqual([])
+    expect(readStoredDeletions()).toEqual([])
+    expect(result.current.state).toMatchObject({
+      status: 'uncertain',
+      mode: 'create',
+      possibleMatch: createdDiscipline,
+    })
+    expect(apiPost).toHaveBeenCalledTimes(1)
+    expect(apiDelete).toHaveBeenCalledTimes(1)
+  })
+
+  it('bloqueia edição e nova exclusão enquanto há uma exclusão incerta', async () => {
+    const apiDelete = vi.fn().mockRejectedValue(
+      new TypeError('Failed to fetch'),
+    )
+    const apiPut = vi.fn()
+
+    const { result } = renderHook(() =>
+      useContestDisciplineMutations({ concursoId: 10, apiPut, apiDelete }),
+    )
+
+    await act(async () => {
+      await expect(
+        result.current.deleteDiscipline(disciplinas[0]),
+      ).rejects.toThrow()
+    })
+
+    await expect(
+      result.current.updateDiscipline(2, {
+        nome: 'Língua Portuguesa Atualizada',
+        ordem: 1,
+      }),
+    ).rejects.toThrow(/exclusão incerta/i)
+
+    await expect(
+      result.current.deleteDiscipline(disciplinas[1]),
+    ).rejects.toThrow(/exclusão incerta/i)
+
+    // Repetir a exclusão da própria disciplina mantém a mensagem
+    // específica.
+    await expect(
+      result.current.deleteDiscipline(disciplinas[0]),
+    ).rejects.toThrow(
+      /esta disciplina possui uma exclusão não reconciliada/i,
+    )
+
+    expect(apiPut).not.toHaveBeenCalled()
+    expect(apiDelete).toHaveBeenCalledTimes(1)
+    expect(readStoredDeletions()).toHaveLength(1)
+  })
+
+  it('reset com somente exclusão incerta não apaga o registro nem libera edição', async () => {
+    const apiDelete = vi.fn().mockRejectedValue(
+      new TypeError('Failed to fetch'),
+    )
+    const apiPut = vi.fn()
+
+    const { result } = renderHook(() =>
+      useContestDisciplineMutations({ concursoId: 10, apiPut, apiDelete }),
+    )
+
+    await act(async () => {
+      await expect(
+        result.current.deleteDiscipline(disciplinas[0]),
+      ).rejects.toThrow()
+    })
+
+    act(() => {
+      result.current.reset()
+    })
+
+    expect(result.current.state).toEqual({ status: 'idle' })
+    expect(result.current.uncertainDeletions).toHaveLength(1)
+    expect(readStoredDeletions()).toHaveLength(1)
+
+    await expect(
+      result.current.updateDiscipline(2, request),
+    ).rejects.toThrow(/exclusão incerta/i)
+
+    expect(apiPut).not.toHaveBeenCalled()
+  })
+
+  it('cadastro incerto com mesmo nome e ordem da disciplina fantasma encontra somente o registro novo', async () => {
+    sessionStorage.setItem(
+      storageKey,
+      JSON.stringify([
+        {
+          concursoId: 10,
+          disciplineId: 1,
+          disciplineName: 'Direito Constitucional',
+          ordem: 0,
+          operation: 'delete',
+          timestamp: Date.now(),
+        },
+      ]),
+    )
+
+    const recreatedDiscipline = {
+      id: 4,
+      concursoId: 10,
+      nome: 'Direito Constitucional',
+      ordem: 0,
+    }
+    const apiGet = vi
+      .fn()
+      .mockResolvedValueOnce(disciplinas)
+      .mockResolvedValueOnce([...disciplinas, recreatedDiscipline])
+    const apiPost = vi.fn().mockRejectedValue(
+      new TypeError('Failed to fetch'),
+    )
+
+    const { result } = renderHook(() =>
+      useContestDisciplineMutations({ concursoId: 10, apiGet, apiPost }),
+    )
+
+    await act(async () => {
+      await expect(
+        result.current.createDiscipline({
+          nome: 'Direito Constitucional',
+          ordem: 0,
+        }),
+      ).rejects.toThrow('Failed to fetch')
+    })
+
+    await act(async () => {
+      await expect(result.current.reconcile()).resolves.toBeNull()
+    })
+
+    // O baseline exclui a disciplina fantasma (id 1): o único
+    // correspondente possível é o registro novo (id 4).
+    expect(result.current.state).toMatchObject({
+      status: 'uncertain',
+      mode: 'create',
+      possibleMatch: recreatedDiscipline,
+    })
+    expect(readStoredDeletions()).toHaveLength(1)
+    expect(apiPost).toHaveBeenCalledTimes(1)
+  })
+
+  it('reconcileDelete sem registro correspondente informa erro sem consultar a API', async () => {
+    const apiGet = vi.fn()
+
+    const { result } = renderHook(() =>
+      useContestDisciplineMutations({ concursoId: 10, apiGet }),
+    )
+
+    await expect(result.current.reconcileDelete(999)).rejects.toThrow(
+      /não existe uma exclusão incerta/i,
+    )
+
+    expect(apiGet).not.toHaveBeenCalled()
+  })
+
+  it('bloqueia cadastro durante a reconciliação de uma exclusão e indica o registro consultado', async () => {
+    sessionStorage.setItem(
+      storageKey,
+      JSON.stringify([
+        {
+          concursoId: 10,
+          disciplineId: 1,
+          disciplineName: 'Direito Constitucional',
+          ordem: 0,
+          operation: 'delete',
+          timestamp: Date.now(),
+        },
+      ]),
+    )
+
+    let resolveGet
+    const apiGet = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          resolveGet = resolve
+        }),
+    )
+    const apiPost = vi.fn()
+
+    const { result } = renderHook(() =>
+      useContestDisciplineMutations({ concursoId: 10, apiGet, apiPost }),
+    )
+
+    let reconciliation
+
+    await act(async () => {
+      reconciliation = result.current.reconcileDelete(1)
+
+      await waitFor(() => {
+        expect(apiGet).toHaveBeenCalledTimes(1)
+      })
+    })
+
+    expect(result.current.isReconciling).toBe(true)
+    expect(result.current.reconcilingDeleteId).toBe(1)
+
+    await expect(
+      result.current.createDiscipline({
+        nome: 'Direito Administrativo',
+        ordem: 3,
+      }),
+    ).rejects.toThrow(/reconciliação em andamento/i)
+
+    expect(apiPost).not.toHaveBeenCalled()
+
+    await act(async () => {
+      resolveGet(disciplinas[0])
+      await expect(reconciliation).resolves.toBe(false)
+    })
+
+    expect(result.current.isReconciling).toBe(false)
+    expect(result.current.reconcilingDeleteId).toBeNull()
+    expect(result.current.deleteReconciliationMessages[1]).toMatch(
+      /ainda existe/i,
+    )
+    expect(readStoredDeletions()).toHaveLength(1)
+  })
+
+  it('reconcilia somente o registro correspondente quando há várias exclusões incertas', async () => {
+    sessionStorage.setItem(
+      storageKey,
+      JSON.stringify([
+        {
+          concursoId: 10,
+          disciplineId: 1,
+          disciplineName: 'Direito Constitucional',
+          ordem: 0,
+          operation: 'delete',
+          timestamp: Date.now(),
+        },
+        {
+          concursoId: 10,
+          disciplineId: 2,
+          disciplineName: 'Língua Portuguesa',
+          ordem: 1,
+          operation: 'delete',
+          timestamp: Date.now(),
+        },
+      ]),
+    )
+
+    const apiGet = vi.fn().mockRejectedValue(
+      new HttpError('Disciplina não encontrada.', 404),
+    )
+
+    const { result } = renderHook(() =>
+      useContestDisciplineMutations({ concursoId: 10, apiGet }),
+    )
+
+    expect(result.current.uncertainDeletions).toHaveLength(2)
+
+    await act(async () => {
+      await expect(result.current.reconcileDelete(1)).resolves.toBe(true)
+    })
+
+    expect(result.current.uncertainDeletions).toEqual([
+      expect.objectContaining({ disciplineId: 2 }),
+    ])
+    expect(readStoredDeletions()).toEqual([
+      expect.objectContaining({ disciplineId: 2 }),
+    ])
+  })
+
+  it('exclusão incerta de outro concurso não bloqueia edição no concurso atual', async () => {
+    sessionStorage.setItem(
+      storageKey,
+      JSON.stringify([
+        {
+          concursoId: 10,
+          disciplineId: 1,
+          disciplineName: 'Direito Constitucional',
+          ordem: 0,
+          operation: 'delete',
+          timestamp: Date.now(),
+        },
+      ]),
+    )
+
+    const apiGet = vi.fn().mockResolvedValue(disciplinas)
+    const apiPut = vi.fn().mockResolvedValue(updatedDiscipline)
+
+    const { result, rerender } = renderHook(
+      ({ concursoId }) =>
+        useContestDisciplineMutations({ concursoId, apiGet, apiPut }),
+      { initialProps: { concursoId: 20 } },
+    )
+
+    expect(result.current.uncertainDeletions).toEqual([])
+
+    await act(async () => {
+      await expect(
+        result.current.updateDiscipline(1, {
+          nome: 'Direito Constitucional Atualizado',
+          ordem: 0,
+        }),
+      ).resolves.toEqual(updatedDiscipline)
+    })
+
+    expect(apiPut).toHaveBeenCalledWith(
+      '/api/concursos/20/disciplinas/1',
+      { nome: 'Direito Constitucional Atualizado', ordem: 0 },
+    )
+
+    rerender({ concursoId: 10 })
+
+    expect(result.current.uncertainDeletions).toHaveLength(1)
+
+    await expect(
+      result.current.updateDiscipline(2, request),
+    ).rejects.toThrow(/exclusão incerta/i)
+
+    expect(apiPut).toHaveBeenCalledTimes(1)
+    expect(readStoredDeletions()).toHaveLength(1)
   })
 })

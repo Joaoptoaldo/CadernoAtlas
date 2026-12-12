@@ -70,14 +70,27 @@ function makeMutations(overrides = {}) {
     state: idleMutationState,
     isSubmitting: false,
     isReconciling: false,
+    uncertainDeletions: [],
+    deleteReconciliationMessages: {},
+    reconcilingDeleteId: null,
     createDiscipline: vi.fn().mockResolvedValue(undefined),
     updateDiscipline: vi.fn().mockResolvedValue(undefined),
     deleteDiscipline: vi.fn().mockResolvedValue(undefined),
     reconcile: vi.fn().mockResolvedValue(null),
+    reconcileDelete: vi.fn().mockResolvedValue(false),
     acceptPossibleMatch: vi.fn().mockReturnValue(null),
     reset: vi.fn(),
     ...overrides,
   }
+}
+
+const uncertainDeletion = {
+  concursoId: 10,
+  disciplineId: 1,
+  disciplineName: 'Direito Constitucional',
+  ordem: 0,
+  operation: 'delete',
+  timestamp: 1_700_000_000_000,
 }
 
 function renderPanel({ listState = makeState(), mutations = makeMutations() } = {}) {
@@ -561,25 +574,11 @@ describe('ContestDisciplinesPanel', () => {
     expect(mutations.reset).toHaveBeenCalled()
   })
 
-  it('exibe a exclusão incerta e permite reconciliar pela consulta individual', async () => {
+  it('exibe a exclusão incerta da coleção persistida e reconcilia pelo identificador', async () => {
     const { onRetry, mutations } = renderPanel({
       mutations: makeMutations({
-        state: {
-          status: 'uncertain',
-          mode: 'delete',
-          disciplineId: 1,
-          disciplineName: 'Direito Constitucional',
-          message:
-            'Não foi possível confirmar se a exclusão foi aplicada no servidor.',
-          possibleMatch: null,
-          reconciliationError: null,
-        },
-        reconcile: vi.fn().mockResolvedValue({
-          id: 1,
-          concursoId: 10,
-          nome: 'Direito Constitucional',
-          ordem: 0,
-        }),
+        uncertainDeletions: [uncertainDeletion],
+        reconcileDelete: vi.fn().mockResolvedValue(true),
       }),
     })
 
@@ -595,9 +594,10 @@ describe('ContestDisciplinesPanel', () => {
     )
 
     await waitFor(() => {
-      expect(mutations.reconcile).toHaveBeenCalledTimes(1)
+      expect(mutations.reconcileDelete).toHaveBeenCalledWith(1)
     })
 
+    expect(mutations.reconcile).not.toHaveBeenCalled()
     expect(onRetry).toHaveBeenCalled()
   })
 
@@ -751,16 +751,9 @@ describe('ContestDisciplinesPanel', () => {
     ).toBeDisabled()
   })
 
-  it('permite voltar ao concurso durante uma exclusão incerta sem liberar outras mutações', () => {
+  it('permite voltar e cadastrar durante uma exclusão incerta sem liberar edição e exclusão', () => {
     const mutations = makeMutations({
-      state: {
-        status: 'uncertain',
-        mode: 'delete',
-        disciplineId: 1,
-        disciplineName: 'Direito Constitucional',
-        message:
-          'Não foi possível confirmar o resultado da exclusão. Consulte a disciplina antes de decidir o próximo passo.',
-      },
+      uncertainDeletions: [uncertainDeletion],
     })
     const { onBack } = renderPanel({ mutations })
 
@@ -769,7 +762,7 @@ describe('ContestDisciplinesPanel', () => {
     ).toBeInTheDocument()
     expect(
       screen.getByRole('button', { name: 'Cadastrar disciplina' }),
-    ).toBeDisabled()
+    ).toBeEnabled()
     expect(screen.getAllByRole('button', { name: 'Editar' })[0]).toBeDisabled()
     expect(screen.getAllByRole('button', { name: 'Excluir' })[0]).toBeDisabled()
     expect(
@@ -785,5 +778,252 @@ describe('ContestDisciplinesPanel', () => {
 
     expect(onBack).toHaveBeenCalledTimes(1)
     expect(mutations.deleteDiscipline).not.toHaveBeenCalled()
+  })
+
+  it('cadastra com o aviso da exclusão visível e mantém o aviso após o sucesso', async () => {
+    const { onRetry, mutations } = renderPanel({
+      mutations: makeMutations({
+        uncertainDeletions: [uncertainDeletion],
+      }),
+    })
+
+    const form = openCreateForm()
+
+    // O aviso permanece visível com o formulário aberto.
+    expect(
+      screen.getByText('Resultado da exclusão ainda não confirmado'),
+    ).toBeInTheDocument()
+
+    fireEvent.change(form.getByLabelText('Nome da disciplina'), {
+      target: { value: 'Direito Administrativo' },
+    })
+
+    fireEvent.click(
+      form.getByRole('button', { name: 'Cadastrar disciplina' }),
+    )
+
+    await waitFor(() => {
+      expect(mutations.createDiscipline).toHaveBeenCalledWith({
+        nome: 'Direito Administrativo',
+        ordem: 3,
+      })
+    })
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('form', {
+          name: 'Formulário de cadastro de disciplina',
+        }),
+      ).not.toBeInTheDocument()
+    })
+
+    expect(onRetry).toHaveBeenCalled()
+    expect(
+      screen.getByText('Resultado da exclusão ainda não confirmado'),
+    ).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'Editar' })[0]).toBeDisabled()
+    expect(screen.getAllByRole('button', { name: 'Excluir' })[0]).toBeDisabled()
+  })
+
+  it('libera o CTA de primeira disciplina durante uma exclusão incerta', () => {
+    renderPanel({
+      listState: makeState({ data: [] }),
+      mutations: makeMutations({
+        uncertainDeletions: [uncertainDeletion],
+      }),
+    })
+
+    const cta = screen.getByRole('button', {
+      name: 'Cadastrar primeira disciplina',
+    })
+    expect(cta).toBeEnabled()
+
+    fireEvent.click(cta)
+
+    expect(
+      screen.getByRole('form', {
+        name: 'Formulário de cadastro de disciplina',
+      }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText('Resultado da exclusão ainda não confirmado'),
+    ).toBeInTheDocument()
+  })
+
+  it('exibe cadastro incerto e exclusão incerta como avisos independentes', async () => {
+    const mutations = makeMutations({
+      uncertainDeletions: [uncertainDeletion],
+    })
+    const { onBack, rerender } = renderPanel({ mutations })
+
+    openCreateForm()
+
+    const uncertainCreateMutations = makeMutations({
+      uncertainDeletions: [uncertainDeletion],
+      state: {
+        status: 'uncertain',
+        mode: 'create',
+        message: 'Não foi possível confirmar o resultado do cadastro.',
+      },
+      createDiscipline: mutations.createDiscipline,
+      reconcile: mutations.reconcile,
+      reconcileDelete: mutations.reconcileDelete,
+    })
+
+    mocks.useContestDisciplineMutations.mockReturnValue(
+      uncertainCreateMutations,
+    )
+
+    rerender(<ContestDisciplinesPanel contest={contest} onBack={onBack} />)
+
+    expect(
+      screen.getByText('Resultado da exclusão ainda não confirmado'),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText('Resultado da operação ainda não confirmado'),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Voltar ao concurso' }),
+    ).toBeDisabled()
+
+    // Consultar a exclusão não remove a pendência do cadastro.
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Consultar novamente' }),
+    )
+
+    await waitFor(() => {
+      expect(mutations.reconcileDelete).toHaveBeenCalledWith(1)
+    })
+
+    expect(
+      screen.getByText('Resultado da operação ainda não confirmado'),
+    ).toBeInTheDocument()
+
+    // Consultar o cadastro não remove a pendência da exclusão.
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Consultar antes de tentar novamente',
+      }),
+    )
+
+    await waitFor(() => {
+      expect(mutations.reconcile).toHaveBeenCalledTimes(1)
+    })
+
+    expect(
+      screen.getByText('Resultado da exclusão ainda não confirmado'),
+    ).toBeInTheDocument()
+    expect(mutations.createDiscipline).not.toHaveBeenCalled()
+    expect(mutations.deleteDiscipline).not.toHaveBeenCalled()
+  })
+
+  it('exibe mensagem e Consultando somente no registro de exclusão correspondente', () => {
+    const anotherDeletion = {
+      ...uncertainDeletion,
+      disciplineId: 2,
+      disciplineName: 'Língua Portuguesa',
+      ordem: 1,
+    }
+
+    renderPanel({
+      mutations: makeMutations({
+        uncertainDeletions: [uncertainDeletion, anotherDeletion],
+        deleteReconciliationMessages: {
+          1: 'A disciplina ainda existe. A exclusão não foi confirmada.',
+          2: 'Falha ao consultar disciplina',
+        },
+        isReconciling: true,
+        reconcilingDeleteId: 2,
+      }),
+    })
+
+    expect(
+      screen.getAllByText('Resultado da exclusão ainda não confirmado'),
+    ).toHaveLength(2)
+    expect(
+      screen.getByText(/a disciplina ainda existe/i),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText('Falha ao consultar disciplina'),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Consultar novamente' }),
+    ).toBeDisabled()
+    expect(
+      screen.getByRole('button', { name: 'Consultando...' }),
+    ).toBeDisabled()
+    expect(
+      screen.getByRole('button', { name: 'Cadastrar disciplina' }),
+    ).toBeDisabled()
+  })
+
+  it('reconciliar a exclusão com o formulário aberto atualiza a lista sem fechar o formulário', async () => {
+    const mutations = makeMutations({
+      uncertainDeletions: [uncertainDeletion],
+      reconcileDelete: vi.fn().mockResolvedValue(true),
+    })
+    const { onBack, onRetry, rerender } = renderPanel({ mutations })
+
+    openCreateForm()
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Consultar novamente' }),
+    )
+
+    await waitFor(() => {
+      expect(mutations.reconcileDelete).toHaveBeenCalledWith(1)
+    })
+
+    expect(onRetry).toHaveBeenCalled()
+    expect(
+      screen.getByRole('form', {
+        name: 'Formulário de cadastro de disciplina',
+      }),
+    ).toBeInTheDocument()
+
+    // Com o registro removido pelo hook, o aviso some e o
+    // formulário continua aberto.
+    mocks.useContestDisciplineMutations.mockReturnValue(
+      makeMutations({
+        createDiscipline: mutations.createDiscipline,
+        reconcileDelete: mutations.reconcileDelete,
+      }),
+    )
+
+    rerender(<ContestDisciplinesPanel contest={contest} onBack={onBack} />)
+
+    expect(
+      screen.queryByText('Resultado da exclusão ainda não confirmado'),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('form', {
+        name: 'Formulário de cadastro de disciplina',
+      }),
+    ).toBeInTheDocument()
+  })
+
+  it('permite cancelar o cadastro com somente uma exclusão incerta', () => {
+    const { mutations } = renderPanel({
+      mutations: makeMutations({
+        uncertainDeletions: [uncertainDeletion],
+      }),
+    })
+
+    const form = openCreateForm()
+
+    fireEvent.click(form.getByRole('button', { name: 'Cancelar' }))
+
+    expect(
+      screen.queryByRole('form', {
+        name: 'Formulário de cadastro de disciplina',
+      }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByText('Resultado da exclusão ainda não confirmado'),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Voltar ao concurso' }),
+    ).toBeEnabled()
+    expect(mutations.createDiscipline).not.toHaveBeenCalled()
   })
 })

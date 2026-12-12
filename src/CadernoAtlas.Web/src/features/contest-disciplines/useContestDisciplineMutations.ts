@@ -34,14 +34,16 @@ export type DisciplineMutationState =
       mode: DisciplineMutationMode
       message: string
     }
+  // Somente cadastro e edição incertos vivem neste estado global.
+  // Uma exclusão incerta é acompanhada pela coleção persistida
+  // (uncertainDeletions), para não bloquear um novo cadastro nem ser
+  // sobrescrita por ele.
   | {
       status: 'uncertain'
-      mode: DisciplineMutationMode
+      mode: 'create' | 'edit'
       message: string
       reconciliationError?: string
       possibleMatch?: ConcursoDisciplina
-      disciplineId?: number
-      disciplineName?: string
     }
   | {
       status: 'success'
@@ -80,20 +82,27 @@ interface PendingEdit {
   request: ConcursoDisciplinaRequest
 }
 
-interface PendingDelete {
-  mode: 'delete'
-  concursoId: number
-  id: number
-  nome: string
-  ordem: number
-}
-
-type PendingMutation = PendingCreate | PendingEdit | PendingDelete
+// Operações pendentes em memória: somente cadastro e edição, que não
+// possuem restauração persistente. Exclusões incertas vivem na
+// coleção persistida em sessionStorage e nunca ocupam esta
+// referência, para um cadastro posterior não sobrescrevê-las.
+type PendingMutation = PendingCreate | PendingEdit
 
 interface UseContestDisciplineMutationsReturn {
   state: DisciplineMutationState
   isSubmitting: boolean
   isReconciling: boolean
+  // Exclusões incertas persistidas do concurso atual (coleção, pois
+  // pode haver mais de um registro). O aviso de cada uma é
+  // renderizado a partir daqui, independentemente do estado global.
+  uncertainDeletions: UncertainDisciplineDeletion[]
+  // Mensagem da última consulta de reconciliação de cada exclusão
+  // incerta do concurso atual, por disciplineId. Fica em memória:
+  // o contrato persistido não guarda mensagens de erro.
+  deleteReconciliationMessages: Record<number, string>
+  // disciplineId da exclusão cuja consulta está em andamento, ou
+  // null. Permite mostrar "Consultando..." somente naquele aviso.
+  reconcilingDeleteId: number | null
   createDiscipline: (
     request: ConcursoDisciplinaRequest,
   ) => Promise<ConcursoDisciplina>
@@ -103,6 +112,13 @@ interface UseContestDisciplineMutationsReturn {
   ) => Promise<ConcursoDisciplina>
   deleteDiscipline: (discipline: ConcursoDisciplina) => Promise<void>
   reconcile: () => Promise<ConcursoDisciplina | null>
+  // Reconcilia uma exclusão incerta específica pela consulta
+  // individual. Resolve true quando a exclusão foi confirmada
+  // (GET 404) e o registro foi removido; resolve false quando a
+  // disciplina ainda existe ou a consulta falhou (a mensagem fica
+  // em deleteReconciliationMessages). Nunca reenvia o DELETE e
+  // nunca sobrescreve o estado global de cadastro/edição.
+  reconcileDelete: (disciplineId: number) => Promise<boolean>
   acceptPossibleMatch: () => ConcursoDisciplina | null
   reset: () => void
 }
@@ -138,36 +154,6 @@ function matchesRequest(
   )
 }
 
-// Converte um registro de exclusão incerta persistido em
-// sessionStorage no estado incerto e na operação pendente que a
-// reconciliação precisa. Retorna null quando não há registro.
-function toRestoredUncertainDelete(
-  record: UncertainDisciplineDeletion | undefined,
-): {
-  pending: PendingDelete
-  state: DisciplineMutationState
-} | null {
-  if (!record) return null
-
-  return {
-    pending: {
-      mode: 'delete',
-      concursoId: record.concursoId,
-      id: record.disciplineId,
-      nome: record.disciplineName,
-      ordem: record.ordem,
-    },
-    state: {
-      status: 'uncertain',
-      mode: 'delete',
-      message:
-        'A exclusão desta disciplina não foi confirmada. Consulte a disciplina antes de decidir o próximo passo.',
-      disciplineId: record.disciplineId,
-      disciplineName: record.disciplineName,
-    },
-  }
-}
-
 export function useContestDisciplineMutations({
   concursoId,
   apiGet: requestGet = apiGet,
@@ -184,52 +170,57 @@ export function useContestDisciplineMutations({
     isDeleteUncertain,
   } = useContestDisciplineUncertainDeletions()
 
-  // Recupera uma exclusão incerta registrada em sessionStorage nesta
-  // aba (por exemplo, após recarregar a página) e a recoloca no
-  // estado incerto, sem reenviar o DELETE. A reconciliação acontece
-  // somente quando o usuário escolhe consultar novamente.
-  // O estado inicial é derivado diretamente do registro persistido
-  // (inicialização preguiçosa); se o registro surgir depois, a
-  // interface o exibe via displayState e a operação pendente é
-  // preenchida preguiçosamente em ensureOperationAvailable e em
-  // reconcile. Não há setState dentro de efeito nem leitura de refs
-  // durante a renderização.
-  const restoredDelete = toRestoredUncertainDelete(
-    uncertainDeletions.find(
-      (deletion) => deletion.concursoId === concursoId,
-    ),
+  // Exclusões incertas persistidas deste concurso. São a fonte do
+  // aviso e do bloqueio de edição/exclusão; um novo cadastro não é
+  // bloqueado por elas nem as sobrescreve. Registros de outros
+  // concursos não aparecem aqui e não bloqueiam este concurso.
+  const uncertainDeletionsForContest = uncertainDeletions.filter(
+    (deletion) => deletion.concursoId === concursoId,
   )
 
-  const [state, setState] = useState<DisciplineMutationState>(
-    restoredDelete?.state ?? { status: 'idle' },
-  )
+  const [state, setState] = useState<DisciplineMutationState>({
+    status: 'idle',
+  })
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isReconciling, setIsReconciling] = useState(false)
+  // Mensagens de reconciliação de exclusão em memória, com chave
+  // composta concursoId:disciplineId para não colidir ao trocar de
+  // concurso; a exposição ao painel filtra o concurso atual.
+  const [deleteMessagesByKey, setDeleteMessagesByKey] = useState<
+    Record<string, string>
+  >({})
+  const [reconcilingDelete, setReconcilingDelete] = useState<{
+    concursoId: number
+    disciplineId: number
+  } | null>(null)
 
   const submissionInProgressRef = useRef(false)
   const reconciliationInProgressRef = useRef(false)
-  const pendingMutationRef = useRef<PendingMutation | null>(
-    restoredDelete?.pending ?? null,
-  )
+  const pendingMutationRef = useRef<PendingMutation | null>(null)
 
-  // Quando o estado interno ainda está ocioso mas existe um registro
-  // persistido para este concurso, a interface exibe a exclusão como
-  // incerta. A derivação acontece durante a renderização, sem ler
-  // refs e sem setState em efeito; a operação pendente correspondente
-  // só é preenchida preguiçosamente em ensureOperationAvailable e em
-  // reconcile, fora da renderização.
-  const displayState: DisciplineMutationState =
-    state.status === 'idle' && restoredDelete
-      ? restoredDelete.state
-      : state
+  const deleteReconciliationMessages: Record<number, string> = {}
+
+  for (const deletion of uncertainDeletionsForContest) {
+    const message =
+      deleteMessagesByKey[`${concursoId}:${deletion.disciplineId}`]
+
+    if (message) {
+      deleteReconciliationMessages[deletion.disciplineId] = message
+    }
+  }
+
+  const reconcilingDeleteId =
+    reconcilingDelete?.concursoId === concursoId
+      ? reconcilingDelete.disciplineId
+      : null
 
   // O estado interno pertence ao concurso exibido: ao trocar de
   // concurso sem remontar o painel, ele é ajustado durante a
   // renderização (padrão recomendado do React para ajustar estado
-  // quando uma prop muda) para o estado do novo concurso — incerto
-  // restaurado, quando houver registro persistido para ele, ou
-  // ocioso. Nenhuma ref é lida ou escrita aqui: a operação pendente
-  // de outro concurso é descartada preguiçosamente em
+  // quando uma prop muda) para ocioso. As exclusões incertas do
+  // novo concurso aparecem pela coleção filtrada, sem passar pelo
+  // estado global. Nenhuma ref é lida ou escrita aqui: a operação
+  // pendente de outro concurso é descartada preguiçosamente em
   // ensureOperationAvailable, reconcile e reset. Uma operação em
   // andamento não é interrompida pela troca: o ajuste é adiado até
   // ela terminar, e o resultado dela ainda é aplicado ao final.
@@ -239,59 +230,54 @@ export function useContestDisciplineMutations({
     setPreviousConcursoId(concursoId)
 
     if (!isSubmitting && !isReconciling) {
-      const nextRestored = toRestoredUncertainDelete(
-        uncertainDeletions.find(
-          (deletion) => deletion.concursoId === concursoId,
-        ),
-      )
-
-      setState(nextRestored?.state ?? { status: 'idle' })
+      setState({ status: 'idle' })
     }
   }
 
-  const ensureOperationAvailable = useCallback(() => {
-    if (submissionInProgressRef.current) {
-      throw new Error('Já existe uma operação de disciplina em andamento.')
-    }
+  // Disponibilidade por tipo de operação: um cadastro independente
+  // não é bloqueado por uma exclusão incerta persistida, mas edição
+  // e exclusão continuam bloqueadas enquanto houver qualquer
+  // registro deste concurso. Todos respeitam submissão/reconciliação
+  // em andamento e cadastro/edição pendente incerto. A validação
+  // fica no hook, não somente nos botões da interface.
+  const ensureOperationAvailable = useCallback(
+    (mode: DisciplineMutationMode) => {
+      if (submissionInProgressRef.current) {
+        throw new Error('Já existe uma operação de disciplina em andamento.')
+      }
 
-    if (reconciliationInProgressRef.current) {
-      throw new Error('Aguarde a reconciliação em andamento.')
-    }
+      if (reconciliationInProgressRef.current) {
+        throw new Error('Aguarde a reconciliação em andamento.')
+      }
 
-    // Uma operação pendente de outro concurso não bloqueia o
-    // concurso atual: ela é descartada aqui, e o registro
-    // persistido deste concurso, se houver, é restaurado abaixo.
-    if (
-      pendingMutationRef.current !== null &&
-      pendingMutationRef.current.concursoId !== concursoId
-    ) {
-      pendingMutationRef.current = null
-    }
+      // Uma operação pendente de outro concurso não bloqueia o
+      // concurso atual: ela é descartada aqui.
+      if (
+        pendingMutationRef.current !== null &&
+        pendingMutationRef.current.concursoId !== concursoId
+      ) {
+        pendingMutationRef.current = null
+      }
 
-    if (pendingMutationRef.current !== null) {
-      throw new Error(
-        'Reconcilie a operação anterior antes de iniciar outra alteração.',
-      )
-    }
+      if (pendingMutationRef.current !== null) {
+        throw new Error(
+          'Reconcilie a operação anterior antes de iniciar outra alteração.',
+        )
+      }
 
-    // Restauração preguiçosa: se existe um registro persistido para
-    // este concurso (por exemplo, após trocar de concurso sem
-    // remontar o painel), ele passa a ser a operação pendente e
-    // bloqueia qualquer nova alteração até ser reconciliado.
-    const restored = toRestoredUncertainDelete(
-      uncertainDeletions.find(
-        (deletion) => deletion.concursoId === concursoId,
-      ),
-    )
-
-    if (restored) {
-      pendingMutationRef.current = restored.pending
-      setState(restored.state)
-      throw new Error(
-        'Reconcilie a operação anterior antes de iniciar outra alteração.',
-      )
-    }
-  }, [uncertainDeletions, concursoId])
+      if (
+        mode !== 'create' &&
+        uncertainDeletions.some(
+          (deletion) => deletion.concursoId === concursoId,
+        )
+      ) {
+        throw new Error(
+          'Existe uma exclusão incerta neste concurso. Reconcilie a exclusão antes de editar ou excluir outra disciplina.',
+        )
+      }
+    },
+    [uncertainDeletions, concursoId],
+  )
 
   // Confere se a lista pode ser atualizada após uma mutação
   // confirmada. Se a consulta falhar, a mutação não é repetida: o
@@ -309,7 +295,7 @@ export function useContestDisciplineMutations({
     async (
       request: ConcursoDisciplinaRequest,
     ): Promise<ConcursoDisciplina> => {
-      ensureOperationAvailable()
+      ensureOperationAvailable('create')
 
       submissionInProgressRef.current = true
       setIsSubmitting(true)
@@ -411,6 +397,8 @@ export function useContestDisciplineMutations({
       listPath,
       verifyListRefresh,
       concursoId,
+      setIsSubmitting,
+      setState,
     ],
   )
 
@@ -419,7 +407,7 @@ export function useContestDisciplineMutations({
       id: number,
       request: ConcursoDisciplinaRequest,
     ): Promise<ConcursoDisciplina> => {
-      ensureOperationAvailable()
+      ensureOperationAvailable('edit')
 
       if (!Number.isInteger(id) || id <= 0) {
         throw new Error('Informe um identificador válido para a disciplina.')
@@ -504,6 +492,8 @@ export function useContestDisciplineMutations({
       listPath,
       verifyListRefresh,
       concursoId,
+      setIsSubmitting,
+      setState,
     ],
   )
 
@@ -519,7 +509,7 @@ export function useContestDisciplineMutations({
         )
       }
 
-      ensureOperationAvailable()
+      ensureOperationAvailable('delete')
 
       if (!Number.isInteger(discipline.id) || discipline.id <= 0) {
         throw new Error('Informe um identificador válido para a disciplina.')
@@ -529,18 +519,9 @@ export function useContestDisciplineMutations({
       setIsSubmitting(true)
       setState({ status: 'submitting', mode: 'delete' })
 
-      pendingMutationRef.current = {
-        mode: 'delete',
-        concursoId,
-        id: discipline.id,
-        nome: discipline.nome,
-        ordem: discipline.ordem,
-      }
-
       try {
         await requestDelete(`${listPath}/${discipline.id}`)
 
-        pendingMutationRef.current = null
         clearDeleteUncertain(concursoId, discipline.id)
 
         try {
@@ -566,7 +547,10 @@ export function useContestDisciplineMutations({
 
         if (isUncertainFailure(error)) {
           // Registra a exclusão incerta em sessionStorage para
-          // recuperação nesta aba; não há caminho de abandono.
+          // recuperação nesta aba; não há caminho de abandono. O
+          // estado global volta a ocioso: o acompanhamento passa a
+          // ser somente a coleção persistida, para um novo cadastro
+          // não ser bloqueado nem sobrescrever o registro.
           registerDeleteUncertain({
             concursoId,
             disciplineId: discipline.id,
@@ -574,14 +558,7 @@ export function useContestDisciplineMutations({
             ordem: discipline.ordem,
           })
 
-          setState({
-            status: 'uncertain',
-            mode: 'delete',
-            message:
-              'Não foi possível confirmar o resultado da exclusão. Consulte a disciplina antes de decidir o próximo passo.',
-            disciplineId: discipline.id,
-            disciplineName: discipline.nome,
-          })
+          setState({ status: 'idle' })
         } else if (isHttpError(error) && error.status === 404) {
           // A disciplina já não existe no servidor: a exclusão está
           // aplicada, mesmo sem o DELETE ter confirmado. Trata como
@@ -589,7 +566,6 @@ export function useContestDisciplineMutations({
           // atualizar a lista em vez de deixar uma disciplina
           // fantasma sem resposta. Não relança o erro: o painel
           // segue o caminho de sucesso e atualiza a lista.
-          pendingMutationRef.current = null
           clearDeleteUncertain(concursoId, discipline.id)
           setState({
             status: 'deleted',
@@ -601,7 +577,6 @@ export function useContestDisciplineMutations({
 
           return
         } else {
-          pendingMutationRef.current = null
           setState({
             status: 'error',
             mode: 'delete',
@@ -627,6 +602,8 @@ export function useContestDisciplineMutations({
       listPath,
       verifyListRefresh,
       concursoId,
+      setIsSubmitting,
+      setState,
     ],
   )
 
@@ -637,10 +614,10 @@ export function useContestDisciplineMutations({
       )
     }
 
-    // Restauração preguiçosa: a reconciliação pode ser acionada a
-    // partir do estado incerto exibido (derivado do registro
-    // persistido) antes de qualquer tentativa de mutação; nesse caso
-    // a operação pendente ainda não foi preenchida.
+    // Reconcilia somente cadastro/edição pendentes em memória. Uma
+    // exclusão incerta persistida nunca é selecionada aqui: ela tem
+    // fluxo próprio em reconcileDelete, para as duas pendências
+    // coexistirem sem uma apagar a outra.
     // Uma operação pendente de outro concurso é descartada antes:
     // ela não pode ser reconciliada no concurso atual.
     if (
@@ -648,18 +625,6 @@ export function useContestDisciplineMutations({
       pendingMutationRef.current.concursoId !== concursoId
     ) {
       pendingMutationRef.current = null
-    }
-
-    if (pendingMutationRef.current === null) {
-      const restored = toRestoredUncertainDelete(
-        uncertainDeletions.find(
-          (deletion) => deletion.concursoId === concursoId,
-        ),
-      )
-
-      if (restored) {
-        pendingMutationRef.current = restored.pending
-      }
     }
 
     const pending = pendingMutationRef.current
@@ -748,30 +713,6 @@ export function useContestDisciplineMutations({
         return null
       }
 
-      // pending.mode === 'delete': a consulta individual decide.
-      // 404 significa que a disciplina não existe mais: exclusão
-      // reconciliada. 200 significa que ela ainda existe: a exclusão
-      // permanece incerta e o DELETE não é reenviado.
-      const discipline = await requestGet<ConcursoDisciplina>(
-        `${listPath}/${pending.id}`,
-      )
-
-      if (discipline.id !== pending.id) {
-        throw new Error(
-          'A API retornou uma disciplina diferente da solicitada.',
-        )
-      }
-
-      setState({
-        status: 'uncertain',
-        mode: 'delete',
-        message:
-          'A disciplina ainda existe. A exclusão não foi confirmada. Não repita a exclusão automaticamente.',
-        disciplineId: pending.id,
-        disciplineName: pending.nome,
-      })
-
-      return null
     } catch (error: unknown) {
       if (
         pending.mode === 'edit' &&
@@ -791,31 +732,6 @@ export function useContestDisciplineMutations({
         return null
       }
 
-      if (
-        pending.mode === 'delete' &&
-        isHttpError(error) &&
-        error.status === 404
-      ) {
-        pendingMutationRef.current = null
-        clearDeleteUncertain(concursoId, pending.id)
-
-        const deletedDiscipline: ConcursoDisciplina = {
-          id: pending.id,
-          concursoId,
-          nome: pending.nome,
-          ordem: pending.ordem,
-        }
-
-        setState({
-          status: 'deleted',
-          disciplineId: pending.id,
-          disciplineName: pending.nome,
-          message: 'A exclusão foi confirmada: a disciplina não existe mais.',
-        })
-
-        return deletedDiscipline
-      }
-
       setState((previous) => ({
         status: 'uncertain',
         mode: pending.mode,
@@ -827,12 +743,6 @@ export function useContestDisciplineMutations({
           error,
           'Não foi possível consultar as disciplinas para reconciliar a operação.',
         ),
-        ...(pending.mode === 'delete'
-          ? {
-              disciplineId: pending.id,
-              disciplineName: pending.nome,
-            }
-          : {}),
         ...(previous.status === 'uncertain' && previous.possibleMatch
           ? { possibleMatch: previous.possibleMatch }
           : {}),
@@ -843,7 +753,113 @@ export function useContestDisciplineMutations({
       reconciliationInProgressRef.current = false
       setIsReconciling(false)
     }
-  }, [requestGet, listPath, clearDeleteUncertain, concursoId, uncertainDeletions])
+
+    // Inalcançável: cadastro e edição sempre retornam ou lançam
+    // acima. O retorno explícito satisfaz o tipo de retorno sem
+    // depender do estreitamento de pending.mode pelo compilador.
+    return null
+  }, [requestGet, listPath, concursoId, setIsReconciling, setState])
+
+  // Reconciliação específica de uma exclusão incerta persistida,
+  // pelo identificador da disciplina. Executa sequencialmente com
+  // as demais operações (mesmas refs de concorrência) e nunca
+  // sobrescreve o estado global: um cadastro incerto pendente, com
+  // seu possibleMatch, sobrevive a esta consulta.
+  const reconcileDelete = useCallback(
+    async (disciplineId: number): Promise<boolean> => {
+      if (submissionInProgressRef.current) {
+        throw new Error(
+          'Aguarde a operação de disciplina em andamento antes de reconciliar.',
+        )
+      }
+
+      if (reconciliationInProgressRef.current) {
+        throw new Error('Já existe uma reconciliação em andamento.')
+      }
+
+      const record = uncertainDeletions.find(
+        (deletion) =>
+          deletion.concursoId === concursoId &&
+          deletion.disciplineId === disciplineId,
+      )
+
+      if (!record) {
+        throw new Error(
+          'Não existe uma exclusão incerta desta disciplina para reconciliar.',
+        )
+      }
+
+      const messageKey = `${concursoId}:${disciplineId}`
+
+      reconciliationInProgressRef.current = true
+      setIsReconciling(true)
+      setReconcilingDelete({ concursoId, disciplineId })
+
+      try {
+        // 200: a disciplina ainda existe; a exclusão permanece
+        // incerta e o DELETE não é reenviado.
+        const discipline = await requestGet<ConcursoDisciplina>(
+          `${listPath}/${disciplineId}`,
+        )
+
+        if (discipline.id !== disciplineId) {
+          throw new Error(
+            'A API retornou uma disciplina diferente da solicitada.',
+          )
+        }
+
+        setDeleteMessagesByKey((previous) => ({
+          ...previous,
+          [messageKey]:
+            'A disciplina ainda existe. A exclusão não foi confirmada. Não repita a exclusão automaticamente.',
+        }))
+
+        return false
+      } catch (error: unknown) {
+        // 404: a disciplina não existe mais; a exclusão está
+        // confirmada. Remove somente este registro e a mensagem
+        // dele, sem tocar no estado global nem repetir o DELETE.
+        if (isHttpError(error) && error.status === 404) {
+          clearDeleteUncertain(concursoId, disciplineId)
+          setDeleteMessagesByKey((previous) => {
+            const next = { ...previous }
+            delete next[messageKey]
+            return next
+          })
+
+          return true
+        }
+
+        // Falha de consulta: o registro permanece e o erro fica
+        // disponível para exibição no aviso da exclusão. Não
+        // relança: a mensagem já está no mapa e uma nova consulta
+        // pode ser feita depois.
+        setDeleteMessagesByKey((previous) => ({
+          ...previous,
+          [messageKey]: getErrorMessage(
+            error,
+            'Não foi possível consultar a disciplina para reconciliar a exclusão.',
+          ),
+        }))
+
+        return false
+      } finally {
+        reconciliationInProgressRef.current = false
+        setIsReconciling(false)
+        setReconcilingDelete(null)
+      }
+    },
+    [
+      uncertainDeletions,
+      concursoId,
+      requestGet,
+      listPath,
+      clearDeleteUncertain,
+      setIsReconciling,
+      setReconcilingDelete,
+      setDeleteMessagesByKey,
+    ],
+  )
 
   const acceptPossibleMatch = useCallback((): ConcursoDisciplina | null => {
     const pending = pendingMutationRef.current
@@ -869,7 +885,7 @@ export function useContestDisciplineMutations({
     })
 
     return discipline
-  }, [state])
+  }, [state, setState])
 
   const reset = useCallback(() => {
     if (
@@ -888,21 +904,30 @@ export function useContestDisciplineMutations({
       pendingMutationRef.current = null
     }
 
+    // Cadastro/edição pendente incerto não pode ser descartado.
+    // Com somente exclusões incertas persistidas, o reset limpa o
+    // estado transitório sem remover registros nem mensagens de
+    // reconciliação de exclusão, e sem liberar edição/exclusão
+    // (o bloqueio vem da coleção persistida).
     if (pendingMutationRef.current !== null) {
       return
     }
 
     setState({ status: 'idle' })
-  }, [concursoId])
+  }, [concursoId, setState])
 
   return {
-    state: displayState,
+    state,
     isSubmitting,
     isReconciling,
+    uncertainDeletions: uncertainDeletionsForContest,
+    deleteReconciliationMessages,
+    reconcilingDeleteId,
     createDiscipline,
     updateDiscipline,
     deleteDiscipline,
     reconcile,
+    reconcileDelete,
     acceptPossibleMatch,
     reset,
   }

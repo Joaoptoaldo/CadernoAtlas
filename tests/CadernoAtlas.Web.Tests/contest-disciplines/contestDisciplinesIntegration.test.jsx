@@ -239,4 +239,110 @@ describe('ContestDisciplinesPanel — integração com hooks reais', () => {
     expect(onBack).toHaveBeenCalledTimes(1)
     expect(deleteCalls).toBe(1)
   })
+
+  it('cadastra nova disciplina com exclusão incerta restaurada sem perder o aviso', async () => {
+    sessionStorage.setItem(
+      'cadernoatlas:uncertain-discipline-deletions',
+      JSON.stringify([
+        {
+          concursoId: 10,
+          disciplineId: 1,
+          disciplineName: 'Direito Constitucional',
+          ordem: 0,
+          operation: 'delete',
+          timestamp: Date.now(),
+        },
+      ]),
+    )
+
+    let postCalls = 0
+
+    // A lista ainda mostra a disciplina fantasma (id 1) e outra
+    // disciplina; o cadastro segue o fluxo normal e a lista final
+    // inclui a nova disciplina, sem resolver a exclusão.
+    const fetchMock = vi.fn(async (input, init = {}) => {
+      const url = typeof input === 'string' ? input : input.url
+      const method = init.method ?? 'GET'
+
+      if (url === listPath && method === 'GET') {
+        return jsonResponse(
+          postCalls > 0
+            ? [
+                initialDisciplines[0],
+                initialDisciplines[1],
+                createdDiscipline,
+              ]
+            : [initialDisciplines[0], initialDisciplines[1]],
+        )
+      }
+
+      if (url === listPath && method === 'POST') {
+        postCalls += 1
+        return jsonResponse(createdDiscipline, 201)
+      }
+
+      throw new Error(`fetch não esperado: ${method} ${url}`)
+    })
+
+    vi.stubGlobal('fetch', fetchMock)
+
+    const onBack = vi.fn()
+
+    render(<ContestDisciplinesPanel contest={contest} onBack={onBack} />)
+
+    expect(
+      await screen.findByText(
+        'Resultado da exclusão ainda não confirmado',
+      ),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Cadastrar disciplina' }),
+    ).toBeEnabled()
+    expect(screen.getAllByRole('button', { name: 'Editar' })[0]).toBeDisabled()
+    expect(screen.getAllByRole('button', { name: 'Excluir' })[0]).toBeDisabled()
+    expect(
+      screen.getByRole('button', { name: 'Voltar ao concurso' }),
+    ).toBeEnabled()
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Cadastrar disciplina' }),
+    )
+
+    expect(
+      screen.getByText('Resultado da exclusão ainda não confirmado'),
+    ).toBeInTheDocument()
+
+    const form = within(
+      screen.getByRole('form', {
+        name: 'Formulário de cadastro de disciplina',
+      }),
+    )
+
+    fireEvent.change(form.getByLabelText('Nome da disciplina'), {
+      target: { value: 'Direito Administrativo' },
+    })
+
+    fireEvent.click(
+      form.getByRole('button', { name: 'Cadastrar disciplina' }),
+    )
+
+    expect(
+      await screen.findByText('Direito Administrativo'),
+    ).toBeInTheDocument()
+    expect(postCalls).toBe(1)
+    expect(
+      screen.getByText('Resultado da exclusão ainda não confirmado'),
+    ).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'Editar' })[0]).toBeDisabled()
+    expect(screen.getAllByRole('button', { name: 'Excluir' })[0]).toBeDisabled()
+
+    const stored = JSON.parse(
+      sessionStorage.getItem(
+        'cadernoatlas:uncertain-discipline-deletions',
+      ),
+    )
+    expect(stored).toEqual([
+      expect.objectContaining({ concursoId: 10, disciplineId: 1 }),
+    ])
+  })
 })
