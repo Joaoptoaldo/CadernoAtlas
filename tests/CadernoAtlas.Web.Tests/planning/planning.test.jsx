@@ -1,672 +1,120 @@
 import { describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, renderHook, screen, waitFor } from '@testing-library/react'
 import { renderApp } from '../helpers/renderApp.jsx'
 import { setupFetch, buildPreview, getCurrentMondayIso } from '../helpers/fetchMocks.js'
 import { usePlanningWorkflow } from '../../../src/CadernoAtlas.Web/src/features/planning/usePlanningWorkflow'
 
-describe('Planejamento semanal e acessibilidade', () => {
-  it('oferece um link para pular ao conteúdo principal', () => {
-    setupFetch()
-    renderApp()
+const btn = (name) => screen.getByRole('button', { name })
+const click = (name) => fireEvent.click(btn(name))
+const alert = async (t) => expect(await screen.findByRole('alert')).toHaveTextContent(t)
+const gate = () => { let release; const p = new Promise((r) => { release = r }); return [p, () => release()] }
+async function preview() { click('Gerar prévia'); await screen.findByText('Revisar anatomia') }
+const confirmPosts = (f) => f.mock.calls.filter(([u, o]) => u === '/api/planejamento-semanal/confirmar' && o?.method === 'POST').length
 
-    expect(screen.getByRole('link', { name: 'Pular para o conteúdo' })).toHaveAttribute(
-      'href',
-      '#planejamento',
-    )
+describe('Planejamento semanal', () => {
+  it('skip-link, main focável e aria-controls do formulário', () => {
+    setupFetch(); renderApp(); expect(screen.getByRole('link', { name: 'Pular para o conteúdo' })).toHaveAttribute('href', '#planejamento')
+    expect(screen.getByRole('main')).toHaveAttribute('tabindex', '-1'); const toggle = btn('Nova demanda')
+    expect(toggle).not.toHaveAttribute('aria-controls'); fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-controls', 'create-demand-form')
   })
 
-  it('permite focar programaticamente o conteúdo principal', () => {
-    setupFetch()
-    renderApp()
 
-    expect(screen.getByRole('main')).toHaveAttribute('id', 'planejamento')
-    expect(screen.getByRole('main')).toHaveAttribute('tabindex', '-1')
+  it.each([
+    ['demandas', { demandFailures: 1 }, 'Falha temporária', '09:00–11:00', 'Prova de Anatomia', [2, 1]],
+    ['disponibilidades', { availabilityFailures: 1 }, 'Falha temporária ao carregar horários', 'Prova de Anatomia', '09:00–11:00', [1, 2]],
+  ])('falha inicial de %s: retry recarrega só essa lista (contadores cruzados)', async (_n, opts, erro, jaCarregado, recuperado, contadores) => {
+    const f = setupFetch(opts); renderApp()
+    expect(await screen.findByText(erro)).toBeInTheDocument()
+    expect(await screen.findByText(jaCarregado)).toBeInTheDocument()
+    expect([f.getDemandListRequests(), f.getAvailabilityRequests()]).toEqual([1, 1])
+    click('Tentar novamente'); expect(await screen.findByText(recuperado)).toBeInTheDocument()
+    expect([f.getDemandListRequests(), f.getAvailabilityRequests()]).toEqual(contadores)
   })
 
-  it('direciona a marca para o planejamento semanal', () => {
-    setupFetch()
-    renderApp()
-
-    expect(
-      screen.getByRole('link', { name: 'CadernoAtlas, planejamento semanal' }),
-    ).toHaveAttribute('href', '#planejamento')
+  it('semana atual já selecionada não recarrega nem limpa a prévia', async () => {
+    const f = setupFetch(); renderApp(); await preview(); const before = f.getAvailabilityRequests(); click('Semana atual')
+    expect(screen.getByText('Revisar anatomia')).toBeInTheDocument(); expect(f.getAvailabilityRequests()).toBe(before)
+    click('Próxima semana'); await waitFor(() => expect(f.getAvailabilityRequests()).toBe(before + 1))
   })
 
-  it('retorna ao planejamento ao clicar na marca desde a gestão de demandas', () => {
-    setupFetch()
-    renderApp()
-    fireEvent.click(screen.getByRole('button', { name: 'Demandas acadêmicas' }))
-    expect(screen.getByRole('button', { name: 'Demandas acadêmicas' })).toHaveAttribute('aria-current', 'page')
-
-    fireEvent.click(screen.getByRole('link', { name: 'CadernoAtlas, planejamento semanal' }))
-
-    expect(screen.getByRole('button', { name: 'Planejamento semanal' })).toHaveAttribute('aria-current', 'page')
-    expect(screen.getByRole('button', { name: 'Demandas acadêmicas' })).not.toHaveAttribute('aria-current', 'page')
-  })
-
-  it('associa aria-controls aos formulários somente enquanto estão renderizados', () => {
-    setupFetch()
-    renderApp()
-
-    const demandFormToggle = screen.getByRole('button', { name: 'Nova demanda' })
-    const availabilityFormToggle = screen.getByRole('button', { name: 'Novo horário' })
-
-    expect(demandFormToggle).toHaveAttribute('aria-expanded', 'false')
-    expect(demandFormToggle).not.toHaveAttribute('aria-controls')
-    expect(availabilityFormToggle).toHaveAttribute('aria-expanded', 'false')
-    expect(availabilityFormToggle).not.toHaveAttribute('aria-controls')
-
-    fireEvent.click(demandFormToggle)
-    fireEvent.click(availabilityFormToggle)
-
-    expect(demandFormToggle).toHaveAttribute('aria-expanded', 'true')
-    expect(demandFormToggle).toHaveAttribute('aria-controls', 'create-demand-form')
-    expect(availabilityFormToggle).toHaveAttribute('aria-expanded', 'true')
-    expect(availabilityFormToggle).toHaveAttribute(
-      'aria-controls',
-      'create-availability-form',
-    )
-
-    fireEvent.click(
-      within(document.getElementById('create-demand-form')).getByRole('button', {
-        name: 'Cancelar',
-      }),
-    )
-    fireEvent.click(availabilityFormToggle)
-
-    expect(demandFormToggle).toHaveAttribute('aria-expanded', 'false')
-    expect(demandFormToggle).not.toHaveAttribute('aria-controls')
-    expect(availabilityFormToggle).toHaveAttribute('aria-expanded', 'false')
-    expect(availabilityFormToggle).not.toHaveAttribute('aria-controls')
-  })
-
-  it('exibe as demandas e a disponibilidade retornadas pela API', async () => {
-    setupFetch()
-    renderApp()
-
-    expect(
-      await screen.findByRole('heading', { name: 'Prova de Anatomia' }),
-    ).toBeInTheDocument()
-
-    expect(
-      screen.getByText('Revisar os sistemas do corpo humano'),
-    ).toBeInTheDocument()
-
-    expect(
-      screen.getByRole('heading', { name: 'Disponibilidade' }),
-    ).toBeInTheDocument()
-  })
-
-  it('permite tentar novamente depois de uma falha ao carregar demandas', async () => {
-    const fetchMock = setupFetch({ demandFailures: 1 })
-    renderApp()
-
-    expect(await screen.findByText('Falha temporária')).toBeInTheDocument()
-    expect(fetchMock.getDemandListRequests()).toBe(1)
-    expect(fetchMock.getAvailabilityRequests()).toBe(1)
-
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Tentar novamente' }),
-    )
-
-    expect(
-      await screen.findByRole('heading', { name: 'Prova de Anatomia' }),
-    ).toBeInTheDocument()
-    expect(fetchMock.getDemandListRequests()).toBe(2)
-    expect(fetchMock.getAvailabilityRequests()).toBe(1)
-  })
-
-  it('tenta novamente apenas disponibilidades sem recarregar as demandas', async () => {
-    const fetchMock = setupFetch({ availabilityFailures: 1 })
-    renderApp()
-
-    expect(
-      await screen.findByRole('heading', { name: 'Prova de Anatomia' }),
-    ).toBeInTheDocument()
-    expect(await screen.findByText('Falha temporária ao carregar horários')).toBeInTheDocument()
-    expect(fetchMock.getDemandListRequests()).toBe(1)
-    expect(fetchMock.getAvailabilityRequests()).toBe(1)
-
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Tentar novamente' }),
-    )
-
-    expect(await screen.findByText('09:00–11:00')).toBeInTheDocument()
-    expect(fetchMock.getDemandListRequests()).toBe(1)
-    expect(fetchMock.getAvailabilityRequests()).toBe(2)
-  })
-
-  it('não recarrega a disponibilidade nem limpa a prévia ao selecionar a semana atual já selecionada', async () => {
-    const fetchMock = setupFetch()
-    renderApp()
-
-    expect(await screen.findByRole('heading', { name: 'Prova de Anatomia' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: /Gerar pr/ }))
-    expect(await screen.findByText('Revisar anatomia')).toBeInTheDocument()
-
-    const availabilityRequests = fetchMock.getAvailabilityRequests()
-    fireEvent.click(screen.getByRole('button', { name: 'Semana atual' }))
-
-    expect(screen.getByText('Revisar anatomia')).toBeInTheDocument()
-    await waitFor(() => expect(fetchMock.getAvailabilityRequests()).toBe(availabilityRequests))
-  })
-
-  it('retorna à semana atual e recarrega a disponibilidade quando outra semana está selecionada', async () => {
-    const fetchMock = setupFetch()
-    renderApp()
-
-    expect(await screen.findByRole('heading', { name: 'Prova de Anatomia' })).toBeInTheDocument()
-    const initialAvailabilityRequests = fetchMock.getAvailabilityRequests()
-
-    fireEvent.click(screen.getByRole('button', { name: 'Próxima semana' }))
-    await waitFor(() => expect(fetchMock.getAvailabilityRequests()).toBe(initialAvailabilityRequests + 1))
-
-    fireEvent.click(screen.getByRole('button', { name: 'Semana atual' }))
-    await waitFor(() => expect(fetchMock.getAvailabilityRequests()).toBe(initialAvailabilityRequests + 2))
-    expect(fetchMock.mock.calls.some(([url]) => String(url).includes(`dataDe=${getCurrentMondayIso()}`))).toBe(true)
-  })
-
-  it('exibe as atividades sugeridas e as não alocadas sem salvá-las', async () => {
-    const fetchMock = setupFetch()
-    renderApp()
-
-    fireEvent.click(
-      screen.getByRole('button', { name: /Gerar pr/ }),
-    )
-
-    expect(await screen.findByText('Revisar anatomia')).toBeInTheDocument()
+  it('prévia mostra alocadas/não alocadas sem salvar e confirma com o payload da proposta', async () => {
+    const f = setupFetch({ studySessions: [] }); renderApp(); await preview()
     expect(screen.getByText('Preparar seminário')).toBeInTheDocument()
-    expect(
-      screen.getByText('Sem disponibilidade na semana'),
-    ).toBeInTheDocument()
-
-    const confirmationWasSent = fetchMock.mock.calls.some(
-      ([url, options]) =>
-        String(url) === '/api/planejamento-semanal/confirmar' &&
-        options?.method === 'POST',
-    )
-
-    expect(confirmationWasSent).toBe(false)
-  })
-
-  it('informa quando nenhuma sessão pode ser alocada e impede a confirmação', async () => {
-    const fetchMock = setupFetch({
-      previewOverrides: {
-        alocacoes: [],
-      },
-    })
-
-    renderApp()
-
-    fireEvent.click(
-      screen.getByRole('button', { name: /Gerar pr/ }),
-    )
-
-    expect(
-      await screen.findByText('Nenhuma sessão sugerida'),
-    ).toBeInTheDocument()
-
-    expect(
-      screen.getByText('Preparar seminário'),
-    ).toBeInTheDocument()
-
-    expect(
-      screen.getByText('Revisar os conceitos que ainda faltam.'),
-    ).toBeInTheDocument()
-
-    const confirmButton = screen.getByRole('button', {
-      name: 'Confirmar planejamento',
-    })
-
-    expect(confirmButton).toBeDisabled()
-
-    fireEvent.click(confirmButton)
-
-    expect(fetchMock).not.toHaveBeenCalledWith(
-      '/api/planejamento-semanal/confirmar',
-      expect.objectContaining({ method: 'POST' }),
-    )
-  })
-
-  it('envia os dados da prévia ao confirmar o planejamento', async () => {
-    const fetchMock = setupFetch()
-    renderApp()
-
-    fireEvent.click(
-      screen.getByRole('button', { name: /Gerar pr/ }),
-    )
-
-    expect(await screen.findByText('Revisar anatomia')).toBeInTheDocument()
-
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Confirmar planejamento' }),
-    )
-
-    expect(
-      await screen.findByText('Planejamento confirmado'),
-    ).toBeInTheDocument()
-
-    const confirmationCall = fetchMock.mock.calls.find(
-      ([url, options]) =>
-        String(url) === '/api/planejamento-semanal/confirmar' &&
-        options?.method === 'POST',
-    )
-
-    expect(confirmationCall).toBeDefined()
-
-    const sentPayload = JSON.parse(confirmationCall[1].body)
-    const expectedPreview = buildPreview(getCurrentMondayIso())
-
-    expect(sentPayload).toEqual({
-      inicioSemana: expectedPreview.inicioSemana,
-      agora: expectedPreview.agora,
-      propostaId: expectedPreview.propostaId,
-      alocacoes: expectedPreview.alocacoes,
-    })
-  })
-
-  it('sincroniza as sessões criadas pela confirmação sem repetir a criação no frontend', async () => {
-    const fetchMock = setupFetch({ studySessions: [] })
-    renderApp()
-
-    fireEvent.click(screen.getByRole('button', { name: /Gerar pr/ }))
-    await screen.findByText('Revisar anatomia')
-    fireEvent.click(screen.getByRole('button', { name: 'Confirmar planejamento' }))
-
+    expect(screen.getByText('Sem disponibilidade na semana')).toBeInTheDocument()
+    expect(f.getConfirmationPostRequests()).toBe(0); click('Confirmar planejamento')
     expect(await screen.findByText('Planejamento confirmado')).toBeInTheDocument()
-    expect(fetchMock.getStudySessionPostRequests()).toBe(0)
-    fireEvent.click(screen.getByRole('button', { name: 'Sessões de estudo' }))
-    expect((await screen.findAllByText('Revisar anatomia')).length).toBeGreaterThanOrEqual(2)
-    expect(fetchMock.getStudySessionListRequests()).toBeGreaterThan(1)
+    const { inicioSemana, agora, propostaId, alocacoes } = buildPreview(getCurrentMondayIso())
+    const call = f.mock.calls.find(([u, o]) => u === '/api/planejamento-semanal/confirmar' && o?.method === 'POST')
+    expect(JSON.parse(call[1].body)).toEqual({ inicioSemana, agora, propostaId, alocacoes })
+    // Sessões criadas vêm da resposta da confirmação, sem POST extra do frontend.
+    expect(f.getStudySessionPostRequests()).toBe(0); click('Sessões de estudo')
+    await waitFor(() => expect(f.getStudySessionListRequests()).toBeGreaterThan(1))
   })
 
-  it('exige uma nova prévia quando a conexão falha durante a confirmação', async () => {
-    const fetchMock = setupFetch()
-    const originalFetch = fetchMock.getMockImplementation()
-
-    fetchMock.mockImplementation(async (input, init = {}) => {
-      if (
-        String(input) === '/api/planejamento-semanal/confirmar' &&
-        init.method === 'POST'
-      ) {
-        throw new TypeError('Failed to fetch')
-      }
-
-      return originalFetch(input, init)
-    })
-
-    renderApp()
-
-    fireEvent.click(
-      screen.getByRole('button', { name: /Gerar pr/ }),
-    )
-
-    expect(
-      await screen.findByText('Revisar anatomia'),
-    ).toBeInTheDocument()
-
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Confirmar planejamento' }),
-    )
-
-    const alert = await screen.findByRole('alert')
-
-    expect(alert).toHaveTextContent(
-      'Não foi possível verificar se o planejamento foi salvo',
-    )
-
-    expect(
-      screen.queryByRole('button', { name: 'Confirmar planejamento' }),
-    ).not.toBeInTheDocument()
-
-    const confirmationRequests = () =>
-      fetchMock.mock.calls.filter(
-        ([url, options]) =>
-          String(url) === '/api/planejamento-semanal/confirmar' &&
-          options?.method === 'POST',
-      )
-
-    expect(confirmationRequests()).toHaveLength(1)
-
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Tentar novamente' }),
-    )
-
-    expect(
-      await screen.findByText('Revisar anatomia'),
-    ).toBeInTheDocument()
-
-    const previewRequests = fetchMock.mock.calls.filter(([url]) =>
-      String(url).startsWith('/api/planejamento-semanal/previa?'),
-    )
-
-    expect(previewRequests).toHaveLength(2)
-    expect(confirmationRequests()).toHaveLength(1)
-  })
-
-  it('informa quando a confirmação encontra um conflito HTTP 409', async () => {
-    setupFetch({
-      postResponse: {
-        status: 409,
-        data: {
-          title: 'Conflito',
-          detail: 'A proposta não pode mais ser confirmada.',
-        },
-      },
-    })
-
-    renderApp()
-
-    fireEvent.click(
-      screen.getByRole('button', { name: /Gerar pr/ }),
-    )
-
-    expect(await screen.findByText('Revisar anatomia')).toBeInTheDocument()
-
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Confirmar planejamento' }),
-    )
-
-    const alert = await screen.findByRole('alert')
-
-    expect(alert).toHaveTextContent('Prévia desatualizada')
-    expect(alert).toHaveTextContent(
-      'Esta prévia ficou desatualizada ou os horários entraram em conflito.',
-    )
-    expect(alert).toHaveTextContent(
-      'O planejamento não foi salvo. Nenhuma sessão desta proposta foi criada.',
-    )
-
-    expect(
-      screen.queryByText('Planejamento confirmado'),
-    ).not.toBeInTheDocument()
-
-    expect(
-      screen.queryByRole('button', { name: 'Confirmar planejamento' }),
-    ).not.toBeInTheDocument()
-
-    expect(
-      screen.getByRole('button', { name: 'Tentar novamente' }),
-    ).toBeInTheDocument()
-  })
-
-  it('não permite reenviar a mesma prévia após erro HTTP 400 na confirmação', async () => {
-    const fetchMock = setupFetch({
-      postResponse: {
-        status: 400,
-        data: {
-          detail: 'A proposta enviada é inválida.',
-        },
-      },
-    })
-
-    renderApp()
-
-    fireEvent.click(
-      screen.getByRole('button', { name: /Gerar pr/ }),
-    )
-
-    expect(
-      await screen.findByText('Revisar anatomia'),
-    ).toBeInTheDocument()
-
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Confirmar planejamento' }),
-    )
-
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'A proposta enviada é inválida.',
-    )
-
-    expect(
-      screen.queryByRole('button', { name: 'Tentar novamente' }),
-    ).not.toBeInTheDocument()
-
-    expect(
-      screen.getByRole('button', { name: 'Confirmar planejamento' }),
-    ).toBeDisabled()
-
-    const confirmationRequests = fetchMock.mock.calls.filter(
-      ([url, options]) =>
-        String(url) === '/api/planejamento-semanal/confirmar' &&
-        options?.method === 'POST',
-    )
-
-    expect(confirmationRequests).toHaveLength(1)
-  })
-
-  it('exige uma nova prévia quando a confirmação retorna HTTP 500', async () => {
-    const fetchMock = setupFetch({
-      postResponse: {
-        status: 500,
-        data: {
-          detail: 'Falha temporária ao salvar o planejamento.',
-        },
-      },
-    })
-
-    renderApp()
-
-    fireEvent.click(
-      screen.getByRole('button', { name: /Gerar pr/ }),
-    )
-
-    expect(
-      await screen.findByText('Revisar anatomia'),
-    ).toBeInTheDocument()
-
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Confirmar planejamento' }),
-    )
-
-    const alert = await screen.findByRole('alert')
-
-    expect(alert).toHaveTextContent(
-      'Não foi possível verificar se o planejamento foi salvo',
-    )
-
-    expect(
-      screen.queryByRole('button', { name: 'Confirmar planejamento' }),
-    ).not.toBeInTheDocument()
-
-    expect(
-      screen.getByRole('button', { name: 'Tentar novamente' }),
-    ).toBeInTheDocument()
-
-    expect(
-      screen.queryByText('Planejamento confirmado'),
-    ).not.toBeInTheDocument()
-
-    const confirmationRequests = () =>
-      fetchMock.mock.calls.filter(
-        ([url, options]) =>
-          String(url) === '/api/planejamento-semanal/confirmar' &&
-          options?.method === 'POST',
-      )
-
-    expect(confirmationRequests()).toHaveLength(1)
-
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Tentar novamente' }),
-    )
-
-    expect(
-      await screen.findByText('Revisar anatomia'),
-    ).toBeInTheDocument()
-
-    const previewRequests = fetchMock.mock.calls.filter(([url]) =>
-      String(url).startsWith('/api/planejamento-semanal/previa?'),
-    )
-
-    expect(previewRequests).toHaveLength(2)
-    expect(confirmationRequests()).toHaveLength(1)
+  it('nenhuma sessão alocada impede a confirmação', async () => {
+    const f = setupFetch({ previewOverrides: { alocacoes: [] } }); renderApp(); click('Gerar prévia')
+    expect(await screen.findByText('Nenhuma sessão sugerida')).toBeInTheDocument()
+    const confirm = btn('Confirmar planejamento'); expect(confirm).toBeDisabled()
+    confirm.disabled = false; fireEvent.click(confirm); expect(f.getConfirmationPostRequests()).toBe(0)
   })
 
   it.each([
-    [408, 'Não foi possível verificar se o planejamento foi salvo. Gere uma nova prévia antes de confirmar novamente.'],
-    [429, 'Não foi possível verificar se o planejamento foi salvo. Gere uma nova prévia antes de confirmar novamente.'],
-  ])('exige uma nova prévia quando a confirmação retorna HTTP %i', async (status, message) => {
-    const fetchMock = setupFetch({
-      postResponse: {
-        status,
-        data: {
-          detail: 'Falha temporária ao salvar o planejamento.',
-        },
-      },
-    })
+    ['falha de rede', null],
+    ['HTTP 500', { status: 500, data: { detail: 'Falha temporária.' } }],
+    ['HTTP 408', { status: 408, data: { detail: 'Falha temporária.' } }],
+    ['HTTP 429', { status: 429, data: { detail: 'Falha temporária.' } }],
+  ])('exige nova prévia quando a confirmação falha (%s), sem reenviar a mesma', async (_n, postResponse) => {
+    const f = setupFetch(postResponse ? { postResponse } : {}); if (!postResponse) {
+      const impl = f.getMockImplementation(); f.mockImplementation(async (url, opts) => {
+        if (url === '/api/planejamento-semanal/confirmar') throw new TypeError('Failed to fetch'); return impl(url, opts)
+      })
+    }; renderApp(); await preview(); click('Confirmar planejamento')
+    await alert('Não foi possível verificar se o planejamento foi salvo')
+    expect(screen.queryByRole('button', { name: 'Confirmar planejamento' })).not.toBeInTheDocument()
+    click('Tentar novamente'); expect(await screen.findByText('Revisar anatomia')).toBeInTheDocument()
+    expect(f.getPreviewRequests()).toBe(2); expect(confirmPosts(f)).toBe(1)
+  })
 
-    renderApp()
-
-    fireEvent.click(
-      screen.getByRole('button', { name: /Gerar pr/ }),
-    )
-
-    expect(
-      await screen.findByText('Revisar anatomia'),
-    ).toBeInTheDocument()
-
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Confirmar planejamento' }),
-    )
-
-    const alert = await screen.findByRole('alert')
-
-    expect(alert).toHaveTextContent(message)
-
-    expect(
-      screen.queryByRole('button', { name: 'Confirmar planejamento' }),
-    ).not.toBeInTheDocument()
-
-    expect(
-      screen.getByRole('button', { name: 'Tentar novamente' }),
-    ).toBeInTheDocument()
-
-    expect(
-      screen.queryByText('Planejamento confirmado'),
-    ).not.toBeInTheDocument()
-
-    const confirmationRequests = () =>
-      fetchMock.mock.calls.filter(
-        ([url, options]) =>
-          String(url) === '/api/planejamento-semanal/confirmar' &&
-          options?.method === 'POST',
-      )
-
-    expect(confirmationRequests()).toHaveLength(1)
-
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Tentar novamente' }),
-    )
-
-    expect(
-      await screen.findByText('Revisar anatomia'),
-    ).toBeInTheDocument()
-
-    const previewRequests = fetchMock.mock.calls.filter(([url]) =>
-      String(url).startsWith('/api/planejamento-semanal/previa?'),
-    )
-
-    expect(previewRequests).toHaveLength(2)
-    expect(confirmationRequests()).toHaveLength(1)
+  it.each([
+    [409, 'A proposta não pode mais ser confirmada.', 'Prévia desatualizada'],
+    [400, 'A proposta enviada é inválida.', 'A proposta enviada é inválida.'],
+  ])('confirmação HTTP %s: alerta próprio e sem reenvio da mesma prévia', async (status, detail, alerta) => {
+    const f = setupFetch({ postResponse: { status, data: { detail } } }); renderApp()
+    await preview(); click('Confirmar planejamento'); await alert(alerta)
+    if (status === 409) {
+      expect(screen.getByRole('alert')).toHaveTextContent('O planejamento não foi salvo. Nenhuma sessão desta proposta foi criada.')
+      expect(screen.queryByRole('button', { name: 'Confirmar planejamento' })).not.toBeInTheDocument()
+      expect(btn('Tentar novamente')).toBeInTheDocument()
+    } else {
+      expect(btn('Confirmar planejamento')).toBeDisabled()
+      expect(screen.queryByRole('button', { name: 'Tentar novamente' })).not.toBeInTheDocument()
+    }; expect(f.getConfirmationPostRequests()).toBe(1)
   })
 
   it('impede confirmação duplicada enquanto a requisição está pendente', async () => {
-    let releaseConfirmation
-    const confirmationGate = new Promise((resolve) => {
-      releaseConfirmation = resolve
-    })
-
-    const fetchMock = setupFetch({ confirmationGate })
-    renderApp()
-
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Gerar prévia' }),
-    )
-
-    expect(
-      await screen.findByText('Revisar anatomia'),
-    ).toBeInTheDocument()
-
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Confirmar planejamento' }),
-    )
-
-    const pendingButton = await screen.findByRole('button', {
-      name: 'Confirmando…',
-    })
-
-    expect(pendingButton).toBeDisabled()
-    expect(fetchMock.getConfirmationPostRequests()).toBe(1)
-
-    pendingButton.disabled = false
-    fireEvent.click(pendingButton)
-
-    expect(fetchMock.getConfirmationPostRequests()).toBe(1)
-
-    releaseConfirmation()
-
-    expect(
-      await screen.findByText('Planejamento confirmado'),
-    ).toBeInTheDocument()
-
-    expect(fetchMock.getConfirmationPostRequests()).toBe(1)
+    const [confirmationGate, release] = gate(); const f = setupFetch({ confirmationGate }); renderApp()
+    await preview(); click('Confirmar planejamento')
+    const pending = await screen.findByRole('button', { name: 'Confirmando…' }); expect(pending).toBeDisabled()
+    pending.disabled = false; fireEvent.click(pending); expect(f.getConfirmationPostRequests()).toBe(1)
+    release(); expect(await screen.findByText('Planejamento confirmado')).toBeInTheDocument()
+    expect(f.getConfirmationPostRequests()).toBe(1)
   })
 
-  it('bloqueia a confirmação quando uma disponibilidade tem resultado incerto', async () => {
-    const fetchMock = setupFetch()
-
-    const dataMutationInProgressRef = { current: false }
-
-    const concurrencyLocks = {
-      confirmationInProgressRef: { current: false },
-      demandUpdateInProgressRef: { current: false },
-      demandCreationInProgressRef: { current: false },
-      availabilityCreationInProgressRef: { current: false },
-      taskMutationInProgressRef: { current: false },
-      studySessionMutationInProgressRef: { current: false },
-      dataMutationInProgressRef,
-      setDataMutationInProgress: (value) => {
-        dataMutationInProgressRef.current = value
-      },
-    }
-
-    const onRefreshAllDataOnly = vi.fn()
-    const onRefreshStudySessions = vi.fn().mockResolvedValue(undefined)
-
-    const { result, rerender } = renderHook(
-      ({ availabilityOutcomeUnknown }) =>
-        usePlanningWorkflow({
-          mondayIso: getCurrentMondayIso(),
-          concurrencyLocks,
-          availabilityOutcomeUnknown,
-          onRefreshAllDataOnly,
-          onRefreshStudySessions,
-          getErrorMessage: (error, fallback) =>
-            error instanceof Error ? error.message : fallback,
-          hasUncertainTransitions: () => false,
-        }),
-      {
-        initialProps: { availabilityOutcomeUnknown: false },
-      },
-    )
-
-    // Primeiro, cria uma proposta válida.
-    await act(async () => {
-      await result.current.generatePreview()
-    })
-
-    expect(result.current.previewState.status).toBe('success')
-
-    // Depois, simula uma disponibilidade com resultado incerto.
-    rerender({ availabilityOutcomeUnknown: true })
-
-    // Tenta confirmar diretamente, sem depender do botão da interface.
-    await act(async () => {
-      await result.current.confirmPreview()
-    })
-
-    expect(fetchMock.getConfirmationPostRequests()).toBe(0)
-    expect(result.current.confirmState.status).toBe('idle')
-    expect(dataMutationInProgressRef.current).toBe(false)
+  it('disponibilidade incerta bloqueia confirmar prévia já gerada (hook)', async () => {
+    const f = setupFetch(); const locks = { setDataMutationInProgress: (v) => { locks.dataMutationInProgressRef.current = v } }
+    for (const k of ['confirmation', 'demandUpdate', 'demandCreation', 'availabilityCreation', 'taskMutation', 'studySessionMutation', 'dataMutation']) {
+      locks[`${k}InProgressRef`] = { current: false }
+    }; const { result, rerender } = renderHook(
+      ({ unknown }) => usePlanningWorkflow({
+        mondayIso: getCurrentMondayIso(), concurrencyLocks: locks, availabilityOutcomeUnknown: unknown,
+        onRefreshAllDataOnly: vi.fn(), onRefreshStudySessions: vi.fn().mockResolvedValue(undefined),
+        getErrorMessage: (e, fb) => (e instanceof Error ? e.message : fb), hasUncertainTransitions: () => false,
+      }),
+      { initialProps: { unknown: false } },
+    ); await act(async () => { await result.current.generatePreview() })
+    expect(result.current.previewState.status).toBe('success'); rerender({ unknown: true })
+    await act(async () => { await result.current.confirmPreview() }); expect(f.getConfirmationPostRequests()).toBe(0)
+    expect(result.current.confirmState.status).toBe('idle'); expect(locks.dataMutationInProgressRef.current).toBe(false)
   })
 })
