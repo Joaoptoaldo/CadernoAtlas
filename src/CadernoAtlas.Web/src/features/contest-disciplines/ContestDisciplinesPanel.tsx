@@ -13,6 +13,7 @@ import { useContestDisciplines } from './useContestDisciplines'
 import { useContestDisciplineMutations } from './useContestDisciplineMutations'
 import type { UncertainDisciplineDeletion } from './useContestDisciplineUncertainDeletions'
 import type { UncertainDisciplineEdit } from './useContestDisciplineUncertainEdits'
+import ContestTopicsPanel from '../contest-topics/ContestTopicsPanel'
 
 const MAX_INT32 = 2_147_483_647
 
@@ -50,6 +51,9 @@ export default function ContestDisciplinesPanel({
     useState<UncertainDisciplineEdit | null>(null)
   const [retryEditTarget, setRetryEditTarget] =
     useState<UncertainDisciplineEdit | null>(null)
+  const [topicsDisciplineId, setTopicsDisciplineId] = useState<
+    number | null
+  >(null)
 
   const mutationState = mutations.state
   // O cadastro incerto vive no estado global e continua exigindo
@@ -91,6 +95,46 @@ export default function ContestDisciplinesPanel({
       hasUncertainDelete(disciplineId) ||
       hasUncertainEdit(disciplineId)
     )
+  }
+
+  // Disciplina cuja sub-visão de tópicos está aberta. É resolvida a
+  // partir da lista completa (state.data): se a disciplina deixar de
+  // existir na lista, a sub-visão fecha e a lista de disciplinas
+  // volta a ser exibida, sem perder o concurso selecionado.
+  const topicsDiscipline =
+    topicsDisciplineId === null
+      ? null
+      : (state.data ?? []).find(
+          (discipline) => discipline.id === topicsDisciplineId,
+        ) ?? null
+
+  // Abrir os tópicos é navegação, não mutação da disciplina, mas
+  // respeita o bloqueio global (lista não pronta, mutação ou
+  // reconciliação em andamento, cadastro incerto e falha de
+  // sincronização) e o formulário aberto. A exclusão incerta da
+  // própria disciplina também bloqueia: se o DELETE pendente for
+  // concluído depois, a cascata apaga os tópicos. Edição incerta
+  // (só nome/ordem) e pendências de outras disciplinas não
+  // bloqueiam, na mesma linha das operações independentes.
+  function topicsBlockedFor(disciplineId: number): boolean {
+    return (
+      globalBlocked ||
+      notFound ||
+      formMode !== null ||
+      hasUncertainDelete(disciplineId)
+    )
+  }
+
+  function handleOpenTopics(discipline: ConcursoDisciplina): void {
+    if (state.status !== 'success' || topicsBlockedFor(discipline.id)) {
+      return
+    }
+
+    setTopicsDisciplineId(discipline.id)
+  }
+
+  function handleBackFromTopics(): void {
+    setTopicsDisciplineId(null)
   }
 
   // Ordem inicial sugerida para um novo cadastro: maior ordem
@@ -396,6 +440,16 @@ export default function ContestDisciplinesPanel({
     retryEditResult?.status === 'different'
       ? retryEditResult.discipline
       : null
+
+  if (topicsDiscipline) {
+    return (
+      <ContestTopicsPanel
+        contest={contest}
+        discipline={topicsDiscipline}
+        onBack={handleBackFromTopics}
+      />
+    )
+  }
 
   return (
     <section
@@ -784,6 +838,15 @@ export default function ContestDisciplinesPanel({
                 </div>
 
                 <div className="contest-management-detail-actions">
+                  <button
+                    className="button button-secondary button-small"
+                    type="button"
+                    onClick={() => handleOpenTopics(discipline)}
+                    disabled={topicsBlockedFor(discipline.id)}
+                  >
+                    Gerenciar tópicos
+                  </button>
+
                   <button
                     className="button button-secondary button-small"
                     type="button"
