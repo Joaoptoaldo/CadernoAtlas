@@ -15,6 +15,10 @@ interface ContestDisciplineFormProps {
   mode: 'create' | 'edit'
   initialValue: ContestDisciplineFormInitialValue
   mutationState: DisciplineMutationState
+  // Edição incerta persistida justamente desta disciplina: campos
+  // e Salvar desabilitados, mas Cancelar liberado — a pendência
+  // continua registrada no aviso do painel.
+  isEditOutcomeUnknown?: boolean
   isReconciling: boolean
   isListReady: boolean
   onSubmit: (request: ConcursoDisciplinaRequest) => Promise<void>
@@ -89,6 +93,7 @@ export default function ContestDisciplineForm({
   mode,
   initialValue,
   mutationState,
+  isEditOutcomeUnknown = false,
   isReconciling,
   isListReady,
   onSubmit,
@@ -113,6 +118,7 @@ export default function ContestDisciplineForm({
     isSubmitting ||
     isReconciling ||
     outcomeUnknown ||
+    isEditOutcomeUnknown ||
     syncFailed
   const navigationDisabled =
     isSubmitting || isReconciling || outcomeUnknown
@@ -308,7 +314,9 @@ export default function ContestDisciplineForm({
           alterada. O contrato não exige ordem única nem valor mínimo.
         </p>
 
-        {error && mutationState.status !== 'uncertain' && (
+        {error &&
+          mutationState.status !== 'uncertain' &&
+          !isEditOutcomeUnknown && (
           <p className="form-error" role="alert">
             {error}
           </p>
@@ -362,6 +370,19 @@ export default function ContestDisciplineForm({
               aplicada no servidor; uma nova tentativa pode gerar um
               cadastro duplicado ou sobrescrever dados. Consulte a
               lista antes de iniciar outra operação.
+            </p>
+          </div>
+        )}
+
+        {isEditOutcomeUnknown && (
+          <div className="contest-management-uncertain" role="alert">
+            <strong>Resultado da edição ainda não confirmado</strong>
+            <p>
+              A edição foi registrada como pendente e o formulário
+              ficou protegido para não salvar novamente sem
+              consultar. Você pode cancelar: a pendência continua
+              no aviso da disciplina, onde é possível consultar e
+              decidir como resolver.
             </p>
           </div>
         )}

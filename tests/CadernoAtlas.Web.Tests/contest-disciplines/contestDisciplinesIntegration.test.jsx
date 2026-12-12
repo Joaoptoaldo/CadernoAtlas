@@ -16,6 +16,7 @@ import {
 } from '@testing-library/react'
 import ContestDisciplinesPanel from '../../../src/CadernoAtlas.Web/src/features/contest-disciplines/ContestDisciplinesPanel'
 import { clearAllUncertainDisciplineDeletions } from '../../../src/CadernoAtlas.Web/src/features/contest-disciplines/useContestDisciplineUncertainDeletions'
+import { clearAllUncertainDisciplineEdits } from '../../../src/CadernoAtlas.Web/src/features/contest-disciplines/useContestDisciplineUncertainEdits'
 
 // Integração painel + hooks reais (sem mock de hooks), com fetch
 // mockado, no molde de StudySessions.create.test.jsx. Os testes
@@ -83,6 +84,7 @@ function jsonResponse(data, status = 200) {
 
 beforeEach(() => {
   clearAllUncertainDisciplineDeletions()
+  clearAllUncertainDisciplineEdits()
   sessionStorage.clear()
 })
 
@@ -90,6 +92,7 @@ afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
   clearAllUncertainDisciplineDeletions()
+  clearAllUncertainDisciplineEdits()
   sessionStorage.clear()
   vi.clearAllMocks()
 })
@@ -954,4 +957,494 @@ describe('ContestDisciplinesPanel — integração com hooks reais', () => {
     expect(readStoredDeletions()).toEqual([])
   })
 
+})
+
+describe('ContestDisciplinesPanel — edições incertas (integração)', () => {
+  const requested = { nome: 'Direito Constitucional Atualizado', ordem: 5 }
+  const updatedDiscipline = { ...initialDisciplines[0], ...requested }
+
+  function seedUncertainEdits(ids) {
+    sessionStorage.setItem(
+      'cadernoatlas:uncertain-discipline-edits',
+      JSON.stringify(
+        ids.map((id) => ({
+          concursoId: 10,
+          disciplineId: id,
+          disciplineName: initialDisciplines[id - 1].nome,
+          requested:
+            id === 1
+              ? requested
+              : { nome: 'Língua Portuguesa Atualizada', ordem: 1 },
+          operation: 'edit',
+          timestamp: Date.now(),
+        })),
+      ),
+    )
+  }
+
+  function readStoredEdits() {
+    const stored = sessionStorage.getItem(
+      'cadernoatlas:uncertain-discipline-edits',
+    )
+
+    return stored ? JSON.parse(stored) : []
+  }
+
+  it('PUT incerto registra pendência, formulário protegido e cancelar preserva', async () => {
+    let putCalls = 0
+    const fetchMock = vi.fn(async (input, init = {}) => {
+      const url = typeof input === 'string' ? input : input.url
+      const method = init.method ?? 'GET'
+
+      if (url === listPath && method === 'GET') {
+        return jsonResponse(initialDisciplines)
+      }
+
+      if (url === `${listPath}/1` && method === 'PUT') {
+        putCalls += 1
+        throw new TypeError('Failed to fetch')
+      }
+
+      throw new Error(`fetch não esperado: ${method} ${url}`)
+    })
+
+    vi.stubGlobal('fetch', fetchMock)
+    render(<ContestDisciplinesPanel contest={contest} onBack={vi.fn()} />)
+
+    await screen.findByText('Direito Constitucional')
+    fireEvent.click(screen.getAllByRole('button', { name: 'Editar' })[0])
+
+    const form = within(
+      screen.getByRole('form', {
+        name: 'Formulário de edição de disciplina',
+      }),
+    )
+    fireEvent.change(form.getByLabelText('Nome da disciplina'), {
+      target: { value: 'Direito Constitucional Atualizado' },
+    })
+    fireEvent.change(form.getByLabelText('Ordem de apresentação'), {
+      target: { value: '5' },
+    })
+    fireEvent.click(
+      form.getByRole('button', { name: 'Salvar alterações' }),
+    )
+
+    expect(
+      await screen.findAllByText(
+        'Resultado da edição ainda não confirmado',
+      ),
+    ).toHaveLength(2)
+    expect(putCalls).toBe(1)
+    expect(readStoredEdits()).toEqual([
+      expect.objectContaining({ disciplineId: 1, requested }),
+    ])
+
+    const protectedForm = within(
+      screen.getByRole('form', {
+        name: 'Formulário de edição de disciplina',
+      }),
+    )
+    expect(
+      protectedForm.getByLabelText('Nome da disciplina'),
+    ).toBeDisabled()
+    expect(
+      protectedForm.getByRole('button', { name: 'Salvar alterações' }),
+    ).toBeDisabled()
+
+    fireEvent.click(
+      protectedForm.getByRole('button', { name: 'Cancelar' }),
+    )
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('form', {
+          name: 'Formulário de edição de disciplina',
+        }),
+      ).not.toBeInTheDocument()
+    })
+    expect(
+      screen.getByText('Resultado da edição ainda não confirmado'),
+    ).toBeInTheDocument()
+    expect(readStoredEdits()).toHaveLength(1)
+    expect(
+      screen.getByRole('button', { name: 'Voltar ao concurso' }),
+    ).toBeEnabled()
+    expect(screen.getAllByRole('button', { name: 'Editar' })[0]).toBeDisabled()
+    expect(screen.getAllByRole('button', { name: 'Editar' })[1]).toBeEnabled()
+  })
+
+  it('operações independentes com edição incerta restaurada', async () => {
+    seedUncertainEdits([1])
+    let postCalls = 0
+    let putCalls = 0
+    let deleteCalls = 0
+    const fetchMock = vi.fn(async (input, init = {}) => {
+      const url = typeof input === 'string' ? input : input.url
+      const method = init.method ?? 'GET'
+
+      if (url === listPath && method === 'GET') {
+        return jsonResponse(
+          postCalls > 0
+            ? [...initialDisciplines, createdDiscipline]
+            : initialDisciplines,
+        )
+      }
+
+      if (url === listPath && method === 'POST') {
+        postCalls += 1
+        return jsonResponse(createdDiscipline, 201)
+      }
+
+      if (url === `${listPath}/2` && method === 'PUT') {
+        putCalls += 1
+        return jsonResponse({
+          ...initialDisciplines[1],
+          nome: 'Língua Portuguesa Atualizada',
+        })
+      }
+
+      if (url === `${listPath}/3` && method === 'DELETE') {
+        deleteCalls += 1
+        return jsonResponse(null, 204)
+      }
+
+      throw new Error(`fetch não esperado: ${method} ${url}`)
+    })
+
+    vi.stubGlobal('fetch', fetchMock)
+    render(<ContestDisciplinesPanel contest={contest} onBack={vi.fn()} />)
+
+    await screen.findByText('Resultado da edição ainda não confirmado')
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Cadastrar disciplina' }),
+    )
+    const createForm = within(
+      screen.getByRole('form', {
+        name: 'Formulário de cadastro de disciplina',
+      }),
+    )
+    fireEvent.change(createForm.getByLabelText('Nome da disciplina'), {
+      target: { value: 'Direito Administrativo' },
+    })
+    fireEvent.click(
+      createForm.getByRole('button', { name: 'Cadastrar disciplina' }),
+    )
+    await screen.findByText('Direito Administrativo')
+
+    // A lista atualiza após o cadastro; os botões liberam ao terminar.
+    await waitFor(() => {
+      expect(screen.getAllByRole('button', { name: 'Editar' })[1]).toBeEnabled()
+    })
+    fireEvent.click(screen.getAllByRole('button', { name: 'Editar' })[1])
+    const editForm = within(
+      screen.getByRole('form', {
+        name: 'Formulário de edição de disciplina',
+      }),
+    )
+    fireEvent.change(editForm.getByLabelText('Nome da disciplina'), {
+      target: { value: 'Língua Portuguesa Atualizada' },
+    })
+    fireEvent.click(
+      editForm.getByRole('button', { name: 'Salvar alterações' }),
+    )
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('form', {
+          name: 'Formulário de edição de disciplina',
+        }),
+      ).not.toBeInTheDocument()
+    })
+
+    // Idem após a edição: aguardar a atualização da lista terminar.
+    await waitFor(() => {
+      expect(
+        screen.getAllByRole('button', { name: 'Excluir' })[2],
+      ).toBeEnabled()
+    })
+    fireEvent.click(screen.getAllByRole('button', { name: 'Excluir' })[2])
+    fireEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', {
+        name: 'Excluir disciplina',
+      }),
+    )
+
+    await waitFor(() => {
+      expect(deleteCalls).toBe(1)
+    })
+    expect(postCalls).toBe(1)
+    expect(putCalls).toBe(1)
+    expect(
+      screen.getByText('Resultado da edição ainda não confirmado'),
+    ).toBeInTheDocument()
+    expect(readStoredEdits()).toHaveLength(1)
+  })
+
+  it('consulta com dados iguais resolve sem novo PUT', async () => {
+    seedUncertainEdits([1])
+    let putCalls = 0
+    const fetchMock = vi.fn(async (input, init = {}) => {
+      const url = typeof input === 'string' ? input : input.url
+      const method = init.method ?? 'GET'
+
+      if (url === listPath && method === 'GET') {
+        return jsonResponse([updatedDiscipline, ...initialDisciplines.slice(1)])
+      }
+
+      if (url === `${listPath}/1` && method === 'GET') {
+        return jsonResponse(updatedDiscipline)
+      }
+
+      if (method === 'PUT') putCalls += 1
+
+      throw new Error(`fetch não esperado: ${method} ${url}`)
+    })
+
+    vi.stubGlobal('fetch', fetchMock)
+    render(<ContestDisciplinesPanel contest={contest} onBack={vi.fn()} />)
+
+    await screen.findByText('Resultado da edição ainda não confirmado')
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Consultar novamente a edição de Direito Constitucional',
+      }),
+    )
+
+    await waitFor(() => {
+      expect(
+        screen.queryByText('Resultado da edição ainda não confirmado'),
+      ).not.toBeInTheDocument()
+    })
+    expect(putCalls).toBe(0)
+    expect(readStoredEdits()).toEqual([])
+    await waitFor(() => {
+      expect(screen.getAllByRole('button', { name: 'Editar' })[0]).toBeEnabled()
+    })
+  })
+
+  it('dados diferentes e usar dados atuais com reconfirmação', async () => {
+    seedUncertainEdits([1])
+    let individualGets = 0
+    const fetchMock = vi.fn(async (input, init = {}) => {
+      const url = typeof input === 'string' ? input : input.url
+      const method = init.method ?? 'GET'
+
+      if (url === listPath && method === 'GET') {
+        return jsonResponse(initialDisciplines)
+      }
+
+      if (url === `${listPath}/1` && method === 'GET') {
+        individualGets += 1
+        return jsonResponse(initialDisciplines[0])
+      }
+
+      throw new Error(`fetch não esperado: ${method} ${url}`)
+    })
+
+    vi.stubGlobal('fetch', fetchMock)
+    render(<ContestDisciplinesPanel contest={contest} onBack={vi.fn()} />)
+
+    await screen.findByText('Resultado da edição ainda não confirmado')
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Consultar novamente a edição de Direito Constitucional',
+      }),
+    )
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: 'Usar dados atuais de Direito Constitucional',
+      }),
+    )
+    fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', {
+        name: 'Usar dados atuais',
+      }),
+    )
+
+    await waitFor(() => {
+      expect(
+        screen.queryByText('Resultado da edição ainda não confirmado'),
+      ).not.toBeInTheDocument()
+    })
+    expect(individualGets).toBe(2)
+    expect(readStoredEdits()).toEqual([])
+    await waitFor(() => {
+      expect(screen.getAllByRole('button', { name: 'Editar' })[0]).toBeEnabled()
+    })
+  })
+
+  it('dados diferentes e reaplicar envia um único PUT', async () => {
+    seedUncertainEdits([1])
+    let putCalls = 0
+    let putBody = null
+    const fetchMock = vi.fn(async (input, init = {}) => {
+      const url = typeof input === 'string' ? input : input.url
+      const method = init.method ?? 'GET'
+
+      if (url === listPath && method === 'GET') {
+        return jsonResponse(
+          putCalls > 0
+            ? [updatedDiscipline, ...initialDisciplines.slice(1)]
+            : initialDisciplines,
+        )
+      }
+
+      if (url === `${listPath}/1` && method === 'GET') {
+        return jsonResponse(initialDisciplines[0])
+      }
+
+      if (url === `${listPath}/1` && method === 'PUT') {
+        putCalls += 1
+        putBody = JSON.parse(init.body)
+        return jsonResponse(updatedDiscipline)
+      }
+
+      throw new Error(`fetch não esperado: ${method} ${url}`)
+    })
+
+    vi.stubGlobal('fetch', fetchMock)
+    render(<ContestDisciplinesPanel contest={contest} onBack={vi.fn()} />)
+
+    await screen.findByText('Resultado da edição ainda não confirmado')
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Consultar novamente a edição de Direito Constitucional',
+      }),
+    )
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: 'Reaplicar alterações de Direito Constitucional',
+      }),
+    )
+    fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', {
+        name: 'Reaplicar alterações',
+      }),
+    )
+
+    await waitFor(() => {
+      expect(
+        screen.queryByText('Resultado da edição ainda não confirmado'),
+      ).not.toBeInTheDocument()
+    })
+    expect(putCalls).toBe(1)
+    expect(putBody).toEqual(requested)
+    expect(readStoredEdits()).toEqual([])
+  })
+
+  it('nova falha incerta na reaplicação mantém pendência e exige nova consulta', async () => {
+    seedUncertainEdits([1])
+    const fetchMock = vi.fn(async (input, init = {}) => {
+      const url = typeof input === 'string' ? input : input.url
+      const method = init.method ?? 'GET'
+
+      if (url === listPath && method === 'GET') {
+        return jsonResponse(initialDisciplines)
+      }
+
+      if (url === `${listPath}/1` && method === 'GET') {
+        return jsonResponse(initialDisciplines[0])
+      }
+
+      if (url === `${listPath}/1` && method === 'PUT') {
+        throw new TypeError('Failed to fetch')
+      }
+
+      throw new Error(`fetch não esperado: ${method} ${url}`)
+    })
+
+    vi.stubGlobal('fetch', fetchMock)
+    render(<ContestDisciplinesPanel contest={contest} onBack={vi.fn()} />)
+
+    await screen.findByText('Resultado da edição ainda não confirmado')
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Consultar novamente a edição de Direito Constitucional',
+      }),
+    )
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: 'Reaplicar alterações de Direito Constitucional',
+      }),
+    )
+    fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', {
+        name: 'Reaplicar alterações',
+      }),
+    )
+
+    expect(
+      await screen.findByText(/não foi possível confirmar o resultado da reaplicação/i),
+    ).toBeInTheDocument()
+    expect(readStoredEdits()).toHaveLength(1)
+    expect(
+      screen.queryByRole('button', {
+        name: 'Reaplicar alterações de Direito Constitucional',
+      }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('button', {
+        name: 'Consultar novamente a edição de Direito Constitucional',
+      }),
+    ).toBeEnabled()
+  })
+
+  it('resolve uma de duas edições incertas e mantém a outra protegida', async () => {
+    seedUncertainEdits([1, 2])
+    const fetchMock = vi.fn(async (input, init = {}) => {
+      const url = typeof input === 'string' ? input : input.url
+      const method = init.method ?? 'GET'
+
+      if (url === listPath && method === 'GET') {
+        return jsonResponse(initialDisciplines)
+      }
+
+      if (url === `${listPath}/1` && method === 'GET') {
+        return jsonResponse(initialDisciplines[0])
+      }
+
+      throw new Error(`fetch não esperado: ${method} ${url}`)
+    })
+
+    vi.stubGlobal('fetch', fetchMock)
+    render(<ContestDisciplinesPanel contest={contest} onBack={vi.fn()} />)
+
+    expect(
+      await screen.findAllByText(
+        'Resultado da edição ainda não confirmado',
+      ),
+    ).toHaveLength(2)
+
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Consultar novamente a edição de Direito Constitucional',
+      }),
+    )
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: 'Usar dados atuais de Direito Constitucional',
+      }),
+    )
+    fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', {
+        name: 'Usar dados atuais',
+      }),
+    )
+
+    await waitFor(() => {
+      expect(
+        screen.getAllByText('Resultado da edição ainda não confirmado'),
+      ).toHaveLength(1)
+    })
+    expect(
+      screen.getByText(/Edição de “Língua Portuguesa” não confirmada/),
+    ).toBeInTheDocument()
+    expect(readStoredEdits()).toEqual([
+      expect.objectContaining({ disciplineId: 2 }),
+    ])
+    await waitFor(() => {
+      expect(screen.getAllByRole('button', { name: 'Editar' })[0]).toBeEnabled()
+    })
+    expect(screen.getAllByRole('button', { name: 'Editar' })[1]).toBeDisabled()
+  })
 })

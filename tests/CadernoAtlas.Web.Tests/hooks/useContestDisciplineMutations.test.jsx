@@ -4,9 +4,11 @@ import { HttpError } from '../../../src/CadernoAtlas.Web/src/apiClient'
 import { MutationSyncError as SharedMutationSyncError } from '../../../src/CadernoAtlas.Web/src/features/shared/mutationOutcome'
 import { useContestDisciplineMutations } from '../../../src/CadernoAtlas.Web/src/features/contest-disciplines/useContestDisciplineMutations'
 import { clearAllUncertainDisciplineDeletions } from '../../../src/CadernoAtlas.Web/src/features/contest-disciplines/useContestDisciplineUncertainDeletions'
+import { clearAllUncertainDisciplineEdits } from '../../../src/CadernoAtlas.Web/src/features/contest-disciplines/useContestDisciplineUncertainEdits'
 
 const listPath = '/api/concursos/10/disciplinas'
 const storageKey = 'cadernoatlas:uncertain-discipline-deletions'
+const editStorageKey = 'cadernoatlas:uncertain-discipline-edits'
 
 const request = { nome: 'Direito Constitucional', ordem: 0 }
 
@@ -32,12 +34,14 @@ const updatedDiscipline = {
 
 beforeEach(() => {
   clearAllUncertainDisciplineDeletions()
+  clearAllUncertainDisciplineEdits()
   sessionStorage.clear()
 })
 
 afterEach(() => {
   cleanup()
   clearAllUncertainDisciplineDeletions()
+  clearAllUncertainDisciplineEdits()
   sessionStorage.clear()
   vi.clearAllMocks()
 })
@@ -56,6 +60,28 @@ function seedUncertainDeletions(ids) {
       })),
     ),
   )
+}
+
+function seedUncertainEdits(entries) {
+  sessionStorage.setItem(
+    editStorageKey,
+    JSON.stringify(
+      entries.map((entry) => ({
+        concursoId: 10,
+        disciplineId: entry.id,
+        disciplineName: disciplinas[entry.id - 1].nome,
+        requested: entry.requested,
+        operation: 'edit',
+        timestamp: Date.now(),
+      })),
+    ),
+  )
+}
+
+function readStoredEdits() {
+  const stored = sessionStorage.getItem(editStorageKey)
+
+  return stored ? JSON.parse(stored) : []
 }
 
 function readStoredDeletions() {
@@ -367,20 +393,31 @@ describe('useContestDisciplineMutations', () => {
       ).rejects.toThrow('Failed to fetch')
     })
 
-    expect(result.current.state.status).toBe('uncertain')
+    // A pendência sai do estado global e vai para a coleção
+    // persistida, com os valores enviados.
+    expect(result.current.state).toEqual({ status: 'idle' })
+    expect(result.current.uncertainEdits).toEqual([
+      expect.objectContaining({
+        disciplineId: 1,
+        requested: {
+          nome: 'Direito Constitucional Atualizado',
+          ordem: 0,
+        },
+      }),
+    ])
+    expect(readStoredEdits()).toHaveLength(1)
 
     await act(async () => {
-      await expect(result.current.reconcile()).resolves.toEqual(
-        updatedDiscipline,
-      )
+      await expect(result.current.reconcileEdit(1)).resolves.toEqual({
+        status: 'updated',
+        discipline: updatedDiscipline,
+      })
     })
 
     expect(apiGet).toHaveBeenCalledWith('/api/concursos/10/disciplinas/1')
-    expect(result.current.state).toMatchObject({
-      status: 'success',
-      mode: 'edit',
-      discipline: updatedDiscipline,
-    })
+    expect(apiPut).toHaveBeenCalledTimes(1)
+    expect(result.current.uncertainEdits).toEqual([])
+    expect(readStoredEdits()).toEqual([])
   })
 
   it('mantém a edição incerta quando os dados atuais diferem dos enviados', async () => {
@@ -405,17 +442,25 @@ describe('useContestDisciplineMutations', () => {
     })
 
     await act(async () => {
-      await expect(result.current.reconcile()).resolves.toBeNull()
+      await expect(result.current.reconcileEdit(1)).resolves.toEqual({
+        status: 'different',
+        discipline: disciplineWithOldData,
+      })
     })
 
-    expect(result.current.state.status).toBe('uncertain')
+    expect(result.current.state).toEqual({ status: 'idle' })
+    expect(result.current.uncertainEdits).toHaveLength(1)
+    expect(result.current.editReconciliationResults[1]).toEqual({
+      status: 'different',
+      discipline: disciplineWithOldData,
+    })
 
     await expect(
       result.current.updateDiscipline(1, {
         nome: 'Direito Constitucional Atualizado',
         ordem: 0,
       }),
-    ).rejects.toThrow(/reconcilie a operação anterior/i)
+    ).rejects.toThrow(/edição não reconciliada/i)
 
     expect(apiPut).toHaveBeenCalledTimes(1)
   })
@@ -942,7 +987,7 @@ describe('useContestDisciplineMutations', () => {
     })
   })
 
-  it('resolve para não encontrado quando a edição incerta não existe mais na reconciliação', async () => {
+  it('resolve como ausente quando a edição incerta não existe mais na reconciliação', async () => {
     const apiPut = vi
       .fn()
       .mockRejectedValueOnce(new TypeError('Failed to fetch'))
@@ -967,16 +1012,20 @@ describe('useContestDisciplineMutations', () => {
       ).rejects.toThrow('Failed to fetch')
     })
 
-    expect(result.current.state.status).toBe('uncertain')
+    expect(result.current.state).toEqual({ status: 'idle' })
+    expect(result.current.uncertainEdits).toHaveLength(1)
 
     await act(async () => {
-      await expect(result.current.reconcile()).resolves.toBeNull()
+      await expect(result.current.reconcileEdit(1)).resolves.toEqual({
+        status: 'missing',
+      })
     })
 
-    expect(result.current.state).toMatchObject({ status: 'not-found' })
-    expect(result.current.state.message).toMatch(
-      /não foi encontrada durante a reconciliação/i,
-    )
+    // Sem estado global not-found bloqueando o painel: só a
+    // pendência correspondente foi removida.
+    expect(result.current.state).toEqual({ status: 'idle' })
+    expect(result.current.uncertainEdits).toEqual([])
+    expect(readStoredEdits()).toEqual([])
 
     // A reconciliação resolveu o caso terminal: novas operações
     // voltam a funcionar sem recarregar a aba.
@@ -2254,4 +2303,443 @@ describe('useContestDisciplineMutations', () => {
     })
   })
 
+})
+
+describe('useContestDisciplineMutations — edições incertas', () => {
+  const requested = { nome: 'Direito Constitucional Atualizado', ordem: 5 }
+
+  async function renderWithDifferent(apiGet, apiPut, extra = {}) {
+    seedUncertainEdits([{ id: 1, requested }])
+
+    const view = renderHook(() =>
+      useContestDisciplineMutations({
+        concursoId: 10,
+        apiGet,
+        apiPut,
+        ...extra,
+      }),
+    )
+
+    await act(async () => {
+      await expect(
+        view.result.current.reconcileEdit(1),
+      ).resolves.toMatchObject({ status: 'different' })
+    })
+
+    return view
+  }
+
+  it('edição incerta não bloqueia cadastro, edição nem exclusão de outras disciplinas', async () => {
+    seedUncertainEdits([{ id: 1, requested }])
+    const apiGet = vi.fn().mockResolvedValue(disciplinas)
+    const apiPost = vi.fn().mockResolvedValue(createdDiscipline)
+    const apiPut = vi
+      .fn()
+      .mockResolvedValue({ ...disciplinas[1], nome: 'LP Atualizada' })
+    const apiDelete = vi.fn().mockResolvedValue(undefined)
+
+    const { result } = renderHook(() =>
+      useContestDisciplineMutations({
+        concursoId: 10,
+        apiGet,
+        apiPost,
+        apiPut,
+        apiDelete,
+      }),
+    )
+
+    await act(async () => {
+      await result.current.createDiscipline({
+        nome: 'Direito Administrativo',
+        ordem: 3,
+      })
+      await result.current.updateDiscipline(2, {
+        nome: 'LP Atualizada',
+        ordem: 1,
+      })
+      await result.current.deleteDiscipline(disciplinas[2])
+    })
+
+    expect(result.current.uncertainEdits).toHaveLength(1)
+    expect(readStoredEdits()).toHaveLength(1)
+  })
+
+  it('proteção cruzada: edição incerta bloqueia excluir e exclusão incerta bloqueia editar a mesma disciplina', async () => {
+    seedUncertainEdits([{ id: 1, requested }])
+    seedUncertainDeletions([2])
+    const apiPut = vi.fn()
+    const apiDelete = vi.fn()
+
+    const { result } = renderHook(() =>
+      useContestDisciplineMutations({ concursoId: 10, apiPut, apiDelete }),
+    )
+
+    await expect(
+      result.current.deleteDiscipline(disciplinas[0]),
+    ).rejects.toThrow(/edição não reconciliada/i)
+    await expect(
+      result.current.updateDiscipline(2, request),
+    ).rejects.toThrow(/exclusão não reconciliada/i)
+    await expect(
+      result.current.deleteDiscipline(disciplinas[1]),
+    ).rejects.toThrow(/exclusão não reconciliada/i)
+
+    expect(apiPut).not.toHaveBeenCalled()
+    expect(apiDelete).not.toHaveBeenCalled()
+  })
+
+  it('várias edições incertas coexistem e resolver uma não remove a outra', async () => {
+    seedUncertainEdits([
+      { id: 1, requested },
+      { id: 2, requested: { nome: 'LP Atualizada', ordem: 1 } },
+    ])
+    const apiGet = vi
+      .fn()
+      .mockResolvedValueOnce({ ...disciplinas[0], ...requested })
+
+    const { result } = renderHook(() =>
+      useContestDisciplineMutations({ concursoId: 10, apiGet }),
+    )
+
+    expect(result.current.uncertainEdits).toHaveLength(2)
+
+    await act(async () => {
+      await expect(result.current.reconcileEdit(1)).resolves.toMatchObject(
+        { status: 'updated' },
+      )
+    })
+
+    expect(result.current.uncertainEdits).toEqual([
+      expect.objectContaining({ disciplineId: 2 }),
+    ])
+    expect(readStoredEdits()).toHaveLength(1)
+  })
+
+  it('falha de consulta e id divergente preservam a pendência como unavailable', async () => {
+    seedUncertainEdits([{ id: 1, requested }])
+    const apiGet = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(disciplinas[1])
+
+    const { result } = renderHook(() =>
+      useContestDisciplineMutations({ concursoId: 10, apiGet }),
+    )
+
+    await act(async () => {
+      await expect(result.current.reconcileEdit(1)).resolves.toMatchObject(
+        { status: 'unavailable' },
+      )
+      await expect(result.current.reconcileEdit(1)).resolves.toMatchObject(
+        { status: 'unavailable' },
+      )
+    })
+
+    expect(result.current.uncertainEdits).toHaveLength(1)
+    expect(result.current.editReconciliationResults[1].status).toBe(
+      'unavailable',
+    )
+  })
+
+  it('usar dados atuais exige different, reconfirma e não envia PUT', async () => {
+    const apiGet = vi.fn().mockResolvedValue(disciplinas[0])
+    const apiPut = vi.fn()
+    seedUncertainEdits([{ id: 1, requested }])
+
+    const { result } = renderHook(() =>
+      useContestDisciplineMutations({ concursoId: 10, apiGet, apiPut }),
+    )
+
+    await expect(
+      result.current.keepCurrentDisciplineAfterUncertainEdit(1),
+    ).rejects.toThrow(/consulte a disciplina/i)
+
+    await act(async () => {
+      await result.current.reconcileEdit(1)
+    })
+    await act(async () => {
+      await expect(
+        result.current.keepCurrentDisciplineAfterUncertainEdit(1),
+      ).resolves.toEqual({ status: 'kept', discipline: disciplinas[0] })
+    })
+
+    expect(apiGet).toHaveBeenCalledTimes(2)
+    expect(apiPut).not.toHaveBeenCalled()
+    expect(result.current.uncertainEdits).toEqual([])
+  })
+
+  it('usar dados atuais com 404 resolve como ausente e falha preserva descartando o different', async () => {
+    const apiGet = vi
+      .fn()
+      .mockResolvedValueOnce(disciplinas[0])
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(disciplinas[0])
+      .mockRejectedValueOnce(new HttpError('Não encontrada.', 404))
+
+    const { result } = await renderWithDifferent(apiGet, vi.fn())
+
+    await act(async () => {
+      await expect(
+        result.current.keepCurrentDisciplineAfterUncertainEdit(1),
+      ).resolves.toMatchObject({ status: 'unavailable' })
+    })
+
+    expect(result.current.uncertainEdits).toHaveLength(1)
+    expect(result.current.editReconciliationResults[1].status).toBe(
+      'unavailable',
+    )
+
+    await act(async () => {
+      await result.current.reconcileEdit(1)
+    })
+    await act(async () => {
+      await expect(
+        result.current.keepCurrentDisciplineAfterUncertainEdit(1),
+      ).resolves.toEqual({ status: 'missing' })
+    })
+
+    expect(result.current.uncertainEdits).toEqual([])
+  })
+
+  it('reaplicar sem different é recusado e com dados já iguais não envia PUT', async () => {
+    const apiGet = vi
+      .fn()
+      .mockResolvedValueOnce(disciplinas[0])
+      .mockResolvedValueOnce({ ...disciplinas[0], ...requested })
+      .mockResolvedValue(disciplinas)
+    const apiPut = vi.fn()
+    seedUncertainEdits([{ id: 1, requested }])
+
+    const { result } = renderHook(() =>
+      useContestDisciplineMutations({ concursoId: 10, apiGet, apiPut }),
+    )
+
+    await expect(
+      result.current.retryEditAfterUncertainOutcome(1),
+    ).rejects.toThrow(/consulte a disciplina/i)
+
+    await act(async () => {
+      await result.current.reconcileEdit(1)
+    })
+    await act(async () => {
+      await expect(
+        result.current.retryEditAfterUncertainOutcome(1),
+      ).resolves.toMatchObject({ status: 'updated' })
+    })
+
+    expect(apiPut).not.toHaveBeenCalled()
+    expect(result.current.uncertainEdits).toEqual([])
+  })
+
+  it('reaplicar envia exatamente um PUT com os valores originais após reconfirmar', async () => {
+    const updated = { ...disciplinas[0], ...requested }
+    const apiGet = vi
+      .fn()
+      .mockResolvedValueOnce(disciplinas[0])
+      .mockResolvedValueOnce(disciplinas[0])
+      .mockResolvedValue(disciplinas)
+    const apiPut = vi.fn().mockResolvedValue(updated)
+
+    const { result } = await renderWithDifferent(apiGet, apiPut)
+
+    await act(async () => {
+      await expect(
+        result.current.retryEditAfterUncertainOutcome(1),
+      ).resolves.toEqual({ status: 'updated', discipline: updated })
+    })
+
+    expect(apiPut).toHaveBeenCalledTimes(1)
+    expect(apiPut).toHaveBeenCalledWith(
+      '/api/concursos/10/disciplinas/1',
+      requested,
+    )
+    expect(result.current.uncertainEdits).toEqual([])
+    expect(result.current.state).toMatchObject({
+      status: 'success',
+      mode: 'edit',
+    })
+  })
+
+  it.each([408, 429, 503])(
+    'reaplicar com falha incerta %s preserva a pendência e exige nova consulta',
+    async (status) => {
+      const apiGet = vi.fn().mockResolvedValue(disciplinas[0])
+      const apiPut = vi
+        .fn()
+        .mockRejectedValue(new HttpError('Falha incerta.', status))
+
+      const { result } = await renderWithDifferent(apiGet, apiPut)
+
+      await act(async () => {
+        await expect(
+          result.current.retryEditAfterUncertainOutcome(1),
+        ).resolves.toMatchObject({ status: 'unavailable' })
+      })
+
+      expect(result.current.uncertainEdits).toHaveLength(1)
+      expect(readStoredEdits()).toHaveLength(1)
+      expect(result.current.editReconciliationResults[1].status).toBe(
+        'unavailable',
+      )
+      await expect(
+        result.current.retryEditAfterUncertainOutcome(1),
+      ).rejects.toThrow(/consulte a disciplina/i)
+      expect(apiPut).toHaveBeenCalledTimes(1)
+    },
+  )
+
+  it('reaplicar com erro HTTP definido preserva a incerteza e exige nova consulta', async () => {
+    const apiGet = vi.fn().mockResolvedValue(disciplinas[0])
+    const apiPut = vi
+      .fn()
+      .mockRejectedValue(new HttpError('Nome inválido.', 400))
+
+    const { result } = await renderWithDifferent(apiGet, apiPut)
+
+    await act(async () => {
+      await expect(
+        result.current.retryEditAfterUncertainOutcome(1),
+      ).resolves.toEqual({
+        status: 'unavailable',
+        message: 'Nome inválido.',
+      })
+    })
+
+    expect(result.current.uncertainEdits).toHaveLength(1)
+    expect(result.current.editReconciliationResults[1].status).toBe(
+      'unavailable',
+    )
+  })
+
+  it('reaplicar com PUT 404 e reconfirmação 404 resolve como ausente sem repetir', async () => {
+    const apiGet = vi
+      .fn()
+      .mockResolvedValueOnce(disciplinas[0])
+      .mockResolvedValueOnce(disciplinas[0])
+      .mockResolvedValue(disciplinas)
+    const apiPut = vi
+      .fn()
+      .mockRejectedValue(new HttpError('Não encontrada.', 404))
+
+    const { result } = await renderWithDifferent(apiGet, apiPut)
+
+    await act(async () => {
+      await expect(
+        result.current.retryEditAfterUncertainOutcome(1),
+      ).resolves.toEqual({ status: 'missing' })
+    })
+
+    expect(apiPut).toHaveBeenCalledTimes(1)
+    expect(result.current.uncertainEdits).toEqual([])
+  })
+
+  it('reset não apaga edição incerta e pendência de outro concurso não bloqueia', async () => {
+    seedUncertainEdits([{ id: 1, requested }])
+    const apiPut = vi.fn().mockResolvedValue(updatedDiscipline)
+    const apiGet = vi.fn().mockResolvedValue(disciplinas)
+
+    const { result, rerender } = renderHook(
+      ({ concursoId }) =>
+        useContestDisciplineMutations({ concursoId, apiGet, apiPut }),
+      { initialProps: { concursoId: 10 } },
+    )
+
+    act(() => {
+      result.current.reset()
+    })
+
+    expect(result.current.uncertainEdits).toHaveLength(1)
+
+    rerender({ concursoId: 11 })
+
+    expect(result.current.uncertainEdits).toEqual([])
+
+    await act(async () => {
+      await result.current.updateDiscipline(1, request)
+    })
+
+    expect(apiPut).toHaveBeenCalledTimes(1)
+    expect(readStoredEdits()).toHaveLength(1)
+  })
+
+  it('decisão de edição espera sync-failed global sem sobrescrevê-lo', async () => {
+    const apiGet = vi
+      .fn()
+      .mockResolvedValueOnce(disciplinas[0])
+      .mockResolvedValueOnce(disciplinas)
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    const apiPost = vi.fn().mockResolvedValue(createdDiscipline)
+    const apiPut = vi.fn()
+
+    const { result } = await renderWithDifferent(apiGet, apiPut, {
+      apiPost,
+    })
+
+    await act(async () => {
+      await expect(
+        result.current.createDiscipline({
+          nome: 'Direito Administrativo',
+          ordem: 3,
+        }),
+      ).rejects.toThrow(SharedMutationSyncError)
+    })
+
+    expect(result.current.state.status).toBe('sync-failed')
+
+    await expect(
+      result.current.keepCurrentDisciplineAfterUncertainEdit(1),
+    ).rejects.toThrow(/atualize a lista/i)
+    await expect(
+      result.current.retryEditAfterUncertainOutcome(1),
+    ).rejects.toThrow(/atualize a lista/i)
+
+    expect(result.current.state.status).toBe('sync-failed')
+    expect(result.current.uncertainEdits).toHaveLength(1)
+    expect(apiPut).not.toHaveBeenCalled()
+  })
+
+  it('resolver edição não apaga cadastro incerto nem possibleMatch', async () => {
+    seedUncertainEdits([{ id: 1, requested }])
+    const apiGet = vi
+      .fn()
+      .mockResolvedValueOnce(disciplinas)
+      .mockResolvedValueOnce([...disciplinas, createdDiscipline])
+      .mockResolvedValueOnce(disciplinas[0])
+    const apiPost = vi.fn().mockRejectedValue(new TypeError('Failed'))
+
+    const { result } = renderHook(() =>
+      useContestDisciplineMutations({ concursoId: 10, apiGet, apiPost }),
+    )
+
+    await act(async () => {
+      await expect(
+        result.current.createDiscipline({
+          nome: 'Direito Administrativo',
+          ordem: 3,
+        }),
+      ).rejects.toThrow()
+      await result.current.reconcile()
+    })
+
+    expect(result.current.state).toMatchObject({
+      status: 'uncertain',
+      possibleMatch: createdDiscipline,
+    })
+
+    // Consultar a edição é liberado e não toca o cadastro incerto;
+    // decidir espera a resolução do cadastro.
+    await act(async () => {
+      await expect(result.current.reconcileEdit(1)).resolves.toMatchObject(
+        { status: 'different' },
+      )
+    })
+
+    expect(result.current.state).toMatchObject({
+      status: 'uncertain',
+      possibleMatch: createdDiscipline,
+    })
+    await expect(
+      result.current.keepCurrentDisciplineAfterUncertainEdit(1),
+    ).rejects.toThrow(/reconcilie a operação anterior/i)
+  })
 })

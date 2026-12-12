@@ -15,6 +15,10 @@ import {
   useContestDisciplineUncertainDeletions,
   type UncertainDisciplineDeletion,
 } from './useContestDisciplineUncertainDeletions'
+import {
+  useContestDisciplineUncertainEdits,
+  type UncertainDisciplineEdit,
+} from './useContestDisciplineUncertainEdits'
 
 interface UseContestDisciplineMutationsOptions {
   concursoId: number
@@ -34,13 +38,13 @@ export type DisciplineMutationState =
       mode: DisciplineMutationMode
       message: string
     }
-  // Somente cadastro e edição incertos vivem neste estado global.
-  // Uma exclusão incerta é acompanhada pela coleção persistida
-  // (uncertainDeletions), para não bloquear um novo cadastro nem ser
-  // sobrescrita por ele.
+  // Somente o cadastro incerto vive neste estado global. Edições e
+  // exclusões incertas são acompanhadas pelas coleções persistidas
+  // (uncertainEdits/uncertainDeletions), para não bloquear
+  // operações independentes nem ser sobrescritas por elas.
   | {
       status: 'uncertain'
-      mode: 'create' | 'edit'
+      mode: 'create'
       message: string
       reconciliationError?: string
       possibleMatch?: ConcursoDisciplina
@@ -103,6 +107,39 @@ export type RetryDeleteResult =
 
 export type DeleteResolutionAction = 'reconcile' | 'keep' | 'retry'
 
+// Resultado tipado da consulta de reconciliação de uma edição
+// incerta: 'updated' quando os dados atuais já são os enviados,
+// 'different' com os dados atuais quando diferem, 'missing' quando
+// a disciplina não existe mais e 'unavailable' quando a consulta
+// falha. Como na exclusão, o 200 comprova o estado no momento da
+// consulta, sem garantir que o PUT anterior não conclua depois —
+// por isso resolver é sempre decisão explícita do usuário.
+export type EditReconciliationResult =
+  | { status: 'updated'; discipline: ConcursoDisciplina }
+  | { status: 'different'; discipline: ConcursoDisciplina }
+  | { status: 'missing' }
+  | { status: 'unavailable'; message: string }
+
+// Resultado guardado em memória por edição incerta: somente o que
+// autoriza decisão ('different') ou a mensagem da última falha.
+export type EditReconciliationState =
+  | { status: 'different'; discipline: ConcursoDisciplina }
+  | { status: 'unavailable'; message: string }
+
+// Resultado da decisão explícita de usar os dados atuais.
+export type KeepCurrentDisciplineResult =
+  | { status: 'kept'; discipline: ConcursoDisciplina }
+  | { status: 'missing' }
+  | { status: 'unavailable'; message: string }
+
+// Resultado da reaplicação explícita das alterações.
+export type RetryEditResult =
+  | { status: 'updated'; discipline: ConcursoDisciplina }
+  | { status: 'missing' }
+  | { status: 'unavailable'; message: string }
+
+export type EditResolutionAction = 'reconcile' | 'keep' | 'retry'
+
 interface PendingCreate {
   mode: 'create'
   concursoId: number
@@ -110,18 +147,11 @@ interface PendingCreate {
   baselineIds: Set<number>
 }
 
-interface PendingEdit {
-  mode: 'edit'
-  concursoId: number
-  id: number
-  request: ConcursoDisciplinaRequest
-}
-
-// Operações pendentes em memória: somente cadastro e edição, que não
-// possuem restauração persistente. Exclusões incertas vivem na
-// coleção persistida em sessionStorage e nunca ocupam esta
-// referência, para um cadastro posterior não sobrescrevê-las.
-type PendingMutation = PendingCreate | PendingEdit
+// Operação pendente em memória: somente o cadastro, que não possui
+// restauração persistente. Edições e exclusões incertas vivem nas
+// coleções persistidas em sessionStorage e nunca ocupam esta
+// referência, para operações independentes não as sobrescreverem.
+type PendingMutation = PendingCreate
 
 interface UseContestDisciplineMutationsReturn {
   state: DisciplineMutationState
@@ -143,12 +173,22 @@ interface UseContestDisciplineMutationsReturn {
     disciplineId: number
     action: DeleteResolutionAction
   } | null
+  // Edições incertas persistidas do concurso atual, resultado da
+  // última consulta de cada uma e resolução em andamento, no mesmo
+  // padrão das exclusões incertas.
+  uncertainEdits: UncertainDisciplineEdit[]
+  editReconciliationResults: Record<number, EditReconciliationState>
+  editResolutionInProgress: {
+    disciplineId: number
+    action: EditResolutionAction
+  } | null
   createDiscipline: (
     request: ConcursoDisciplinaRequest,
   ) => Promise<ConcursoDisciplina>
   updateDiscipline: (
     id: number,
     request: ConcursoDisciplinaRequest,
+    disciplineName?: string,
   ) => Promise<ConcursoDisciplina>
   deleteDiscipline: (discipline: ConcursoDisciplina) => Promise<void>
   reconcile: () => Promise<ConcursoDisciplina | null>
@@ -174,6 +214,25 @@ interface UseContestDisciplineMutationsReturn {
   retryDeleteAfterUncertain: (
     disciplineId: number,
   ) => Promise<RetryDeleteResult>
+  // Reconcilia uma edição incerta específica pela consulta
+  // individual, sem reenviar o PUT e sem sobrescrever o estado
+  // global de cadastro.
+  reconcileEdit: (
+    disciplineId: number,
+  ) => Promise<EditReconciliationResult>
+  // Decisão explícita de usar os dados atuais: exige registro e
+  // resultado 'different' atual, reconfirma com nova consulta e só
+  // então remove a pendência, sem enviar PUT.
+  keepCurrentDisciplineAfterUncertainEdit: (
+    disciplineId: number,
+  ) => Promise<KeepCurrentDisciplineResult>
+  // Reaplicação explícita: exige registro e resultado 'different'
+  // atual, reconfirma com nova consulta e envia no máximo um PUT
+  // com os valores originalmente registrados, sem limpar o
+  // registro antes.
+  retryEditAfterUncertainOutcome: (
+    disciplineId: number,
+  ) => Promise<RetryEditResult>
   acceptPossibleMatch: () => ConcursoDisciplina | null
   reset: () => void
 }
@@ -225,12 +284,23 @@ export function useContestDisciplineMutations({
     isDeleteUncertain,
   } = useContestDisciplineUncertainDeletions()
 
+  const {
+    uncertainEdits,
+    registerEditUncertain,
+    clearEditUncertain,
+    isEditUncertain,
+  } = useContestDisciplineUncertainEdits()
+
   // Exclusões incertas persistidas deste concurso. São a fonte do
   // aviso e do bloqueio de edição/exclusão; um novo cadastro não é
   // bloqueado por elas nem as sobrescreve. Registros de outros
   // concursos não aparecem aqui e não bloqueiam este concurso.
   const uncertainDeletionsForContest = uncertainDeletions.filter(
     (deletion) => deletion.concursoId === concursoId,
+  )
+
+  const uncertainEditsForContest = uncertainEdits.filter(
+    (edit) => edit.concursoId === concursoId,
   )
 
   const [state, setState] = useState<DisciplineMutationState>({
@@ -248,6 +318,14 @@ export function useContestDisciplineMutations({
     concursoId: number
     disciplineId: number
     action: DeleteResolutionAction
+  } | null>(null)
+  const [editResultsByKey, setEditResultsByKey] = useState<
+    Record<string, EditReconciliationState>
+  >({})
+  const [editResolution, setEditResolution] = useState<{
+    concursoId: number
+    disciplineId: number
+    action: EditResolutionAction
   } | null>(null)
 
   const submissionInProgressRef = useRef(false)
@@ -273,6 +351,27 @@ export function useContestDisciplineMutations({
       ? {
           disciplineId: deleteResolution.disciplineId,
           action: deleteResolution.action,
+        }
+      : null
+
+  const editReconciliationResults: Record<
+    number,
+    EditReconciliationState
+  > = {}
+
+  for (const edit of uncertainEditsForContest) {
+    const result = editResultsByKey[`${concursoId}:${edit.disciplineId}`]
+
+    if (result) {
+      editReconciliationResults[edit.disciplineId] = result
+    }
+  }
+
+  const editResolutionInProgress =
+    editResolution?.concursoId === concursoId
+      ? {
+          disciplineId: editResolution.disciplineId,
+          action: editResolution.action,
         }
       : null
 
@@ -456,9 +555,17 @@ export function useContestDisciplineMutations({
     async (
       id: number,
       request: ConcursoDisciplinaRequest,
+      disciplineName?: string,
     ): Promise<ConcursoDisciplina> => {
-      // Bloqueio individual: somente a disciplina com exclusão
-      // incerta fica protegida; as demais podem ser editadas.
+      // Bloqueio individual e cruzado: somente a disciplina com
+      // edição ou exclusão incerta fica protegida; as demais podem
+      // ser editadas normalmente.
+      if (isEditUncertain(concursoId, id)) {
+        throw new Error(
+          'Esta disciplina possui uma edição não reconciliada. Consulte a edição e decida como resolver antes de editar novamente.',
+        )
+      }
+
       if (isDeleteUncertain(concursoId, id)) {
         throw new Error(
           'Esta disciplina possui uma exclusão não reconciliada. Consulte a exclusão e decida como resolver antes de editar.',
@@ -477,20 +584,13 @@ export function useContestDisciplineMutations({
 
       const normalizedRequest = normalizeRequest(request)
 
-      pendingMutationRef.current = {
-        mode: 'edit',
-        concursoId,
-        id,
-        request: normalizedRequest,
-      }
-
       try {
         const discipline = await requestPut<
           ConcursoDisciplina,
           ConcursoDisciplinaRequest
         >(`${listPath}/${id}`, normalizedRequest)
 
-        pendingMutationRef.current = null
+        clearEditUncertain(concursoId, id)
 
         try {
           await verifyListRefresh()
@@ -514,20 +614,25 @@ export function useContestDisciplineMutations({
         if (error instanceof MutationSyncError) throw error
 
         if (isUncertainFailure(error)) {
-          setState({
-            status: 'uncertain',
-            mode: 'edit',
-            message:
-              'Não foi possível confirmar o resultado da edição. Consulte a disciplina antes de decidir o próximo passo.',
+          // Registra a edição incerta em sessionStorage, com os
+          // valores normalizados enviados, e devolve o estado
+          // global a ocioso: o acompanhamento passa a ser somente
+          // a coleção persistida, para operações independentes não
+          // serem bloqueadas nem sobrescreverem o registro.
+          registerEditUncertain({
+            concursoId,
+            disciplineId: id,
+            disciplineName: disciplineName ?? normalizedRequest.nome,
+            requested: normalizedRequest,
           })
+
+          setState({ status: 'idle' })
         } else if (isHttpError(error) && error.status === 404) {
-          pendingMutationRef.current = null
           setState({
             status: 'not-found',
             message: 'A disciplina não foi encontrada. Atualize a lista.',
           })
         } else {
-          pendingMutationRef.current = null
           setState({
             status: 'error',
             mode: 'edit',
@@ -546,7 +651,10 @@ export function useContestDisciplineMutations({
     },
     [
       ensureOperationAvailable,
+      isEditUncertain,
       isDeleteUncertain,
+      registerEditUncertain,
+      clearEditUncertain,
       requestPut,
       listPath,
       verifyListRefresh,
@@ -565,6 +673,12 @@ export function useContestDisciplineMutations({
       if (isDeleteUncertain(concursoId, discipline.id)) {
         throw new Error(
           'Esta disciplina possui uma exclusão não reconciliada. Reconcilie antes de tentar excluir novamente.',
+        )
+      }
+
+      if (isEditUncertain(concursoId, discipline.id)) {
+        throw new Error(
+          'Esta disciplina possui uma edição não reconciliada. Consulte a edição e decida como resolver antes de excluir.',
         )
       }
 
@@ -655,6 +769,7 @@ export function useContestDisciplineMutations({
     [
       ensureOperationAvailable,
       isDeleteUncertain,
+      isEditUncertain,
       registerDeleteUncertain,
       clearDeleteUncertain,
       requestDelete,
@@ -673,10 +788,10 @@ export function useContestDisciplineMutations({
       )
     }
 
-    // Reconcilia somente cadastro/edição pendentes em memória. Uma
-    // exclusão incerta persistida nunca é selecionada aqui: ela tem
-    // fluxo próprio em reconcileDelete, para as duas pendências
-    // coexistirem sem uma apagar a outra.
+    // Reconcilia somente o cadastro pendente em memória. Edições e
+    // exclusões incertas persistidas nunca são selecionadas aqui:
+    // elas têm fluxos próprios (reconcileEdit/reconcileDelete),
+    // para as pendências coexistirem sem uma apagar a outra.
     // Uma operação pendente de outro concurso é descartada antes:
     // ela não pode ser reconciliada no concurso atual.
     if (
@@ -700,7 +815,7 @@ export function useContestDisciplineMutations({
     setIsReconciling(true)
 
     try {
-      if (pending.mode === 'create') {
+      {
         const disciplinas =
           await requestGet<ConcursoDisciplina[]>(listPath)
 
@@ -740,60 +855,10 @@ export function useContestDisciplineMutations({
         return null
       }
 
-      if (pending.mode === 'edit') {
-        const discipline = await requestGet<ConcursoDisciplina>(
-          `${listPath}/${pending.id}`,
-        )
-
-        if (discipline.id !== pending.id) {
-          throw new Error(
-            'A API retornou uma disciplina diferente da solicitada.',
-          )
-        }
-
-        if (matchesRequest(discipline, pending.request)) {
-          pendingMutationRef.current = null
-          setState({
-            status: 'success',
-            mode: 'edit',
-            discipline,
-          })
-
-          return discipline
-        }
-
-        setState({
-          status: 'uncertain',
-          mode: 'edit',
-          message:
-            'A disciplina existe, mas os dados atuais diferem dos enviados. Não repita a edição automaticamente.',
-        })
-
-        return null
-      }
-
     } catch (error: unknown) {
-      if (
-        pending.mode === 'edit' &&
-        isHttpError(error) &&
-        error.status === 404
-      ) {
-        // A disciplina foi excluída no servidor entre o PUT incerto
-        // e a reconciliação: é um fato terminal, não uma incerteza.
-        // Resolve para 'not-found' (padrão do referência) e libera
-        // novas operações, sem relançar.
-        pendingMutationRef.current = null
-        setState({
-          status: 'not-found',
-          message: 'A disciplina não foi encontrada durante a reconciliação.',
-        })
-
-        return null
-      }
-
       setState((previous) => ({
         status: 'uncertain',
-        mode: pending.mode,
+        mode: 'create',
         message:
           previous.status === 'uncertain'
             ? previous.message
@@ -813,9 +878,8 @@ export function useContestDisciplineMutations({
       setIsReconciling(false)
     }
 
-    // Inalcançável: cadastro e edição sempre retornam ou lançam
-    // acima. O retorno explícito satisfaz o tipo de retorno sem
-    // depender do estreitamento de pending.mode pelo compilador.
+    // Inalcançável: o cadastro sempre retorna ou lança acima. O
+    // retorno explícito satisfaz o tipo de retorno.
     return null
   }, [requestGet, listPath, concursoId, setIsReconciling, setState])
 
@@ -897,6 +961,14 @@ export function useContestDisciplineMutations({
         )
       }
 
+      // Proteção cruzada: com edição incerta da mesma disciplina,
+      // manter/excluir novamente não pode resolver por cima dela.
+      if (isEditUncertain(concursoId, disciplineId)) {
+        throw new Error(
+          'Esta disciplina possui uma edição não reconciliada. Resolva a edição antes de resolver a exclusão.',
+        )
+      }
+
       const record = uncertainDeletions.find(
         (deletion) =>
           deletion.concursoId === concursoId &&
@@ -920,7 +992,7 @@ export function useContestDisciplineMutations({
 
       return record
     },
-    [concursoId, uncertainDeletions, deleteResultsByKey, state],
+    [concursoId, uncertainDeletions, deleteResultsByKey, state, isEditUncertain],
   )
 
   // Reconciliação específica de uma exclusão incerta persistida,
@@ -1253,6 +1325,435 @@ export function useContestDisciplineMutations({
     ],
   )
 
+  // Helpers da resolução de edições incertas, no mesmo padrão das
+  // exclusões: resultado em memória por chave composta e remoção
+  // da pendência sempre acompanhada do resultado associado.
+  const setEditResult = useCallback(
+    (
+      disciplineId: number,
+      result: EditReconciliationState | null,
+    ): void => {
+      const key = `${concursoId}:${disciplineId}`
+
+      setEditResultsByKey((previous) => {
+        if (result === null) {
+          if (!(key in previous)) return previous
+
+          const next = { ...previous }
+          delete next[key]
+          return next
+        }
+
+        return { ...previous, [key]: result }
+      })
+    },
+    [concursoId, setEditResultsByKey],
+  )
+
+  const clearUncertainEdit = useCallback(
+    (disciplineId: number): void => {
+      clearEditUncertain(concursoId, disciplineId)
+      setEditResult(disciplineId, null)
+    },
+    [clearEditUncertain, concursoId, setEditResult],
+  )
+
+  // Pré-condições compartilhadas da resolução manual (usar dados
+  // atuais ou reaplicar): registro pendente, resultado 'different'
+  // atual e nenhuma operação incompatível em andamento ou
+  // pendente. Com sync-failed/not-found global ativo, resolver não
+  // pode sobrescrever esse estado; a consulta continua liberada.
+  const ensureEditResolutionAvailable = useCallback(
+    (disciplineId: number): UncertainDisciplineEdit => {
+      if (submissionInProgressRef.current) {
+        throw new Error(
+          'Aguarde a operação de disciplina em andamento antes de resolver a edição.',
+        )
+      }
+
+      if (reconciliationInProgressRef.current) {
+        throw new Error('Já existe uma reconciliação em andamento.')
+      }
+
+      if (
+        pendingMutationRef.current !== null &&
+        pendingMutationRef.current.concursoId !== concursoId
+      ) {
+        pendingMutationRef.current = null
+      }
+
+      if (pendingMutationRef.current !== null) {
+        throw new Error(
+          'Reconcilie a operação anterior antes de resolver a edição.',
+        )
+      }
+
+      if (
+        state.status === 'sync-failed' ||
+        state.status === 'not-found'
+      ) {
+        throw new Error(
+          'Atualize a lista antes de resolver a edição incerta.',
+        )
+      }
+
+      // Proteção cruzada: com exclusão incerta da mesma disciplina,
+      // a edição não pode ser resolvida por cima dela.
+      if (isDeleteUncertain(concursoId, disciplineId)) {
+        throw new Error(
+          'Esta disciplina possui uma exclusão não reconciliada. Resolva a exclusão antes de resolver a edição.',
+        )
+      }
+
+      const record = uncertainEdits.find(
+        (edit) =>
+          edit.concursoId === concursoId &&
+          edit.disciplineId === disciplineId,
+      )
+
+      if (!record) {
+        throw new Error(
+          'Não existe uma edição incerta desta disciplina para resolver.',
+        )
+      }
+
+      const result = editResultsByKey[`${concursoId}:${disciplineId}`]
+
+      if (result?.status !== 'different') {
+        throw new Error(
+          'Consulte a disciplina antes de decidir como resolver a edição incerta.',
+        )
+      }
+
+      return record
+    },
+    [concursoId, uncertainEdits, editResultsByKey, state, isDeleteUncertain],
+  )
+
+  // Reconciliação específica de uma edição incerta persistida.
+  // Nunca reenvia o PUT e nunca sobrescreve o estado global: um
+  // cadastro incerto pendente, com seu possibleMatch, sobrevive.
+  const reconcileEdit = useCallback(
+    async (
+      disciplineId: number,
+    ): Promise<EditReconciliationResult> => {
+      if (submissionInProgressRef.current) {
+        throw new Error(
+          'Aguarde a operação de disciplina em andamento antes de reconciliar.',
+        )
+      }
+
+      if (reconciliationInProgressRef.current) {
+        throw new Error('Já existe uma reconciliação em andamento.')
+      }
+
+      const record = uncertainEdits.find(
+        (edit) =>
+          edit.concursoId === concursoId &&
+          edit.disciplineId === disciplineId,
+      )
+
+      if (!record) {
+        throw new Error(
+          'Não existe uma edição incerta desta disciplina para reconciliar.',
+        )
+      }
+
+      reconciliationInProgressRef.current = true
+      setIsReconciling(true)
+      setEditResolution({
+        concursoId,
+        disciplineId,
+        action: 'reconcile',
+      })
+
+      try {
+        const discipline = await requestGet<ConcursoDisciplina>(
+          `${listPath}/${disciplineId}`,
+        )
+
+        if (discipline.id !== disciplineId) {
+          throw new Error(
+            'A API retornou uma disciplina diferente da solicitada.',
+          )
+        }
+
+        if (matchesRequest(discipline, record.requested)) {
+          // O estado desejado já foi atingido: remove somente esta
+          // pendência, sem enviar outro PUT.
+          clearUncertainEdit(disciplineId)
+
+          return { status: 'updated', discipline }
+        }
+
+        setEditResult(disciplineId, {
+          status: 'different',
+          discipline,
+        })
+
+        return { status: 'different', discipline }
+      } catch (error: unknown) {
+        if (isHttpError(error) && error.status === 404) {
+          clearUncertainEdit(disciplineId)
+
+          return { status: 'missing' }
+        }
+
+        const message = getErrorMessage(
+          error,
+          'Não foi possível consultar a disciplina para reconciliar a edição.',
+        )
+
+        setEditResult(disciplineId, {
+          status: 'unavailable',
+          message,
+        })
+
+        return { status: 'unavailable', message }
+      } finally {
+        reconciliationInProgressRef.current = false
+        setIsReconciling(false)
+        setEditResolution(null)
+      }
+    },
+    [
+      uncertainEdits,
+      concursoId,
+      requestGet,
+      listPath,
+      clearUncertainEdit,
+      setEditResult,
+      setIsReconciling,
+      setEditResolution,
+    ],
+  )
+
+  // Decisão explícita de usar os dados atuais do servidor,
+  // descartando a intenção de alteração original. Reconfirma com
+  // nova consulta antes de remover a pendência e nunca envia PUT.
+  const keepCurrentDisciplineAfterUncertainEdit = useCallback(
+    async (
+      disciplineId: number,
+    ): Promise<KeepCurrentDisciplineResult> => {
+      ensureEditResolutionAvailable(disciplineId)
+
+      reconciliationInProgressRef.current = true
+      setIsReconciling(true)
+      setEditResolution({
+        concursoId,
+        disciplineId,
+        action: 'keep',
+      })
+
+      try {
+        const discipline = await requestGet<ConcursoDisciplina>(
+          `${listPath}/${disciplineId}`,
+        )
+
+        if (discipline.id !== disciplineId) {
+          throw new Error(
+            'A API retornou uma disciplina diferente da solicitada.',
+          )
+        }
+
+        clearUncertainEdit(disciplineId)
+
+        return { status: 'kept', discipline }
+      } catch (error: unknown) {
+        if (isHttpError(error) && error.status === 404) {
+          clearUncertainEdit(disciplineId)
+
+          return { status: 'missing' }
+        }
+
+        const message = getErrorMessage(
+          error,
+          'Não foi possível reconfirmar a disciplina para usar os dados atuais. Consulte novamente antes de decidir.',
+        )
+
+        setEditResult(disciplineId, {
+          status: 'unavailable',
+          message,
+        })
+
+        return { status: 'unavailable', message }
+      } finally {
+        reconciliationInProgressRef.current = false
+        setIsReconciling(false)
+        setEditResolution(null)
+      }
+    },
+    [
+      ensureEditResolutionAvailable,
+      concursoId,
+      requestGet,
+      listPath,
+      clearUncertainEdit,
+      setEditResult,
+      setIsReconciling,
+      setEditResolution,
+    ],
+  )
+
+  // Reaplicação explícita das alterações originalmente enviadas.
+  // Reconfirma com nova consulta: 404 ou dados já iguais resolvem
+  // sem PUT; dados ainda diferentes enviam exatamente um PUT, sem
+  // limpar o registro antes. Nova falha preserva a pendência e
+  // exige nova consulta antes de outra decisão.
+  const retryEditAfterUncertainOutcome = useCallback(
+    async (disciplineId: number): Promise<RetryEditResult> => {
+      const record = ensureEditResolutionAvailable(disciplineId)
+
+      submissionInProgressRef.current = true
+      setIsSubmitting(true)
+      setEditResolution({
+        concursoId,
+        disciplineId,
+        action: 'retry',
+      })
+
+      // Edição confirmada (PUT aceito ou disciplina já ausente):
+      // remove a pendência e confere a atualização da lista. Se a
+      // conferência falhar, o estado global vira sync-failed e a
+      // interface oferece somente atualizar a lista — sem
+      // reabilitar formulário para reenviar o PUT confirmado.
+      const confirmResolved = async (
+        result: RetryEditResult,
+      ): Promise<RetryEditResult> => {
+        clearUncertainEdit(disciplineId)
+
+        try {
+          await verifyListRefresh()
+        } catch {
+          const syncMessage =
+            result.status === 'missing'
+              ? 'A disciplina não foi encontrada, mas a lista não pôde ser atualizada. Atualize a lista para conferir o resultado.'
+              : 'A disciplina foi atualizada, mas a lista não pôde ser atualizada. Atualize a lista para conferir o resultado.'
+
+          setState({
+            status: 'sync-failed',
+            mode: 'edit',
+            message: syncMessage,
+          })
+
+          throw new MutationSyncError(syncMessage)
+        }
+
+        if (result.status === 'updated') {
+          setState({
+            status: 'success',
+            mode: 'edit',
+            discipline: result.discipline,
+          })
+        }
+
+        return result
+      }
+
+      try {
+        let freshDiscipline: ConcursoDisciplina
+
+        try {
+          freshDiscipline = await requestGet<ConcursoDisciplina>(
+            `${listPath}/${disciplineId}`,
+          )
+
+          if (freshDiscipline.id !== disciplineId) {
+            throw new Error(
+              'A API retornou uma disciplina diferente da solicitada.',
+            )
+          }
+        } catch (error: unknown) {
+          if (isHttpError(error) && error.status === 404) {
+            return await confirmResolved({ status: 'missing' })
+          }
+
+          const message = getErrorMessage(
+            error,
+            'Não foi possível reconfirmar a disciplina para reaplicar as alterações. Consulte novamente antes de decidir.',
+          )
+
+          setEditResult(disciplineId, {
+            status: 'unavailable',
+            message,
+          })
+
+          return { status: 'unavailable', message }
+        }
+
+        if (matchesRequest(freshDiscipline, record.requested)) {
+          return await confirmResolved({
+            status: 'updated',
+            discipline: freshDiscipline,
+          })
+        }
+
+        setEditResult(disciplineId, {
+          status: 'different',
+          discipline: freshDiscipline,
+        })
+
+        try {
+          const discipline = await requestPut<
+            ConcursoDisciplina,
+            ConcursoDisciplinaRequest
+          >(`${listPath}/${disciplineId}`, record.requested)
+
+          if (discipline.id !== disciplineId) {
+            throw new Error(
+              'A API retornou uma disciplina diferente da solicitada.',
+            )
+          }
+
+          return await confirmResolved({
+            status: 'updated',
+            discipline,
+          })
+        } catch (error: unknown) {
+          if (error instanceof MutationSyncError) throw error
+
+          if (isHttpError(error) && error.status === 404) {
+            return await confirmResolved({ status: 'missing' })
+          }
+
+          // Incerto ou erro HTTP definido: a pendência original
+          // permanece e o resultado anterior é descartado, para
+          // nenhuma decisão se apoiar em consulta velha.
+          const message = isUncertainFailure(error)
+            ? 'Não foi possível confirmar o resultado da reaplicação. Consulte a disciplina antes de decidir o próximo passo.'
+            : getErrorMessage(
+                error,
+                'Não foi possível reaplicar as alterações. Consulte a disciplina antes de decidir o próximo passo.',
+              )
+
+          setEditResult(disciplineId, {
+            status: 'unavailable',
+            message,
+          })
+
+          return { status: 'unavailable', message }
+        }
+      } finally {
+        submissionInProgressRef.current = false
+        setIsSubmitting(false)
+        setEditResolution(null)
+      }
+    },
+    [
+      ensureEditResolutionAvailable,
+      concursoId,
+      requestGet,
+      requestPut,
+      listPath,
+      clearUncertainEdit,
+      verifyListRefresh,
+      setEditResult,
+      setIsSubmitting,
+      setEditResolution,
+      setState,
+    ],
+  )
+
   const acceptPossibleMatch = useCallback((): ConcursoDisciplina | null => {
     const pending = pendingMutationRef.current
 
@@ -1296,11 +1797,11 @@ export function useContestDisciplineMutations({
       pendingMutationRef.current = null
     }
 
-    // Cadastro/edição pendente incerto não pode ser descartado.
-    // Com somente exclusões incertas persistidas, o reset limpa o
-    // estado transitório sem remover registros nem resultados de
-    // consulta de exclusão; o bloqueio individual da disciplina
-    // pendente vem da coleção persistida.
+    // Cadastro pendente incerto não pode ser descartado. Com
+    // somente edições/exclusões incertas persistidas, o reset
+    // limpa o estado transitório sem remover registros nem
+    // resultados de consulta; o bloqueio individual da disciplina
+    // pendente vem das coleções persistidas.
     if (pendingMutationRef.current !== null) {
       return
     }
@@ -1315,6 +1816,9 @@ export function useContestDisciplineMutations({
     uncertainDeletions: uncertainDeletionsForContest,
     deleteReconciliationResults,
     deleteResolutionInProgress,
+    uncertainEdits: uncertainEditsForContest,
+    editReconciliationResults,
+    editResolutionInProgress,
     createDiscipline,
     updateDiscipline,
     deleteDiscipline,
@@ -1322,6 +1826,9 @@ export function useContestDisciplineMutations({
     reconcileDelete,
     keepDisciplineAfterUncertainDelete,
     retryDeleteAfterUncertain,
+    reconcileEdit,
+    keepCurrentDisciplineAfterUncertainEdit,
+    retryEditAfterUncertainOutcome,
     acceptPossibleMatch,
     reset,
   }
