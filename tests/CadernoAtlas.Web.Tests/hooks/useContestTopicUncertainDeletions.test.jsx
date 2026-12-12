@@ -220,4 +220,88 @@ describe('useContestTopicUncertainDeletions', () => {
 
     expect(result.current.uncertainDeletions).toHaveLength(1)
   })
+
+  it('falha de gravação expõe persistência indisponível e mantém o registro só em memória', () => {
+    const setItem = vi
+      .spyOn(Storage.prototype, 'setItem')
+      .mockImplementation(() => {
+        throw new Error('QuotaExceededError')
+      })
+
+    try {
+      const first = renderHook(() => useContestTopicUncertainDeletions())
+      const second = renderHook(() => useContestTopicUncertainDeletions())
+
+      expect(first.result.current.isPersistenceUnavailable).toBe(false)
+
+      act(() => {
+        first.result.current.registerDeleteUncertain(record)
+      })
+
+      // Registro presente e sincronizado entre instâncias, mas sem
+      // falsa garantia de recuperação após recarregar.
+      expect(first.result.current.uncertainDeletions).toHaveLength(1)
+      expect(second.result.current.uncertainDeletions).toHaveLength(1)
+      expect(first.result.current.isPersistenceUnavailable).toBe(true)
+      expect(second.result.current.isPersistenceUnavailable).toBe(true)
+    } finally {
+      setItem.mockRestore()
+    }
+
+    expect(readStoredDeletions()).toEqual([])
+  })
+
+  it('falha de leitura expõe persistência indisponível sem perder o bloqueio em memória', () => {
+    const getItem = vi
+      .spyOn(Storage.prototype, 'getItem')
+      .mockImplementation(() => {
+        throw new Error('SecurityError')
+      })
+
+    try {
+      const { result } = renderHook(() => useContestTopicUncertainDeletions())
+
+      expect(result.current.isPersistenceUnavailable).toBe(true)
+
+      act(() => {
+        result.current.registerDeleteUncertain(record)
+      })
+
+      expect(result.current.uncertainDeletions).toHaveLength(1)
+      expect(result.current.isPersistenceUnavailable).toBe(true)
+    } finally {
+      getItem.mockRestore()
+    }
+  })
+
+  it('novo registro do mesmo tópico recebe timestamp maior que o anterior liberado', () => {
+    // Registro pré-existente (como o recuperado do storage) com
+    // timestamp do instante atual: mesmo liberando e registrando
+    // de novo no mesmo milissegundo, a nova instância do registro
+    // é distinguível da anterior pelo timestamp.
+    const seededTimestamp = Date.now()
+    sessionStorage.setItem(
+      storageKey,
+      JSON.stringify([
+        { ...record, operation: 'delete', timestamp: seededTimestamp },
+      ]),
+    )
+
+    const { result } = renderHook(() =>
+      useContestTopicUncertainDeletions(),
+    )
+
+    act(() => {
+      result.current.clearDeleteUncertain(10, 2, 1)
+    })
+
+    let registration
+    act(() => {
+      registration = result.current.registerDeleteUncertain(record)
+    })
+
+    expect(registration.isNew).toBe(true)
+    expect(registration.record.timestamp).toBeGreaterThan(seededTimestamp)
+    expect(result.current.uncertainDeletions).toEqual([registration.record])
+  })
 })

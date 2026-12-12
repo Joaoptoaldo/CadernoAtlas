@@ -21,6 +21,24 @@ export interface UncertainTopicEdit {
 
 const STORAGE_KEY = 'cadernoatlas:uncertain-topic-edits'
 
+// Falha de leitura/gravação do sessionStorage: o acompanhamento
+// passa a existir só em memória nesta montagem. O estado é
+// exposto (isPersistenceUnavailable) para a interface não prometer
+// recuperação após recarregar a página. Uma vez detectada a
+// falha, o storage não é relido: ele pode conter um valor antigo
+// que ressuscitaria registros já liberados ou apagaria pendências
+// só em memória.
+//
+// Limitação aceita (latch), como nas exclusões: a
+// indisponibilidade não é reavaliada nesta sessão, mesmo que uma
+// gravação posterior volte a funcionar e persista de fato.
+// Limpar o latch exigiria reler o storage e reconciliar com a
+// memória, com risco de ressuscitar registros removidos só em
+// memória; por isso o aviso da interface é condicional ("pode
+// não ter sido gravado") e só recarregar a página reavalia o
+// armazenamento.
+let persistenceUnavailable = false
+
 let memoryCache: UncertainTopicEdit[] = []
 
 const listeners = new Set<() => void>()
@@ -111,6 +129,10 @@ function sameEdits(
 }
 
 function loadFromStorage(): UncertainTopicEdit[] {
+  if (persistenceUnavailable) {
+    return memoryCache
+  }
+
   try {
     const stored = sessionStorage.getItem(STORAGE_KEY)
 
@@ -119,6 +141,11 @@ function loadFromStorage(): UncertainTopicEdit[] {
     }
 
     const parsed = JSON.parse(stored)
+
+    if (!Array.isArray(parsed)) {
+      persistenceUnavailable = true
+      return memoryCache
+    }
 
     if (Array.isArray(parsed)) {
       // Deduplica por identidade (concurso+disciplina+tópico),
@@ -145,7 +172,10 @@ function loadFromStorage(): UncertainTopicEdit[] {
       return valid
     }
   } catch {
-    // Ignora erros de parsing ou storage indisponível; preserva memoryCache
+    // Leitura ou parsing falhou: preserva memoryCache e expõe a
+    // persistência como indisponível, sem falsa garantia de
+    // recuperação após recarregar.
+    persistenceUnavailable = true
   }
 
   return memoryCache
@@ -159,19 +189,26 @@ function saveToStorage(
   try {
     sessionStorage.setItem(STORAGE_KEY, JSON.stringify(edits))
   } catch {
-    // Ignora erros de storage
+    // Gravação falhou: o registro vive só em memória nesta
+    // montagem; a interface deve comunicar isso ao usuário.
+    persistenceUnavailable = true
   }
 
   notifyListeners()
 }
 
+// Somente para testes: limpa a coleção e reseta o latch de
+// indisponibilidade. Nenhum código de produção chama esta
+// função — em produção, registros só saem por reconciliação, e
+// o latch só reseta ao recarregar.
 export function clearAllUncertainTopicEdits(): void {
   memoryCache = []
 
   try {
     sessionStorage.removeItem(STORAGE_KEY)
+    persistenceUnavailable = false
   } catch {
-    // Ignora erros de storage
+    persistenceUnavailable = true
   }
 
   notifyListeners()
@@ -181,11 +218,14 @@ export function useContestTopicUncertainEdits() {
   const [uncertainEdits, setUncertainEdits] = useState<
     UncertainTopicEdit[]
   >(() => loadFromStorage())
+  const [isPersistenceUnavailable, setIsPersistenceUnavailable] =
+    useState<boolean>(() => persistenceUnavailable)
 
   // Outra instância do hook registrando/limpando reflete nesta:
   // o listener relê a coleção (storage/cache) e atualiza o valor,
   // não só força um novo render com o valor antigo.
   const syncFromStorage = useCallback(() => {
+    setIsPersistenceUnavailable(persistenceUnavailable)
     setUncertainEdits((previous) => {
       const next = loadFromStorage()
 
@@ -283,5 +323,6 @@ export function useContestTopicUncertainEdits() {
     clearEditUncertain,
     isEditUncertain,
     hasAnyEditUncertain,
+    isPersistenceUnavailable,
   }
 }

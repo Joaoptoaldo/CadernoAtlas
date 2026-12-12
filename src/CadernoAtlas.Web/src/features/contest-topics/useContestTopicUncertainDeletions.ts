@@ -24,6 +24,31 @@ export interface UncertainTopicDeletion {
 
 const STORAGE_KEY = 'cadernoatlas:uncertain-topic-deletions'
 
+// Falha de leitura/gravação do sessionStorage: o acompanhamento
+// passa a existir só em memória nesta montagem. O estado é
+// exposto (isPersistenceUnavailable) para a interface não prometer
+// recuperação após recarregar a página. Uma vez detectada a
+// falha, o storage não é relido: ele pode conter um valor antigo
+// que ressuscitaria registros já liberados ou apagaria pendências
+// só em memória.
+//
+// Limitação aceita (latch): a indisponibilidade não é reavaliada
+// nesta sessão, mesmo que uma gravação posterior volte a
+// funcionar e persista de fato. Limpar o latch exigiria reler o
+// storage e reconciliar com a memória, com risco de ressuscitar
+// registros removidos só em memória; por isso o aviso da
+// interface é condicional ("pode não ter sido gravado") e só
+// recarregar a página reavalia o armazenamento.
+let persistenceUnavailable = false
+
+// Maior timestamp de registro já visto nesta sessão (gravado ou
+// carregado). Novos registros recebem timestamp estritamente
+// maior: o timestamp identifica a instância do registro para a
+// reconciliação/liberação, e uma nova exclusão incerta do mesmo
+// tópico nunca pode herdar o resultado da anterior, nem se
+// surgir no mesmo milissegundo em que ela foi liberada.
+let lastRecordTimestamp = 0
+
 let memoryCache: UncertainTopicDeletion[] = []
 
 const listeners = new Set<() => void>()
@@ -61,6 +86,10 @@ function isValidUncertainTopicDeletion(
 }
 
 function loadFromStorage(): UncertainTopicDeletion[] {
+  if (persistenceUnavailable) {
+    return memoryCache
+  }
+
   try {
     const stored = sessionStorage.getItem(STORAGE_KEY)
 
@@ -69,6 +98,11 @@ function loadFromStorage(): UncertainTopicDeletion[] {
     }
 
     const parsed = JSON.parse(stored)
+
+    if (!Array.isArray(parsed)) {
+      persistenceUnavailable = true
+      return memoryCache
+    }
 
     if (Array.isArray(parsed)) {
       // Deduplica por identidade (concurso+disciplina+tópico):
@@ -83,11 +117,19 @@ function loadFromStorage(): UncertainTopicDeletion[] {
           seen.add(key)
           return true
         })
+      for (const deletion of valid) {
+        if (deletion.timestamp > lastRecordTimestamp) {
+          lastRecordTimestamp = deletion.timestamp
+        }
+      }
       memoryCache = valid
       return valid
     }
   } catch {
-    // Ignora erros de parsing ou storage indisponível; preserva memoryCache
+    // Leitura ou parsing falhou: preserva memoryCache e expõe a
+    // persistência como indisponível, sem falsa garantia de
+    // recuperação após recarregar.
+    persistenceUnavailable = true
   }
 
   return memoryCache
@@ -99,19 +141,26 @@ function saveToStorage(deletions: UncertainTopicDeletion[]): void {
   try {
     sessionStorage.setItem(STORAGE_KEY, JSON.stringify(deletions))
   } catch {
-    // Ignora erros de storage
+    // Gravação falhou: o registro vive só em memória nesta
+    // montagem; a interface deve comunicar isso ao usuário.
+    persistenceUnavailable = true
   }
 
   notifyListeners()
 }
 
+// Somente para testes: limpa a coleção e reseta o latch de
+// indisponibilidade. Nenhum código de produção chama esta
+// função — em produção, registros só saem por reconciliação ou
+// liberação explícita, e o latch só reseta ao recarregar.
 export function clearAllUncertainTopicDeletions(): void {
   memoryCache = []
 
   try {
     sessionStorage.removeItem(STORAGE_KEY)
+    persistenceUnavailable = false
   } catch {
-    // Ignora erros de storage
+    persistenceUnavailable = true
   }
 
   notifyListeners()
@@ -121,11 +170,14 @@ export function useContestTopicUncertainDeletions() {
   const [uncertainDeletions, setUncertainDeletions] = useState<
     UncertainTopicDeletion[]
   >(() => loadFromStorage())
+  const [isPersistenceUnavailable, setIsPersistenceUnavailable] =
+    useState<boolean>(() => persistenceUnavailable)
 
   // Outra instância do hook registrando/limpando reflete nesta:
   // o listener relê a coleção (storage/cache) e atualiza o valor,
   // não só força um novo render com o valor antigo.
   const syncFromStorage = useCallback(() => {
+    setIsPersistenceUnavailable(persistenceUnavailable)
     setUncertainDeletions((previous) => {
       const next = loadFromStorage()
 
@@ -141,29 +193,39 @@ export function useContestTopicUncertainDeletions() {
     }
   }, [syncFromStorage])
 
+  // Devolve o registro vigente para o chamador amarrar
+  // verificação/resultado ao timestamp dele. isNew distingue o
+  // registro criado agora (árvore conhecida na tentativa) de um
+  // já existente, que continua exigindo consulta.
   const registerDeleteUncertain = useCallback(
     (
       record: Omit<UncertainTopicDeletion, 'operation' | 'timestamp'>,
-    ): void => {
+    ): { record: UncertainTopicDeletion; isNew: boolean } => {
       const current = loadFromStorage()
 
-      const exists = current.some(
+      const existing = current.find(
         (deletion) =>
           deletion.concursoId === record.concursoId &&
           deletion.disciplinaId === record.disciplinaId &&
           deletion.topicoId === record.topicoId,
       )
 
-      if (exists) return
+      if (existing) return { record: existing, isNew: false }
 
-      const next = [
-        ...current,
-        { ...record, operation: 'delete' as const, timestamp: Date.now() },
-      ]
+      lastRecordTimestamp = Math.max(Date.now(), lastRecordTimestamp + 1)
+
+      const registered: UncertainTopicDeletion = {
+        ...record,
+        operation: 'delete',
+        timestamp: lastRecordTimestamp,
+      }
+      const next = [...current, registered]
 
       // Persistir e notificar fora da função de atualização do React.
       saveToStorage(next)
       setUncertainDeletions(next)
+
+      return { record: registered, isNew: true }
     },
     [],
   )
@@ -212,5 +274,6 @@ export function useContestTopicUncertainDeletions() {
     clearDeleteUncertain,
     isDeleteUncertain,
     hasAnyDeleteUncertain,
+    isPersistenceUnavailable,
   }
 }

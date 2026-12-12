@@ -202,4 +202,57 @@ describe('useContestTopicUncertainEdits', () => {
 
     expect(result.current.uncertainEdits).toHaveLength(1)
   })
+
+  it('falha de gravação expõe persistência indisponível e mantém o registro só em memória', () => {
+    const setItem = vi
+      .spyOn(Storage.prototype, 'setItem')
+      .mockImplementation(() => {
+        throw new Error('QuotaExceededError')
+      })
+
+    try {
+      const first = renderHook(() => useContestTopicUncertainEdits())
+      const second = renderHook(() => useContestTopicUncertainEdits())
+
+      expect(first.result.current.isPersistenceUnavailable).toBe(false)
+
+      act(() => {
+        first.result.current.registerEditUncertain(record)
+      })
+
+      // Registro presente e sincronizado entre instâncias, mas sem
+      // falsa garantia de recuperação após recarregar.
+      expect(first.result.current.uncertainEdits).toHaveLength(1)
+      expect(second.result.current.uncertainEdits).toHaveLength(1)
+      expect(first.result.current.isPersistenceUnavailable).toBe(true)
+      expect(second.result.current.isPersistenceUnavailable).toBe(true)
+    } finally {
+      setItem.mockRestore()
+    }
+
+    expect(readStoredEdits()).toEqual([])
+  })
+
+  it('falha de leitura expõe persistência indisponível sem perder o bloqueio em memória', () => {
+    const getItem = vi
+      .spyOn(Storage.prototype, 'getItem')
+      .mockImplementation(() => {
+        throw new Error('SecurityError')
+      })
+
+    try {
+      const { result } = renderHook(() => useContestTopicUncertainEdits())
+
+      expect(result.current.isPersistenceUnavailable).toBe(true)
+
+      act(() => {
+        result.current.registerEditUncertain(record)
+      })
+
+      expect(result.current.uncertainEdits).toHaveLength(1)
+      expect(result.current.isPersistenceUnavailable).toBe(true)
+    } finally {
+      getItem.mockRestore()
+    }
+  })
 })
