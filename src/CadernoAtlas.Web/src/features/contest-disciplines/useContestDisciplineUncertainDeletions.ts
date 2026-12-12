@@ -49,6 +49,27 @@ function isValidUncertainDisciplineDeletion(
   )
 }
 
+function sameDeletions(
+  first: UncertainDisciplineDeletion[],
+  second: UncertainDisciplineDeletion[],
+): boolean {
+  return (
+    first.length === second.length &&
+    first.every((deletion, index) => {
+      const other = second[index]
+
+      return (
+        deletion.concursoId === other.concursoId &&
+        deletion.disciplineId === other.disciplineId &&
+        deletion.disciplineName === other.disciplineName &&
+        deletion.ordem === other.ordem &&
+        deletion.operation === other.operation &&
+        deletion.timestamp === other.timestamp
+      )
+    })
+  )
+}
+
 function loadFromStorage(): UncertainDisciplineDeletion[] {
   try {
     const stored = sessionStorage.getItem(STORAGE_KEY)
@@ -61,6 +82,15 @@ function loadFromStorage(): UncertainDisciplineDeletion[] {
 
     if (Array.isArray(parsed)) {
       const valid = parsed.filter(isValidUncertainDisciplineDeletion)
+
+      // Referência estável quando o conteúdo não mudou: cada
+      // parse cria um array novo, e devolver referências novas a
+      // cada leitura faria os listeners atualizarem o estado sem
+      // necessidade (risco de loop de render).
+      if (sameDeletions(valid, memoryCache)) {
+        return memoryCache
+      }
+
       memoryCache = valid
       return valid
     }
@@ -102,18 +132,24 @@ export function useContestDisciplineUncertainDeletions() {
     UncertainDisciplineDeletion[]
   >(() => loadFromStorage())
 
-  const [, setVersion] = useState(0)
-  const forceUpdate = useCallback(() => {
-    setVersion((v) => v + 1)
+  // Outra instância do hook registrando/limpando reflete nesta:
+  // o listener relê a coleção (storage/cache) e atualiza o valor,
+  // não só força um novo render com o valor antigo.
+  const syncFromStorage = useCallback(() => {
+    setUncertainDeletions((previous) => {
+      const next = loadFromStorage()
+
+      return next === previous ? previous : next
+    })
   }, [])
 
   useEffect(() => {
-    listeners.add(forceUpdate)
+    listeners.add(syncFromStorage)
 
     return () => {
-      listeners.delete(forceUpdate)
+      listeners.delete(syncFromStorage)
     }
-  }, [forceUpdate])
+  }, [syncFromStorage])
 
   const registerDeleteUncertain = useCallback(
     (
