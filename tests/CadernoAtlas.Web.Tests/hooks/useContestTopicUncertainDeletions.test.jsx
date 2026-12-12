@@ -208,4 +208,16 @@ describe('useContestTopicUncertainDeletions', () => {
     expect(first.result.current.uncertainDeletions).toEqual([])
   })
 
+
+  it('deduplica registros repetidos gravados em sessionStorage', () => {
+    const stored = { concursoId: 10, disciplinaId: 2, topicoId: 1, descricao: 'Direito Constitucional', ordem: 0, operation: 'delete', timestamp: 1 }
+    sessionStorage.setItem(
+      storageKey,
+      JSON.stringify([stored, { ...stored, timestamp: 2 }]),
+    )
+
+    const { result } = renderHook(() => useContestTopicUncertainDeletions())
+
+    expect(result.current.uncertainDeletions).toHaveLength(1)
+  })
 })

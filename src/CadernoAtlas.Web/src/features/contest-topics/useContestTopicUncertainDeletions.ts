@@ -71,7 +71,18 @@ function loadFromStorage(): UncertainTopicDeletion[] {
     const parsed = JSON.parse(stored)
 
     if (Array.isArray(parsed)) {
-      const valid = parsed.filter(isValidUncertainTopicDeletion)
+      // Deduplica por identidade (concurso+disciplina+tópico):
+      // registros repetidos no storage gerariam banners com a
+      // mesma key. Mantém o primeiro de cada identidade.
+      const seen = new Set<string>()
+      const valid = parsed
+        .filter(isValidUncertainTopicDeletion)
+        .filter((deletion) => {
+          const key = `${deletion.concursoId}:${deletion.disciplinaId}:${deletion.topicoId}`
+          if (seen.has(key)) return false
+          seen.add(key)
+          return true
+        })
       memoryCache = valid
       return valid
     }

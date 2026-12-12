@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import {
   apiDelete,
   apiGet,
@@ -7,19 +7,30 @@ import {
   isHttpError,
 } from '../../apiClient'
 import { MutationSyncError } from '../shared/mutationOutcome'
+import {
+  collectDescendantIds,
+  collectProtectedTopicIds,
+} from './contestTopicTree'
 import type {
   ConcursoTopico,
   ConcursoTopicoRequest,
-  StatusTopicoEdital,
 } from './contestTopicTypes'
 import {
   useContestTopicUncertainDeletions,
   type UncertainTopicDeletion,
 } from './useContestTopicUncertainDeletions'
+import {
+  useContestTopicUncertainEdits,
+  type UncertainTopicEdit,
+} from './useContestTopicUncertainEdits'
 
 interface UseContestTopicMutationsOptions {
   concursoId: number
   disciplinaId: number
+  // Aceito por compatibilidade com o painel, mas não usado para
+  // delimitar a região protegida: com pendências, o hook consulta
+  // a lista atual antes de mutar.
+  topics?: ConcursoTopico[]
   apiGet?: typeof apiGet
   apiPost?: typeof apiPost
   apiPut?: typeof apiPut
@@ -28,6 +39,12 @@ interface UseContestTopicMutationsOptions {
 
 export type TopicMutationMode = 'create' | 'edit' | 'delete'
 
+// Estado global da mutação atual. Exclusões e edições incertas NÃO
+// vivem aqui: são coleções persistidas próprias (uncertainDeletions
+// e uncertainEdits), acompanhadas individualmente, para uma
+// pendência não bloquear operações seguras em outro ramo da árvore
+// nem ser escondida pelo sucesso de uma operação independente.
+// Somente o cadastro incerto ocupa o estado global, como antes.
 export type TopicMutationState =
   | { status: 'idle' }
   | { status: 'submitting'; mode: TopicMutationMode }
@@ -38,12 +55,10 @@ export type TopicMutationState =
     }
   | {
       status: 'uncertain'
-      mode: TopicMutationMode
+      mode: 'create'
       message: string
       reconciliationError?: string
       possibleMatch?: ConcursoTopico
-      topicId?: number
-      topicDescricao?: string
     }
   | {
       status: 'success'
@@ -68,6 +83,25 @@ export type TopicMutationState =
     }
   | { status: 'not-found'; message: string }
 
+export type DeleteReconciliationState =
+  | { status: 'exists'; topic: ConcursoTopico; message?: string }
+  | { status: 'unavailable'; message: string }
+
+export type EditReconciliationState =
+  | { status: 'different'; topic: ConcursoTopico; message?: string }
+  | { status: 'unavailable'; message: string }
+
+export type DeleteReconciliationResult =
+  | { status: 'deleted' }
+  | { status: 'exists'; topic: ConcursoTopico }
+  | { status: 'unavailable'; message: string }
+
+export type EditReconciliationResult =
+  | { status: 'updated'; topic: ConcursoTopico }
+  | { status: 'different'; topic: ConcursoTopico }
+  | { status: 'missing' }
+  | { status: 'unavailable'; message: string }
+
 interface PendingCreate {
   mode: 'create'
   concursoId: number
@@ -76,38 +110,43 @@ interface PendingCreate {
   baselineIds: Set<number>
 }
 
-interface PendingEdit {
-  mode: 'edit'
-  concursoId: number
-  disciplinaId: number
-  id: number
-  request: ConcursoTopicoRequest
-}
-
-interface PendingDelete {
-  mode: 'delete'
-  concursoId: number
-  disciplinaId: number
-  id: number
-  descricao: string
-  ordem: number
-  topicoPaiId: number | null
-  status: StatusTopicoEdital
-}
-
-type PendingMutation = PendingCreate | PendingEdit | PendingDelete
-
 interface UseContestTopicMutationsReturn {
   state: TopicMutationState
   isSubmitting: boolean
   isReconciling: boolean
+  // Exclusões incertas persistidas deste concurso e disciplina,
+  // cada uma com identidade própria. A região protegida é a união
+  // de cada tópico pendente com seus descendentes atuais.
+  uncertainDeletions: UncertainTopicDeletion[]
+  deleteReconciliationResults: Record<number, DeleteReconciliationState>
+  deleteResolutionInProgress: {
+    topicoId: number
+    action: 'reconcile'
+  } | null
+  // Registros restaurados (reload, retorno à sub-visão ou outra
+  // instância) ainda não consultados nesta montagem: enquanto
+  // existirem, nenhuma mutação é liberada, porque a árvore atual
+  // não foi verificada. Navegar continua permitido.
+  unverifiedDeletionIds: number[]
+  uncertainEdits: UncertainTopicEdit[]
+  editReconciliationResults: Record<number, EditReconciliationState>
+  editResolutionInProgress: {
+    topicoId: number
+    action: 'reconcile'
+  } | null
   createTopic: (request: ConcursoTopicoRequest) => Promise<ConcursoTopico>
   updateTopic: (
     id: number,
     request: ConcursoTopicoRequest,
+    topicDescricao?: string,
   ) => Promise<ConcursoTopico>
   deleteTopic: (topic: ConcursoTopico) => Promise<void>
+  // Reconcilia somente o cadastro incerto (estado global).
   reconcile: () => Promise<ConcursoTopico | null>
+  reconcileDelete: (
+    topicoId: number,
+  ) => Promise<DeleteReconciliationResult>
+  reconcileEdit: (topicoId: number) => Promise<EditReconciliationResult>
   acceptPossibleMatch: () => ConcursoTopico | null
   reset: () => void
 }
@@ -147,41 +186,12 @@ function matchesRequest(
   )
 }
 
-// Converte um registro de exclusão incerta persistido em
-// sessionStorage no estado incerto e na operação pendente que a
-// reconciliação precisa. Retorna null quando não há registro.
-// O registro guarda só a identidade da operação (concurso, disciplina
-// e tópico) e os dados de exibição; pai e status do tópico excluído
-// não são necessários para reconciliar — a consulta individual do
-// tópico pai decide pela cascata inteira.
-function toRestoredUncertainDelete(
-  record: UncertainTopicDeletion | undefined,
-): {
-  pending: PendingDelete
-  state: TopicMutationState
-} | null {
-  if (!record) return null
-
-  return {
-    pending: {
-      mode: 'delete',
-      concursoId: record.concursoId,
-      disciplinaId: record.disciplinaId,
-      id: record.topicoId,
-      descricao: record.descricao,
-      ordem: record.ordem,
-      topicoPaiId: null,
-      status: 'Pendente',
-    },
-    state: {
-      status: 'uncertain',
-      mode: 'delete',
-      message:
-        'A exclusão deste tópico não foi confirmada. Consulte o tópico antes de decidir o próximo passo.',
-      topicId: record.topicoId,
-      topicDescricao: record.descricao,
-    },
-  }
+function recordKey(
+  concursoId: number,
+  disciplinaId: number,
+  topicoId: number,
+): string {
+  return `${concursoId}:${disciplinaId}:${topicoId}`
 }
 
 export function useContestTopicMutations({
@@ -196,63 +206,150 @@ export function useContestTopicMutations({
     `/api/concursos/${concursoId}/disciplinas/${disciplinaId}/topicos`
 
   const {
-    uncertainDeletions,
+    uncertainDeletions: allUncertainDeletions,
     registerDeleteUncertain,
     clearDeleteUncertain,
-    isDeleteUncertain,
   } = useContestTopicUncertainDeletions()
+  const {
+    uncertainEdits: allUncertainEdits,
+    registerEditUncertain,
+    clearEditUncertain,
+  } = useContestTopicUncertainEdits()
 
-  // Recupera uma exclusão incerta registrada em sessionStorage nesta
-  // aba (por exemplo, após recarregar a página) e a recoloca no
-  // estado incerto, sem reenviar o DELETE. A reconciliação acontece
-  // somente quando o usuário escolhe consultar novamente.
-  // O estado inicial é derivado diretamente do registro persistido
-  // (inicialização preguiçosa); se o registro surgir depois, a
-  // interface o exibe via displayState e a operação pendente é
-  // preenchida preguiçosamente em ensureOperationAvailable e em
-  // reconcile. Não há setState dentro de efeito nem leitura de refs
-  // durante a renderização.
-  const restoredDelete = toRestoredUncertainDelete(
-    uncertainDeletions.find(
-      (deletion) =>
-        deletion.concursoId === concursoId &&
-        deletion.disciplinaId === disciplinaId,
-    ),
+  const uncertainDeletions = useMemo(
+    () =>
+      allUncertainDeletions.filter(
+        (deletion) =>
+          deletion.concursoId === concursoId &&
+          deletion.disciplinaId === disciplinaId,
+      ),
+    [allUncertainDeletions, concursoId, disciplinaId],
+  )
+  const uncertainEdits = useMemo(
+    () =>
+      allUncertainEdits.filter(
+        (edit) =>
+          edit.concursoId === concursoId &&
+          edit.disciplinaId === disciplinaId,
+      ),
+    [allUncertainEdits, concursoId, disciplinaId],
   )
 
-  const [state, setState] = useState<TopicMutationState>(
-    restoredDelete?.state ?? { status: 'idle' },
+  const [state, setState] = useState<TopicMutationState>({
+    status: 'idle',
+  })
+
+  // Reconciliações individuais (exclusão/edição) nunca sobrescrevem
+  // um estado global que ainda exige ação do usuário: cadastro
+  // incerto (banner + reconciliação), falha de sincronização
+  // (formulário confirmado aguardando atualização da lista — sem
+  // isso ele reabilitaria e um novo salvar duplicaria o POST) ou
+  // não encontrado. O registro reconciliado é limpo e a lista é
+  // atualizada normalmente; só o aviso global é preservado.
+  const setStatePreservingGlobal = useCallback(
+    (next: TopicMutationState): void => {
+      setState((previous) =>
+        previous.status === 'uncertain' ||
+        previous.status === 'sync-failed' ||
+        previous.status === 'not-found'
+          ? previous
+          : next,
+      )
+    },
+    [],
   )
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isReconciling, setIsReconciling] = useState(false)
+  const [deleteResults, setDeleteResults] = useState<
+    Record<string, DeleteReconciliationState>
+  >({})
+  const [editResults, setEditResults] = useState<
+    Record<string, EditReconciliationState>
+  >({})
+  const [deleteResolutionInProgress, setDeleteResolutionInProgress] =
+    useState<{ topicoId: number; action: 'reconcile' } | null>(null)
+  const [editResolutionInProgress, setEditResolutionInProgress] =
+    useState<{ topicoId: number; action: 'reconcile' } | null>(null)
 
   const submissionInProgressRef = useRef(false)
   const reconciliationInProgressRef = useRef(false)
-  const pendingMutationRef = useRef<PendingMutation | null>(
-    restoredDelete?.pending ?? null,
+  const pendingCreateRef = useRef<PendingCreate | null>(null)
+
+  // Exclusões cuja situação já foi verificada nesta montagem: as
+  // criadas aqui (a árvore conhecida no momento da tentativa é um
+  // superconjunto conservador da região) e as reconciliadas com
+  // consulta individual + lista atualizada. Registros restaurados
+  // começam não verificados e só liberam mutações depois da
+  // consulta de cada um.
+  const [verifiedDeletionKeys, setVerifiedDeletionKeys] = useState<
+    Set<string>
+  >(() => new Set())
+
+  const markDeletionVerified = useCallback(
+    (topicoId: number): void => {
+      setVerifiedDeletionKeys((previous) => {
+        const key = recordKey(concursoId, disciplinaId, topicoId)
+        if (previous.has(key)) return previous
+        const next = new Set(previous)
+        next.add(key)
+        return next
+      })
+    },
+    [concursoId, disciplinaId],
   )
 
-  // Quando o estado interno ainda está ocioso mas existe um registro
-  // persistido para este concurso e disciplina, a interface exibe a
-  // exclusão como incerta. A derivação acontece durante a
-  // renderização, sem ler refs e sem setState em efeito; a operação
-  // pendente correspondente só é preenchida preguiçosamente em
-  // ensureOperationAvailable e em reconcile, fora da renderização.
-  const displayState: TopicMutationState =
-    state.status === 'idle' && restoredDelete
-      ? restoredDelete.state
-      : state
+  const markDeletionUnverified = useCallback(
+    (topicoId: number): void => {
+      setVerifiedDeletionKeys((previous) => {
+        const key = recordKey(concursoId, disciplinaId, topicoId)
+        if (!previous.has(key)) return previous
+        const next = new Set(previous)
+        next.delete(key)
+        return next
+      })
+    },
+    [concursoId, disciplinaId],
+  )
 
-  // O estado interno pertence ao contexto exibido (concurso e
-  // disciplina): ao trocar de contexto sem remontar o painel, ele é
-  // ajustado durante a renderização (padrão recomendado do React
-  // para ajustar estado quando uma prop muda) para o estado do novo
-  // contexto — incerto restaurado, quando houver registro persistido
-  // para ele, ou ocioso. Nenhuma ref é lida ou escrita aqui: a
-  // operação pendente de outro contexto é descartada preguiçosamente
-  // em ensureOperationAvailable, reconcile e reset. Uma operação em
-  // andamento não é interrompida pela troca: o ajuste é adiado até
-  // ela terminar, e o resultado dela ainda é aplicado ao final.
+  const unverifiedDeletionIds = useMemo(
+    () =>
+      uncertainDeletions
+        .filter(
+          (deletion) =>
+            !verifiedDeletionKeys.has(
+              recordKey(concursoId, disciplinaId, deletion.topicoId),
+            ),
+        )
+        .map((deletion) => deletion.topicoId),
+    [uncertainDeletions, verifiedDeletionKeys, concursoId, disciplinaId],
+  )
+
+  const deleteReconciliationResults = useMemo(() => {
+    const results: Record<number, DeleteReconciliationState> = {}
+    for (const deletion of uncertainDeletions) {
+      const result =
+        deleteResults[
+          recordKey(concursoId, disciplinaId, deletion.topicoId)
+        ]
+      if (result) results[deletion.topicoId] = result
+    }
+    return results
+  }, [uncertainDeletions, deleteResults, concursoId, disciplinaId])
+
+  const editReconciliationResults = useMemo(() => {
+    const results: Record<number, EditReconciliationState> = {}
+    for (const edit of uncertainEdits) {
+      const result =
+        editResults[recordKey(concursoId, disciplinaId, edit.topicoId)]
+      if (result) results[edit.topicoId] = result
+    }
+    return results
+  }, [uncertainEdits, editResults, concursoId, disciplinaId])
+
+  // O estado global pertence ao contexto exibido: ao trocar de
+  // concurso/disciplina sem remontar, ele volta a ocioso (ajuste
+  // durante a renderização, padrão do React). As coleções
+  // persistidas são filtradas pelo contexto e não se perdem.
   const [previousContext, setPreviousContext] = useState({
     concursoId,
     disciplinaId,
@@ -265,19 +362,11 @@ export function useContestTopicMutations({
     setPreviousContext({ concursoId, disciplinaId })
 
     if (!isSubmitting && !isReconciling) {
-      const nextRestored = toRestoredUncertainDelete(
-        uncertainDeletions.find(
-          (deletion) =>
-            deletion.concursoId === concursoId &&
-            deletion.disciplinaId === disciplinaId,
-        ),
-      )
-
-      setState(nextRestored?.state ?? { status: 'idle' })
+      setState({ status: 'idle' })
     }
   }
 
-  const ensureOperationAvailable = useCallback(() => {
+  const ensureGlobalAvailable = useCallback(() => {
     if (submissionInProgressRef.current) {
       throw new Error('Já existe uma operação de tópico em andamento.')
     }
@@ -286,60 +375,138 @@ export function useContestTopicMutations({
       throw new Error('Aguarde a reconciliação em andamento.')
     }
 
-    // Uma operação pendente de outro contexto (outro concurso ou
-    // outra disciplina) não bloqueia o contexto atual: ela é
-    // descartada aqui, e o registro persistido deste contexto, se
-    // houver, é restaurado abaixo.
+    // Cadastro incerto de outro contexto não bloqueia o atual.
     if (
-      pendingMutationRef.current !== null &&
-      (pendingMutationRef.current.concursoId !== concursoId ||
-        pendingMutationRef.current.disciplinaId !== disciplinaId)
+      pendingCreateRef.current !== null &&
+      (pendingCreateRef.current.concursoId !== concursoId ||
+        pendingCreateRef.current.disciplinaId !== disciplinaId)
     ) {
-      pendingMutationRef.current = null
+      pendingCreateRef.current = null
     }
 
-    if (pendingMutationRef.current !== null) {
+    if (pendingCreateRef.current !== null) {
       throw new Error(
-        'Reconcilie a operação anterior antes de iniciar outra alteração.',
+        'Reconcilie o cadastro anterior antes de iniciar outra alteração.',
       )
     }
+  }, [concursoId, disciplinaId])
 
-    // Restauração preguiçosa: se existe um registro persistido para
-    // este contexto (por exemplo, após trocar de disciplina sem
-    // remontar o painel), ele passa a ser a operação pendente e
-    // bloqueia qualquer nova alteração até ser reconciliado.
-    const restored = toRestoredUncertainDelete(
-      uncertainDeletions.find(
-        (deletion) =>
-          deletion.concursoId === concursoId &&
-          deletion.disciplinaId === disciplinaId,
-      ),
-    )
-
-    if (restored) {
-      pendingMutationRef.current = restored.pending
-      setState(restored.state)
+  const ensureTreeVerified = useCallback(() => {
+    if (unverifiedDeletionIds.length > 0) {
       throw new Error(
-        'Reconcilie a operação anterior antes de iniciar outra alteração.',
+        'Consulte novamente cada exclusão pendente antes de alterar os tópicos.',
       )
     }
-  }, [uncertainDeletions, concursoId, disciplinaId])
+  }, [unverifiedDeletionIds])
 
-  // Confere se a lista pode ser atualizada após uma mutação
-  // confirmada. Se a consulta falhar, a mutação não é repetida: o
-  // chamador recebe um MutationSyncError e a interface oferece
-  // somente uma nova consulta.
-  const verifyListRefresh = useCallback(async (): Promise<void> => {
+  // Lista para calcular a região protegida: consulta nova sempre
+  // que há pendências (editar/excluir não usam a lista conhecida do
+  // painel, que pode estar obsoleta por mudança externa; o
+  // cadastro já passa a lista recém-consultada). Falha de consulta
+  // bloqueia a mutação — sem árvore verificada não dá para afirmar
+  // independência.
+  const topicsForProtection = useCallback(async (): Promise<
+    ConcursoTopico[]
+  > => {
     const topicos = await requestGet<ConcursoTopico[]>(listPath)
 
     if (!Array.isArray(topicos)) {
       throw new Error('A API retornou uma lista inválida de tópicos.')
     }
+
+    return topicos
+  }, [requestGet, listPath])
+
+  // Proteção da região sujeita à cascata e dos tópicos com edição
+  // incerta, validada no hook (não só desabilitando botões).
+  const ensureOperationSafe = useCallback(
+    async (operation: {
+      kind: 'create' | 'edit' | 'delete'
+      topicId?: number
+      parentId?: number | null
+      topics?: ConcursoTopico[]
+    }): Promise<void> => {
+      if (uncertainDeletions.length === 0 && uncertainEdits.length === 0) {
+        return
+      }
+
+      const topics = operation.topics ?? (await topicsForProtection())
+      const protectedIds = collectProtectedTopicIds(
+        topics,
+        uncertainDeletions.map((deletion) => deletion.topicoId),
+      )
+      const editUncertainIds = new Set(
+        uncertainEdits.map((edit) => edit.topicoId),
+      )
+
+      if (
+        operation.parentId !== null &&
+        operation.parentId !== undefined &&
+        protectedIds.has(operation.parentId)
+      ) {
+        throw new Error(
+          'Este tópico está na região de uma exclusão ainda não confirmada e não pode receber subtópicos ou tópicos movidos.',
+        )
+      }
+
+      if (operation.topicId === undefined) return
+
+      if (protectedIds.has(operation.topicId)) {
+        throw new Error(
+          'Este tópico está na região de uma exclusão ainda não confirmada. Consulte a exclusão antes de alterá-lo.',
+        )
+      }
+
+      if (
+        operation.kind !== 'create' &&
+        editUncertainIds.has(operation.topicId)
+      ) {
+        throw new Error(
+          'Este tópico possui uma edição não reconciliada. Consulte a edição antes de alterá-lo novamente.',
+        )
+      }
+
+      if (operation.kind === 'delete') {
+        // Excluir um ancestral cuja cascata alcançaria um tópico
+        // pendente (exclusão ou edição incerta) também é bloqueado.
+        const descendants = collectDescendantIds(topics, operation.topicId)
+        const pendingIds = new Set([
+          ...uncertainDeletions.map((deletion) => deletion.topicoId),
+          ...editUncertainIds,
+        ])
+
+        for (const descendantId of descendants) {
+          if (pendingIds.has(descendantId)) {
+            throw new Error(
+              'A exclusão deste tópico alcançaria um subtópico com operação ainda não confirmada. Consulte a pendência antes de excluir.',
+            )
+          }
+        }
+      }
+    },
+    [uncertainDeletions, uncertainEdits, topicsForProtection],
+  )
+
+  // Confere se a lista pode ser atualizada após uma mutação
+  // confirmada. Se a consulta falhar, a mutação não é repetida: o
+  // chamador recebe um MutationSyncError e a interface oferece
+  // somente uma nova consulta.
+  const verifyListRefresh = useCallback(async (): Promise<
+    ConcursoTopico[]
+  > => {
+    const topicos = await requestGet<ConcursoTopico[]>(listPath)
+
+    if (!Array.isArray(topicos)) {
+      throw new Error('A API retornou uma lista inválida de tópicos.')
+    }
+
+    return topicos
   }, [requestGet, listPath])
 
   const createTopic = useCallback(
     async (request: ConcursoTopicoRequest): Promise<ConcursoTopico> => {
-      ensureOperationAvailable()
+      ensureGlobalAvailable()
+      ensureTreeVerified()
 
       submissionInProgressRef.current = true
       setIsSubmitting(true)
@@ -349,7 +516,8 @@ export function useContestTopicMutations({
 
       try {
         // Registra os IDs existentes antes de enviar o cadastro.
-        // Se a consulta falhar, o POST não será enviado.
+        // Se a consulta falhar, o POST não será enviado. A mesma
+        // lista, recém-consultada, delimita a região protegida.
         const existingTopics =
           await requestGet<ConcursoTopico[]>(listPath)
 
@@ -359,7 +527,13 @@ export function useContestTopicMutations({
           )
         }
 
-        pendingMutationRef.current = {
+        await ensureOperationSafe({
+          kind: 'create',
+          parentId: normalizedRequest.topicoPaiId,
+          topics: existingTopics,
+        })
+
+        pendingCreateRef.current = {
           mode: 'create',
           concursoId,
           disciplinaId,
@@ -372,7 +546,7 @@ export function useContestTopicMutations({
           ConcursoTopicoRequest
         >(listPath, normalizedRequest)
 
-        pendingMutationRef.current = null
+        pendingCreateRef.current = null
 
         try {
           await verifyListRefresh()
@@ -385,18 +559,14 @@ export function useContestTopicMutations({
           throw new MutationSyncError(message)
         }
 
-        setState({
-          status: 'success',
-          mode: 'create',
-          topic,
-        })
+        setState({ status: 'success', mode: 'create', topic })
 
         return topic
       } catch (error: unknown) {
         if (error instanceof MutationSyncError) throw error
 
         if (
-          pendingMutationRef.current !== null &&
+          pendingCreateRef.current !== null &&
           isUncertainFailure(error)
         ) {
           setState({
@@ -406,18 +576,16 @@ export function useContestTopicMutations({
               'Não foi possível confirmar o resultado do cadastro. Consulte a lista antes de decidir o próximo passo.',
           })
         } else if (isHttpError(error) && error.status === 404) {
-          // A disciplina (ou o concurso) foi excluída entre a
-          // abertura do painel e o envio: não é falha incerta nem
-          // erro genérico, é um fato terminal — o destino do
-          // cadastro não existe mais.
-          pendingMutationRef.current = null
+          pendingCreateRef.current = null
           setState({
             status: 'not-found',
             message:
               'A disciplina selecionada não foi encontrada. Atualize a lista de disciplinas.',
           })
         } else {
-          pendingMutationRef.current = null
+          // Inclui o bloqueio da região protegida: nenhum POST foi
+          // enviado e o erro é apresentado no formulário.
+          pendingCreateRef.current = null
           setState({
             status: 'error',
             mode: 'create',
@@ -435,7 +603,9 @@ export function useContestTopicMutations({
       }
     },
     [
-      ensureOperationAvailable,
+      ensureGlobalAvailable,
+      ensureTreeVerified,
+      ensureOperationSafe,
       requestGet,
       requestPost,
       listPath,
@@ -449,8 +619,10 @@ export function useContestTopicMutations({
     async (
       id: number,
       request: ConcursoTopicoRequest,
+      topicDescricao?: string,
     ): Promise<ConcursoTopico> => {
-      ensureOperationAvailable()
+      ensureGlobalAvailable()
+      ensureTreeVerified()
 
       if (!Number.isInteger(id) || id <= 0) {
         throw new Error('Informe um identificador válido para o tópico.')
@@ -462,21 +634,23 @@ export function useContestTopicMutations({
 
       const normalizedRequest = normalizeRequest(request)
 
-      pendingMutationRef.current = {
-        mode: 'edit',
-        concursoId,
-        disciplinaId,
-        id,
-        request: normalizedRequest,
-      }
+      // Só um PUT de fato despachado pode gerar edição incerta:
+      // bloqueio da região protegida ou falha da consulta prévia
+      // são erro comum, sem registro persistido.
+      let dispatched = false
 
       try {
+        await ensureOperationSafe({
+          kind: 'edit',
+          topicId: id,
+          parentId: normalizedRequest.topicoPaiId,
+        })
+
+        dispatched = true
         const topic = await requestPut<
           ConcursoTopico,
           ConcursoTopicoRequest
         >(`${listPath}/${id}`, normalizedRequest)
-
-        pendingMutationRef.current = null
 
         try {
           await verifyListRefresh()
@@ -489,31 +663,31 @@ export function useContestTopicMutations({
           throw new MutationSyncError(message)
         }
 
-        setState({
-          status: 'success',
-          mode: 'edit',
-          topic,
-        })
+        setState({ status: 'success', mode: 'edit', topic })
 
         return topic
       } catch (error: unknown) {
         if (error instanceof MutationSyncError) throw error
 
-        if (isUncertainFailure(error)) {
-          setState({
-            status: 'uncertain',
-            mode: 'edit',
-            message:
-              'Não foi possível confirmar o resultado da edição. Consulte o tópico antes de decidir o próximo passo.',
+        if (dispatched && isUncertainFailure(error)) {
+          // A edição incerta é persistida e acompanhada por
+          // tópico, sem ocupar o estado global: tópicos
+          // independentes continuam gerenciáveis e o aviso
+          // permanece até a reconciliação.
+          registerEditUncertain({
+            concursoId,
+            disciplinaId,
+            topicoId: id,
+            topicDescricao: topicDescricao ?? normalizedRequest.descricao,
+            requested: normalizedRequest,
           })
+          setState({ status: 'idle' })
         } else if (isHttpError(error) && error.status === 404) {
-          pendingMutationRef.current = null
           setState({
             status: 'not-found',
             message: 'O tópico não foi encontrado. Atualize a lista.',
           })
         } else {
-          pendingMutationRef.current = null
           setState({
             status: 'error',
             mode: 'edit',
@@ -531,7 +705,10 @@ export function useContestTopicMutations({
       }
     },
     [
-      ensureOperationAvailable,
+      ensureGlobalAvailable,
+      ensureTreeVerified,
+      ensureOperationSafe,
+      registerEditUncertain,
       requestPut,
       listPath,
       verifyListRefresh,
@@ -542,17 +719,8 @@ export function useContestTopicMutations({
 
   const deleteTopic = useCallback(
     async (topic: ConcursoTopico): Promise<void> => {
-      // A verificação específica vem antes do bloqueio genérico:
-      // quando há uma exclusão incerta deste tópico, a mensagem diz
-      // exatamente o que falta fazer, em vez da mensagem genérica de
-      // "reconcilie a operação anterior".
-      if (isDeleteUncertain(concursoId, disciplinaId, topic.id)) {
-        throw new Error(
-          'Este tópico possui uma exclusão não reconciliada. Reconcilie antes de tentar excluir novamente.',
-        )
-      }
-
-      ensureOperationAvailable()
+      ensureGlobalAvailable()
+      ensureTreeVerified()
 
       if (!Number.isInteger(topic.id) || topic.id <= 0) {
         throw new Error('Informe um identificador válido para o tópico.')
@@ -562,23 +730,18 @@ export function useContestTopicMutations({
       setIsSubmitting(true)
       setState({ status: 'submitting', mode: 'delete' })
 
-      pendingMutationRef.current = {
-        mode: 'delete',
-        concursoId,
-        disciplinaId,
-        id: topic.id,
-        descricao: topic.descricao,
-        ordem: topic.ordem,
-        topicoPaiId: topic.topicoPaiId,
-        status: topic.status,
-      }
+      // Idem edição: bloqueio/falha prévia não registra exclusão
+      // incerta de um DELETE nunca enviado.
+      let dispatched = false
 
       try {
+        await ensureOperationSafe({ kind: 'delete', topicId: topic.id })
+
         // Um único DELETE no tópico pai: o backend remove os
         // descendentes em cascata. Nunca excluir filhos um a um.
+        dispatched = true
         await requestDelete(`${listPath}/${topic.id}`)
 
-        pendingMutationRef.current = null
         clearDeleteUncertain(concursoId, disciplinaId, topic.id)
 
         try {
@@ -602,9 +765,13 @@ export function useContestTopicMutations({
       } catch (error: unknown) {
         if (error instanceof MutationSyncError) throw error
 
-        if (isUncertainFailure(error)) {
+        if (dispatched && isUncertainFailure(error)) {
           // Registra a exclusão incerta em sessionStorage para
-          // recuperação nesta aba; não há caminho de abandono.
+          // recuperação nesta aba; não há caminho de abandono. A
+          // árvore conhecida neste momento delimita a região
+          // protegida, então operações independentes já podem
+          // seguir sem repetir o DELETE.
+          markDeletionVerified(topic.id)
           registerDeleteUncertain({
             concursoId,
             disciplinaId,
@@ -612,24 +779,12 @@ export function useContestTopicMutations({
             descricao: topic.descricao,
             ordem: topic.ordem,
           })
-
-          setState({
-            status: 'uncertain',
-            mode: 'delete',
-            message:
-              'Não foi possível confirmar o resultado da exclusão. Consulte o tópico antes de decidir o próximo passo.',
-            topicId: topic.id,
-            topicDescricao: topic.descricao,
-          })
+          setState({ status: 'idle' })
         } else if (isHttpError(error) && error.status === 404) {
           // O tópico já não existe no servidor: a exclusão está
-          // aplicada (inclusive a cascata), mesmo sem o DELETE ter
-          // confirmado. Trata como exclusão reconciliada (padrão das
-          // sessões e das disciplinas), para o painel atualizar a
-          // lista em vez de deixar um tópico fantasma sem resposta.
-          // Não relança o erro: o painel segue o caminho de sucesso
-          // e atualiza a lista.
-          pendingMutationRef.current = null
+          // aplicada (inclusive a cascata). Trata como exclusão
+          // reconciliada, sem relançar, para o painel atualizar a
+          // lista em vez de deixar um tópico fantasma.
           clearDeleteUncertain(concursoId, disciplinaId, topic.id)
           setState({
             status: 'deleted',
@@ -641,7 +796,6 @@ export function useContestTopicMutations({
 
           return
         } else {
-          pendingMutationRef.current = null
           setState({
             status: 'error',
             mode: 'delete',
@@ -659,10 +813,12 @@ export function useContestTopicMutations({
       }
     },
     [
-      ensureOperationAvailable,
-      isDeleteUncertain,
+      ensureGlobalAvailable,
+      ensureTreeVerified,
+      ensureOperationSafe,
       registerDeleteUncertain,
       clearDeleteUncertain,
+      markDeletionVerified,
       requestDelete,
       listPath,
       verifyListRefresh,
@@ -671,6 +827,7 @@ export function useContestTopicMutations({
     ],
   )
 
+  // Reconciliação do cadastro incerto (estado global), como antes.
   const reconcile = useCallback(async (): Promise<ConcursoTopico | null> => {
     if (submissionInProgressRef.current) {
       throw new Error(
@@ -678,35 +835,15 @@ export function useContestTopicMutations({
       )
     }
 
-    // Restauração preguiçosa: a reconciliação pode ser acionada a
-    // partir do estado incerto exibido (derivado do registro
-    // persistido) antes de qualquer tentativa de mutação; nesse caso
-    // a operação pendente ainda não foi preenchida.
-    // Uma operação pendente de outro contexto é descartada antes:
-    // ela não pode ser reconciliada no contexto atual.
     if (
-      pendingMutationRef.current !== null &&
-      (pendingMutationRef.current.concursoId !== concursoId ||
-        pendingMutationRef.current.disciplinaId !== disciplinaId)
+      pendingCreateRef.current !== null &&
+      (pendingCreateRef.current.concursoId !== concursoId ||
+        pendingCreateRef.current.disciplinaId !== disciplinaId)
     ) {
-      pendingMutationRef.current = null
+      pendingCreateRef.current = null
     }
 
-    if (pendingMutationRef.current === null) {
-      const restored = toRestoredUncertainDelete(
-        uncertainDeletions.find(
-          (deletion) =>
-            deletion.concursoId === concursoId &&
-            deletion.disciplinaId === disciplinaId,
-        ),
-      )
-
-      if (restored) {
-        pendingMutationRef.current = restored.pending
-      }
-    }
-
-    const pending = pendingMutationRef.current
+    const pending = pendingCreateRef.current
 
     if (!pending) {
       throw new Error('Não existe uma operação pendente de reconciliação.')
@@ -720,151 +857,46 @@ export function useContestTopicMutations({
     setIsReconciling(true)
 
     try {
-      if (pending.mode === 'create') {
-        const topicos = await requestGet<ConcursoTopico[]>(listPath)
+      const topicos = await requestGet<ConcursoTopico[]>(listPath)
 
-        if (!Array.isArray(topicos)) {
-          throw new Error('A API retornou uma lista inválida de tópicos.')
-        }
+      if (!Array.isArray(topicos)) {
+        throw new Error('A API retornou uma lista inválida de tópicos.')
+      }
 
-        const candidates = topicos.filter(
-          (topic) =>
-            !pending.baselineIds.has(topic.id) &&
-            matchesRequest(topic, pending.request),
-        )
+      const candidates = topicos.filter(
+        (topic) =>
+          !pending.baselineIds.has(topic.id) &&
+          matchesRequest(topic, pending.request),
+      )
 
-        if (candidates.length === 1) {
-          const topic = candidates[0]
-
-          setState({
-            status: 'uncertain',
-            mode: 'create',
-            possibleMatch: topic,
-            message:
-              'Foi encontrado um registro compatível. Não é possível confirmar que ele foi criado por esta requisição. Você pode optar por utilizar o registro existente.',
-          })
-
-          return null
-        }
+      if (candidates.length === 1) {
+        const topic = candidates[0]
 
         setState({
           status: 'uncertain',
           mode: 'create',
+          possibleMatch: topic,
           message:
-            candidates.length === 0
-              ? 'A lista ainda não confirmou o cadastro. A ausência do registro não comprova que a operação falhou.'
-              : 'Foram encontrados vários cadastros novos com os mesmos dados. Não é possível identificar com segurança qual corresponde à operação.',
+            'Foi encontrado um registro compatível. Não é possível confirmar que ele foi criado por esta requisição. Você pode optar por utilizar o registro existente.',
         })
 
         return null
-      }
-
-      if (pending.mode === 'edit') {
-        const topic = await requestGet<ConcursoTopico>(
-          `${listPath}/${pending.id}`,
-        )
-
-        if (topic.id !== pending.id) {
-          throw new Error(
-            'A API retornou um tópico diferente do solicitado.',
-          )
-        }
-
-        if (matchesRequest(topic, pending.request)) {
-          pendingMutationRef.current = null
-          setState({
-            status: 'success',
-            mode: 'edit',
-            topic,
-          })
-
-          return topic
-        }
-
-        setState({
-          status: 'uncertain',
-          mode: 'edit',
-          message:
-            'O tópico existe, mas os dados atuais diferem dos enviados. Não repita a edição automaticamente.',
-        })
-
-        return null
-      }
-
-      // pending.mode === 'delete': a consulta individual do tópico
-      // pai decide pela cascata inteira. 404 significa que ele não
-      // existe mais (descendentes incluídos): exclusão reconciliada.
-      // 200 significa que ele ainda existe: a exclusão permanece
-      // incerta e o DELETE não é reenviado.
-      const topic = await requestGet<ConcursoTopico>(
-        `${listPath}/${pending.id}`,
-      )
-
-      if (topic.id !== pending.id) {
-        throw new Error(
-          'A API retornou um tópico diferente do solicitado.',
-        )
       }
 
       setState({
         status: 'uncertain',
-        mode: 'delete',
+        mode: 'create',
         message:
-          'O tópico ainda existe. A exclusão não foi confirmada. Não repita a exclusão automaticamente.',
-        topicId: pending.id,
-        topicDescricao: pending.descricao,
+          candidates.length === 0
+            ? 'A lista ainda não confirmou o cadastro. A ausência do registro não comprova que a operação falhou.'
+            : 'Foram encontrados vários cadastros novos com os mesmos dados. Não é possível identificar com segurança qual corresponde à operação.',
       })
 
       return null
     } catch (error: unknown) {
-      if (
-        pending.mode === 'edit' &&
-        isHttpError(error) &&
-        error.status === 404
-      ) {
-        // O tópico foi excluído no servidor entre o PUT incerto e a
-        // reconciliação: é um fato terminal, não uma incerteza.
-        // Resolve para 'not-found' (padrão do referência) e libera
-        // novas operações, sem relançar.
-        pendingMutationRef.current = null
-        setState({
-          status: 'not-found',
-          message: 'O tópico não foi encontrado durante a reconciliação.',
-        })
-
-        return null
-      }
-
-      if (
-        pending.mode === 'delete' &&
-        isHttpError(error) &&
-        error.status === 404
-      ) {
-        pendingMutationRef.current = null
-        clearDeleteUncertain(concursoId, disciplinaId, pending.id)
-
-        const deletedTopic: ConcursoTopico = {
-          id: pending.id,
-          disciplinaEditalId: disciplinaId,
-          topicoPaiId: pending.topicoPaiId,
-          descricao: pending.descricao,
-          ordem: pending.ordem,
-          status: pending.status,
-        }
-
-        setState({
-          status: 'deleted',
-          topicId: pending.id,
-          topicDescricao: pending.descricao,
-          message: 'A exclusão foi confirmada: o tópico não existe mais.',
-        })
-
-        return deletedTopic
-      }
-
       setState((previous) => ({
         status: 'uncertain',
-        mode: pending.mode,
+        mode: 'create',
         message:
           previous.status === 'uncertain'
             ? previous.message
@@ -873,12 +905,6 @@ export function useContestTopicMutations({
           error,
           'Não foi possível consultar os tópicos para reconciliar a operação.',
         ),
-        ...(pending.mode === 'delete'
-          ? {
-              topicId: pending.id,
-              topicDescricao: pending.descricao,
-            }
-          : {}),
         ...(previous.status === 'uncertain' && previous.possibleMatch
           ? { possibleMatch: previous.possibleMatch }
           : {}),
@@ -889,20 +915,268 @@ export function useContestTopicMutations({
       reconciliationInProgressRef.current = false
       setIsReconciling(false)
     }
-  }, [
-    requestGet,
-    listPath,
-    clearDeleteUncertain,
-    concursoId,
-    disciplinaId,
-    uncertainDeletions,
-  ])
+  }, [requestGet, listPath, concursoId, disciplinaId])
+
+  // Reconcilia uma exclusão incerta específica, sem tocar nos
+  // demais registros. 404 confirma a exclusão (cascata incluída) e
+  // limpa só este registro. 200 mantém o registro, sem repetir o
+  // DELETE, e só libera operações dependentes depois de atualizar
+  // a lista completa com sucesso. Falha de consulta preserva o
+  // registro e volta a exigir verificação antes de mutar.
+  const reconcileDelete = useCallback(
+    async (topicoId: number): Promise<DeleteReconciliationResult> => {
+      if (submissionInProgressRef.current) {
+        throw new Error(
+          'Aguarde a operação de tópico em andamento antes de reconciliar.',
+        )
+      }
+
+      if (reconciliationInProgressRef.current) {
+        throw new Error('Já existe uma reconciliação em andamento.')
+      }
+
+      const record = uncertainDeletions.find(
+        (deletion) => deletion.topicoId === topicoId,
+      )
+
+      if (!record) {
+        throw new Error(
+          'Não existe uma exclusão pendente para este tópico.',
+        )
+      }
+
+      const key = recordKey(concursoId, disciplinaId, topicoId)
+
+      reconciliationInProgressRef.current = true
+      setIsReconciling(true)
+      setDeleteResolutionInProgress({ topicoId, action: 'reconcile' })
+
+      try {
+        const topic = await requestGet<ConcursoTopico>(
+          `${listPath}/${topicoId}`,
+        )
+
+        if (topic.id !== topicoId) {
+          throw new Error(
+            'A API retornou um tópico diferente do solicitado.',
+          )
+        }
+
+        // O tópico ainda existe: a exclusão continua incerta e o
+        // DELETE não é reenviado. A lista completa é atualizada
+        // antes de liberar operações que dependem da árvore.
+        try {
+          await verifyListRefresh()
+        } catch {
+          const message =
+            'O tópico ainda existe, mas a lista não pôde ser atualizada. Consulte novamente antes de alterar os tópicos.'
+
+          markDeletionUnverified(topicoId)
+          setDeleteResults((previous) => ({
+            ...previous,
+            [key]: { status: 'unavailable', message },
+          }))
+
+          return { status: 'unavailable', message }
+        }
+
+        markDeletionVerified(topicoId)
+        setDeleteResults((previous) => ({
+          ...previous,
+          [key]: {
+            status: 'exists',
+            topic,
+            message:
+              'O tópico ainda existe. A exclusão não foi confirmada e não será repetida automaticamente; somente a região dele permanece protegida.',
+          },
+        }))
+
+        return { status: 'exists', topic }
+      } catch (error: unknown) {
+        if (isHttpError(error) && error.status === 404) {
+          clearDeleteUncertain(concursoId, disciplinaId, topicoId)
+          setDeleteResults((previous) => {
+            const next = { ...previous }
+            delete next[key]
+            return next
+          })
+
+          try {
+            await verifyListRefresh()
+          } catch {
+            const message =
+              'A exclusão foi confirmada, mas a lista não pôde ser atualizada. Atualize a lista para conferir o resultado.'
+
+            setStatePreservingGlobal({
+              status: 'sync-failed',
+              mode: 'delete',
+              message,
+            })
+
+            return { status: 'deleted' }
+          }
+
+          setStatePreservingGlobal({
+            status: 'deleted',
+            topicId: topicoId,
+            topicDescricao: record.descricao,
+            message:
+              'A exclusão foi confirmada: o tópico não existe mais.',
+          })
+
+          return { status: 'deleted' }
+        }
+
+        const message = getErrorMessage(
+          error,
+          'Não foi possível consultar o tópico para reconciliar a exclusão.',
+        )
+
+        markDeletionUnverified(topicoId)
+        setDeleteResults((previous) => ({
+          ...previous,
+          [key]: { status: 'unavailable', message },
+        }))
+
+        return { status: 'unavailable', message }
+      } finally {
+        reconciliationInProgressRef.current = false
+        setIsReconciling(false)
+        setDeleteResolutionInProgress(null)
+      }
+    },
+    [
+      uncertainDeletions,
+      requestGet,
+      listPath,
+      verifyListRefresh,
+      clearDeleteUncertain,
+      markDeletionVerified,
+      markDeletionUnverified,
+      setStatePreservingGlobal,
+      concursoId,
+      disciplinaId,
+    ],
+  )
+
+  // Reconcilia uma edição incerta específica pela consulta
+  // individual, sem repetir o PUT e sem tocar nos demais
+  // registros. Valores correspondentes reconciliam e limpam o
+  // registro; valores diferentes mantêm a pendência; 404 é fato
+  // terminal; falha de consulta mantém a pendência.
+  const reconcileEdit = useCallback(
+    async (topicoId: number): Promise<EditReconciliationResult> => {
+      if (submissionInProgressRef.current) {
+        throw new Error(
+          'Aguarde a operação de tópico em andamento antes de reconciliar.',
+        )
+      }
+
+      if (reconciliationInProgressRef.current) {
+        throw new Error('Já existe uma reconciliação em andamento.')
+      }
+
+      const record = uncertainEdits.find(
+        (edit) => edit.topicoId === topicoId,
+      )
+
+      if (!record) {
+        throw new Error(
+          'Não existe uma edição pendente para este tópico.',
+        )
+      }
+
+      const key = recordKey(concursoId, disciplinaId, topicoId)
+
+      reconciliationInProgressRef.current = true
+      setIsReconciling(true)
+      setEditResolutionInProgress({ topicoId, action: 'reconcile' })
+
+      try {
+        const topic = await requestGet<ConcursoTopico>(
+          `${listPath}/${topicoId}`,
+        )
+
+        if (topic.id !== topicoId) {
+          throw new Error(
+            'A API retornou um tópico diferente do solicitado.',
+          )
+        }
+
+        if (matchesRequest(topic, record.requested)) {
+          clearEditUncertain(concursoId, disciplinaId, topicoId)
+          setEditResults((previous) => {
+            const next = { ...previous }
+            delete next[key]
+            return next
+          })
+          setStatePreservingGlobal({ status: 'success', mode: 'edit', topic })
+
+          return { status: 'updated', topic }
+        }
+
+        setEditResults((previous) => ({
+          ...previous,
+          [key]: {
+            status: 'different',
+            topic,
+            message:
+              'O tópico existe, mas os dados atuais diferem dos enviados. A edição não será repetida automaticamente.',
+          },
+        }))
+
+        return { status: 'different', topic }
+      } catch (error: unknown) {
+        if (isHttpError(error) && error.status === 404) {
+          clearEditUncertain(concursoId, disciplinaId, topicoId)
+          setEditResults((previous) => {
+            const next = { ...previous }
+            delete next[key]
+            return next
+          })
+          setStatePreservingGlobal({
+            status: 'not-found',
+            message: 'O tópico não foi encontrado durante a reconciliação.',
+          })
+
+          return { status: 'missing' }
+        }
+
+        const message = getErrorMessage(
+          error,
+          'Não foi possível consultar o tópico para reconciliar a edição.',
+        )
+
+        setEditResults((previous) => ({
+          ...previous,
+          [key]: { status: 'unavailable', message },
+        }))
+
+        return { status: 'unavailable', message }
+      } finally {
+        reconciliationInProgressRef.current = false
+        setIsReconciling(false)
+        setEditResolutionInProgress(null)
+      }
+    },
+    [
+      uncertainEdits,
+      requestGet,
+      listPath,
+      clearEditUncertain,
+      setStatePreservingGlobal,
+      concursoId,
+      disciplinaId,
+    ],
+  )
 
   const acceptPossibleMatch = useCallback((): ConcursoTopico | null => {
-    const pending = pendingMutationRef.current
+    const pending = pendingCreateRef.current
 
     if (
-      pending?.mode !== 'create' ||
+      pending === null ||
+      pending.concursoId !== concursoId ||
+      pending.disciplinaId !== disciplinaId ||
       submissionInProgressRef.current ||
       reconciliationInProgressRef.current ||
       state.status !== 'uncertain' ||
@@ -912,7 +1186,7 @@ export function useContestTopicMutations({
     }
 
     const topic = state.possibleMatch
-    pendingMutationRef.current = null
+    pendingCreateRef.current = null
 
     setState({
       status: 'reconciled',
@@ -922,7 +1196,7 @@ export function useContestTopicMutations({
     })
 
     return topic
-  }, [state])
+  }, [state, concursoId, disciplinaId])
 
   const reset = useCallback(() => {
     if (
@@ -932,31 +1206,42 @@ export function useContestTopicMutations({
       return
     }
 
-    // Uma operação pendente de outro contexto não impede o reset do
-    // contexto atual.
+    // Cadastro incerto de outro contexto não impede o reset do
+    // contexto atual; o do contexto atual continua bloqueando.
     if (
-      pendingMutationRef.current !== null &&
-      (pendingMutationRef.current.concursoId !== concursoId ||
-        pendingMutationRef.current.disciplinaId !== disciplinaId)
+      pendingCreateRef.current !== null &&
+      (pendingCreateRef.current.concursoId !== concursoId ||
+        pendingCreateRef.current.disciplinaId !== disciplinaId)
     ) {
-      pendingMutationRef.current = null
+      pendingCreateRef.current = null
     }
 
-    if (pendingMutationRef.current !== null) {
+    if (pendingCreateRef.current !== null) {
       return
     }
 
+    // Reset só limpa o estado global: registros persistidos de
+    // exclusão/edição incerta permanecem até serem reconciliados.
     setState({ status: 'idle' })
   }, [concursoId, disciplinaId])
 
   return {
-    state: displayState,
+    state,
     isSubmitting,
     isReconciling,
+    uncertainDeletions,
+    deleteReconciliationResults,
+    deleteResolutionInProgress,
+    unverifiedDeletionIds,
+    uncertainEdits,
+    editReconciliationResults,
+    editResolutionInProgress,
     createTopic,
     updateTopic,
     deleteTopic,
     reconcile,
+    reconcileDelete,
+    reconcileEdit,
     acceptPossibleMatch,
     reset,
   }

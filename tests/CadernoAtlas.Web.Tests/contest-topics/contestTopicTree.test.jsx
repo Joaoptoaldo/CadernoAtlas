@@ -3,6 +3,7 @@ import {
   buildContestTopicTree,
   buildParentOptions,
   collectDescendantIds,
+  collectProtectedTopicIds,
   suggestTopicOrdem,
 } from '../../../src/CadernoAtlas.Web/src/features/contest-topics/contestTopicTree'
 
@@ -202,5 +203,24 @@ describe('suggestTopicOrdem', () => {
     const lista = [topic(1, null, 'No limite', 2_147_483_647)]
 
     expect(suggestTopicOrdem(lista, null)).toBe(2_147_483_647)
+  })
+})
+
+
+describe('collectProtectedTopicIds', () => {
+  it('inclui o tópico pendente e todos os descendentes', () => {
+    expect([...collectProtectedTopicIds(topicos, [1])].sort()).toEqual([
+      1, 3, 4,
+    ])
+  })
+
+  it('faz a união das regiões de vários registros pendentes', () => {
+    expect(
+      [...collectProtectedTopicIds(topicos, [3, 2])].sort(),
+    ).toEqual([2, 3, 5])
+  })
+
+  it('retorna vazio sem registros pendentes', () => {
+    expect(collectProtectedTopicIds(topicos, []).size).toBe(0)
   })
 })

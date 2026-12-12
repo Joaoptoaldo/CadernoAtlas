@@ -4,6 +4,7 @@ import { HttpError } from '../../../src/CadernoAtlas.Web/src/apiClient'
 import { MutationSyncError as SharedMutationSyncError } from '../../../src/CadernoAtlas.Web/src/features/shared/mutationOutcome'
 import { useContestTopicMutations } from '../../../src/CadernoAtlas.Web/src/features/contest-topics/useContestTopicMutations'
 import { clearAllUncertainTopicDeletions } from '../../../src/CadernoAtlas.Web/src/features/contest-topics/useContestTopicUncertainDeletions'
+import { clearAllUncertainTopicEdits } from '../../../src/CadernoAtlas.Web/src/features/contest-topics/useContestTopicUncertainEdits'
 
 const listPath = '/api/concursos/10/disciplinas/2/topicos'
 const storageKey = 'cadernoatlas:uncertain-topic-deletions'
@@ -69,12 +70,14 @@ const updatedTopic = {
 
 beforeEach(() => {
   clearAllUncertainTopicDeletions()
+  clearAllUncertainTopicEdits()
   sessionStorage.clear()
 })
 
 afterEach(() => {
   cleanup()
   clearAllUncertainTopicDeletions()
+  clearAllUncertainTopicEdits()
   sessionStorage.clear()
   vi.clearAllMocks()
 })
@@ -224,7 +227,7 @@ describe('useContestTopicMutations', () => {
     expect(result.current.state.message).toMatch(/não é possível confirmar/i)
 
     await expect(result.current.createTopic(request)).rejects.toThrow(
-      /reconcilie a operação anterior/i,
+      /reconcilie o cadastro anterior/i,
     )
 
     expect(apiPost).toHaveBeenCalledTimes(1)
@@ -310,7 +313,7 @@ describe('useContestTopicMutations', () => {
     expect(result.current.state.message).toMatch(/ainda não confirmou/i)
 
     await expect(result.current.createTopic(request)).rejects.toThrow(
-      /reconcilie a operação anterior/i,
+      /reconcilie o cadastro anterior/i,
     )
 
     expect(apiPost).toHaveBeenCalledTimes(1)
@@ -449,11 +452,16 @@ describe('useContestTopicMutations', () => {
       ).rejects.toThrow('Failed to fetch')
     })
 
-    expect(result.current.state.status).toBe('uncertain')
+    expect(result.current.state.status).toBe('idle')
+    expect(result.current.uncertainEdits).toHaveLength(1)
 
     await act(async () => {
-      await expect(result.current.reconcile()).resolves.toEqual(updatedTopic)
+      await expect(result.current.reconcileEdit(1)).resolves.toMatchObject({
+        status: 'updated',
+        topic: updatedTopic,
+      })
     })
+    expect(result.current.uncertainEdits).toEqual([])
 
     expect(apiGet).toHaveBeenCalledWith(`${listPath}/1`)
     expect(result.current.state).toMatchObject({
@@ -469,12 +477,15 @@ describe('useContestTopicMutations', () => {
     const apiPut = vi
       .fn()
       .mockRejectedValue(new TypeError('Failed to fetch'))
-    const apiGet = vi.fn().mockResolvedValue(topicWithOldData)
+    const apiGet = vi.fn(async (path) =>
+      path === listPath ? topicos : topicWithOldData,
+    )
 
     const { result } = renderHook(() =>
       useContestTopicMutations({
         concursoId: 10,
         disciplinaId: 2,
+        topics: topicos,
         apiGet,
         apiPut,
       }),
@@ -487,13 +498,18 @@ describe('useContestTopicMutations', () => {
     })
 
     await act(async () => {
-      await expect(result.current.reconcile()).resolves.toBeNull()
+      await expect(result.current.reconcileEdit(1)).resolves.toMatchObject({
+        status: 'different',
+      })
     })
 
-    expect(result.current.state.status).toBe('uncertain')
+    expect(result.current.uncertainEdits).toHaveLength(1)
+    expect(result.current.editReconciliationResults[1].status).toBe(
+      'different',
+    )
 
     await expect(result.current.updateTopic(1, updateRequest)).rejects.toThrow(
-      /reconcilie a operação anterior/i,
+      /edição não reconciliada/i,
     )
 
     expect(apiPut).toHaveBeenCalledTimes(1)
@@ -593,11 +609,14 @@ describe('useContestTopicMutations', () => {
     const apiDelete = vi
       .fn()
       .mockRejectedValue(new TypeError('Failed to fetch'))
+    const apiGet = vi.fn().mockResolvedValue(topicos)
 
     const { result } = renderHook(() =>
       useContestTopicMutations({
         concursoId: 10,
         disciplinaId: 2,
+        topics: topicos,
+        apiGet,
         apiDelete,
       }),
     )
@@ -609,12 +628,10 @@ describe('useContestTopicMutations', () => {
     })
 
     expect(apiDelete).toHaveBeenCalledTimes(1)
-    expect(result.current.state).toMatchObject({
-      status: 'uncertain',
-      mode: 'delete',
-      topicId: 1,
-      topicDescricao: 'Direito Constitucional',
-    })
+    expect(result.current.state.status).toBe('idle')
+    expect(result.current.uncertainDeletions).toEqual([
+      expect.objectContaining({ topicoId: 1 }),
+    ])
 
     expect(readStoredDeletions()).toEqual([
       expect.objectContaining({
@@ -628,7 +645,7 @@ describe('useContestTopicMutations', () => {
     ])
 
     await expect(result.current.deleteTopic(topicos[0])).rejects.toThrow(
-      /este tópico possui uma exclusão não reconciliada/i,
+      /região de uma exclusão ainda não confirmada/i,
     )
 
     expect(apiDelete).toHaveBeenCalledTimes(1)
@@ -638,9 +655,10 @@ describe('useContestTopicMutations', () => {
     const apiDelete = vi
       .fn()
       .mockRejectedValue(new TypeError('Failed to fetch'))
-    const apiGet = vi
-      .fn()
-      .mockRejectedValue(new HttpError('Tópico não encontrado.', 404))
+    const apiGet = vi.fn(async (path) => {
+      if (path === listPath) return topicos.slice(2)
+      throw new HttpError('Tópico não encontrado.', 404)
+    })
 
     const { result } = renderHook(() =>
       useContestTopicMutations({
@@ -655,10 +673,12 @@ describe('useContestTopicMutations', () => {
       await expect(result.current.deleteTopic(topicos[0])).rejects.toThrow()
     })
 
-    expect(result.current.state.status).toBe('uncertain')
+    expect(result.current.uncertainDeletions).toHaveLength(1)
 
     await act(async () => {
-      await expect(result.current.reconcile()).resolves.toEqual(topicos[0])
+      await expect(result.current.reconcileDelete(1)).resolves.toEqual({
+        status: 'deleted',
+      })
     })
 
     expect(apiGet).toHaveBeenCalledWith(`${listPath}/1`)
@@ -674,7 +694,9 @@ describe('useContestTopicMutations', () => {
     const apiDelete = vi
       .fn()
       .mockRejectedValue(new TypeError('Failed to fetch'))
-    const apiGet = vi.fn().mockResolvedValue(topicos[0])
+    const apiGet = vi.fn(async (path) =>
+      path === listPath ? topicos : topicos[0],
+    )
 
     const { result } = renderHook(() =>
       useContestTopicMutations({
@@ -690,11 +712,15 @@ describe('useContestTopicMutations', () => {
     })
 
     await act(async () => {
-      await expect(result.current.reconcile()).resolves.toBeNull()
+      await expect(result.current.reconcileDelete(1)).resolves.toMatchObject({
+        status: 'exists',
+      })
     })
 
-    expect(result.current.state.status).toBe('uncertain')
-    expect(result.current.state.message).toMatch(/ainda existe/i)
+    expect(result.current.uncertainDeletions).toHaveLength(1)
+    expect(
+      result.current.deleteReconciliationResults[1].message,
+    ).toMatch(/ainda existe/i)
     expect(apiDelete).toHaveBeenCalledTimes(1)
     expect(readStoredDeletions()).toHaveLength(1)
   })
@@ -721,15 +747,14 @@ describe('useContestTopicMutations', () => {
     })
 
     await act(async () => {
-      await expect(result.current.reconcile()).rejects.toThrow(
-        'Falha ao consultar tópico',
-      )
+      await expect(result.current.reconcileDelete(1)).resolves.toMatchObject({
+        status: 'unavailable',
+        message: 'Falha ao consultar tópico',
+      })
     })
 
-    expect(result.current.state.status).toBe('uncertain')
-    expect(result.current.state.reconciliationError).toBe(
-      'Falha ao consultar tópico',
-    )
+    expect(result.current.uncertainDeletions).toHaveLength(1)
+    expect(result.current.unverifiedDeletionIds).toEqual([1])
     expect(apiDelete).toHaveBeenCalledTimes(1)
     expect(readStoredDeletions()).toHaveLength(1)
   })
@@ -751,13 +776,14 @@ describe('useContestTopicMutations', () => {
       await expect(result.current.deleteTopic(topicos[0])).rejects.toThrow()
     })
 
-    expect(result.current.state.status).toBe('uncertain')
+    expect(result.current.uncertainDeletions).toHaveLength(1)
 
     unmount()
 
-    const apiGet = vi
-      .fn()
-      .mockRejectedValue(new HttpError('Tópico não encontrado.', 404))
+    const apiGet = vi.fn(async (path) => {
+      if (path === listPath) return topicos.slice(2)
+      throw new HttpError('Tópico não encontrado.', 404)
+    })
 
     const secondRender = renderHook(() =>
       useContestTopicMutations({
@@ -768,20 +794,19 @@ describe('useContestTopicMutations', () => {
       }),
     )
 
-    await waitFor(() => {
-      expect(secondRender.result.current.state.status).toBe('uncertain')
-    })
-
-    expect(secondRender.result.current.state).toMatchObject({
-      mode: 'delete',
-      topicId: 1,
-      topicDescricao: 'Direito Constitucional',
-    })
+    expect(secondRender.result.current.uncertainDeletions).toEqual([
+      expect.objectContaining({
+        topicoId: 1,
+        descricao: 'Direito Constitucional',
+      }),
+    ])
+    // Restaurado: ainda não verificado nesta montagem.
+    expect(secondRender.result.current.unverifiedDeletionIds).toEqual([1])
 
     await act(async () => {
       await expect(
-        secondRender.result.current.reconcile(),
-      ).resolves.toMatchObject({ id: 1, disciplinaEditalId: 2 })
+        secondRender.result.current.reconcileDelete(1),
+      ).resolves.toEqual({ status: 'deleted' })
     })
 
     expect(secondRender.result.current.state).toMatchObject({
@@ -797,9 +822,10 @@ describe('useContestTopicMutations', () => {
       JSON.stringify([storedDeletionRecord()]),
     )
 
-    const apiGet = vi
-      .fn()
-      .mockRejectedValue(new HttpError('Tópico não encontrado.', 404))
+    const apiGet = vi.fn(async (path) => {
+      if (path === listPath) return topicos.slice(2)
+      throw new HttpError('Tópico não encontrado.', 404)
+    })
 
     const { result } = renderHook(() =>
       useContestTopicMutations({
@@ -809,19 +835,17 @@ describe('useContestTopicMutations', () => {
       }),
     )
 
-    expect(result.current.state).toMatchObject({
-      status: 'uncertain',
-      mode: 'delete',
-      topicId: 1,
-      topicDescricao: 'Direito Constitucional',
-    })
+    expect(result.current.uncertainDeletions).toEqual([
+      expect.objectContaining({
+        topicoId: 1,
+        descricao: 'Direito Constitucional',
+      }),
+    ])
+    expect(result.current.unverifiedDeletionIds).toEqual([1])
 
     await act(async () => {
-      await expect(result.current.reconcile()).resolves.toMatchObject({
-        id: 1,
-        disciplinaEditalId: 2,
-        descricao: 'Direito Constitucional',
-        ordem: 0,
+      await expect(result.current.reconcileDelete(1)).resolves.toEqual({
+        status: 'deleted',
       })
     })
 
@@ -859,12 +883,7 @@ describe('useContestTopicMutations', () => {
       { initialProps: { disciplinaId: 2 } },
     )
 
-    expect(result.current.state).toMatchObject({
-      status: 'uncertain',
-      mode: 'delete',
-      topicId: 1,
-      topicDescricao: 'Direito Constitucional',
-    })
+    expect(result.current.uncertainDeletions).toHaveLength(1)
 
     rerender({ disciplinaId: 3 })
 
@@ -888,17 +907,11 @@ describe('useContestTopicMutations', () => {
 
     rerender({ disciplinaId: 2 })
 
-    expect(result.current.state).toMatchObject({
-      status: 'uncertain',
-      mode: 'delete',
-      topicId: 1,
-      topicDescricao: 'Direito Constitucional',
-    })
+    expect(result.current.uncertainDeletions).toHaveLength(1)
 
     await act(async () => {
-      await expect(result.current.reconcile()).resolves.toMatchObject({
-        id: 1,
-        disciplinaEditalId: 2,
+      await expect(result.current.reconcileDelete(1)).resolves.toEqual({
+        status: 'deleted',
       })
     })
 
@@ -929,11 +942,7 @@ describe('useContestTopicMutations', () => {
       { initialProps: { concursoId: 10 } },
     )
 
-    expect(result.current.state).toMatchObject({
-      status: 'uncertain',
-      mode: 'delete',
-      topicId: 1,
-    })
+    expect(result.current.uncertainDeletions).toHaveLength(1)
 
     rerender({ concursoId: 20 })
 
@@ -970,28 +979,26 @@ describe('useContestTopicMutations', () => {
       '../../../src/CadernoAtlas.Web/src/features/contest-topics/useContestTopicMutations'
     )
 
-    const apiGet = vi
-      .fn()
-      .mockRejectedValue(new HttpError('Tópico não encontrado.', 404))
+    const apiGet = vi.fn(async (path) => {
+      if (path === listPath) return topicos.slice(2)
+      throw new HttpError('Tópico não encontrado.', 404)
+    })
 
     const { result } = renderHook(() =>
       freshHook({ concursoId: 10, disciplinaId: 2, apiGet }),
     )
 
-    await waitFor(() => {
-      expect(result.current.state.status).toBe('uncertain')
-    })
-
-    expect(result.current.state).toMatchObject({
-      mode: 'delete',
-      topicId: 1,
-      topicDescricao: 'Direito Constitucional',
-    })
+    expect(result.current.uncertainDeletions).toEqual([
+      expect.objectContaining({
+        topicoId: 1,
+        descricao: 'Direito Constitucional',
+      }),
+    ])
+    expect(result.current.unverifiedDeletionIds).toEqual([1])
 
     await act(async () => {
-      await expect(result.current.reconcile()).resolves.toMatchObject({
-        id: 1,
-        disciplinaEditalId: 2,
+      await expect(result.current.reconcileDelete(1)).resolves.toEqual({
+        status: 'deleted',
       })
     })
 
@@ -1087,12 +1094,15 @@ describe('useContestTopicMutations', () => {
       ).rejects.toThrow('Failed to fetch')
     })
 
-    expect(result.current.state.status).toBe('uncertain')
+    expect(result.current.uncertainEdits).toHaveLength(1)
 
     await act(async () => {
-      await expect(result.current.reconcile()).resolves.toBeNull()
+      await expect(result.current.reconcileEdit(1)).resolves.toEqual({
+        status: 'missing',
+      })
     })
 
+    expect(result.current.uncertainEdits).toEqual([])
     expect(result.current.state).toMatchObject({ status: 'not-found' })
     expect(result.current.state.message).toMatch(
       /não foi encontrado durante a reconciliação/i,
@@ -1201,7 +1211,7 @@ describe('useContestTopicMutations', () => {
     expect(readStoredDeletions()).toEqual([])
   })
 
-  it('bloqueia uma nova operação enquanto há uma incerta pendente', async () => {
+  it('bloqueia uma nova operação enquanto há um cadastro incerto pendente', async () => {
     const apiGet = vi.fn().mockResolvedValue(topicos)
     const apiPost = vi
       .fn()
@@ -1223,7 +1233,7 @@ describe('useContestTopicMutations', () => {
     expect(result.current.state.status).toBe('uncertain')
 
     await expect(result.current.updateTopic(1, updateRequest)).rejects.toThrow(
-      /reconcilie a operação anterior/i,
+      /reconcilie o cadastro anterior/i,
     )
 
     expect(apiPost).toHaveBeenCalledTimes(1)
@@ -1237,5 +1247,652 @@ describe('useContestTopicMutations', () => {
     await expect(result.current.reconcile()).rejects.toThrow(
       'Não existe uma operação pendente de reconciliação.',
     )
+  })
+})
+
+describe('useContestTopicMutations — exclusão incerta delimitada', () => {
+  const arvore = [
+    ...topicos,
+    {
+      id: 4,
+      disciplinaEditalId: 2,
+      topicoPaiId: 2,
+      descricao: 'Controle concentrado',
+      ordem: 0,
+      status: 'Pendente',
+    },
+    {
+      id: 5,
+      disciplinaEditalId: 2,
+      topicoPaiId: 3,
+      descricao: 'Atos administrativos',
+      ordem: 0,
+      status: 'Pendente',
+    },
+  ]
+
+  function seedDeletion(topicoId, descricao) {
+    const stored = JSON.parse(
+      sessionStorage.getItem(storageKey) ?? '[]',
+    )
+    stored.push({
+      concursoId: 10,
+      disciplinaId: 2,
+      topicoId,
+      descricao,
+      ordem: 0,
+      operation: 'delete',
+      timestamp: Date.now(),
+    })
+    sessionStorage.setItem(storageKey, JSON.stringify(stored))
+  }
+
+  async function makePendingDelete(result, topic) {
+    await act(async () => {
+      await expect(result.current.deleteTopic(topic)).rejects.toThrow()
+    })
+  }
+
+  it('permite cadastrar raiz e subtópico independente e editar independente com exclusão incerta em outro ramo', async () => {
+    const apiDelete = vi
+      .fn()
+      .mockRejectedValue(new TypeError('Failed to fetch'))
+    const apiGet = vi.fn().mockResolvedValue(arvore)
+    const apiPost = vi.fn().mockResolvedValue(createdTopic)
+    const apiPut = vi.fn().mockResolvedValue({ ...arvore[2], ordem: 2 })
+
+    const { result } = renderHook(() =>
+      useContestTopicMutations({
+        concursoId: 10,
+        disciplinaId: 2,
+        topics: arvore,
+        apiGet,
+        apiPost,
+        apiPut,
+        apiDelete,
+      }),
+    )
+
+    await makePendingDelete(result, arvore[0])
+    expect(result.current.uncertainDeletions).toHaveLength(1)
+    expect(result.current.unverifiedDeletionIds).toEqual([])
+
+    await act(async () => {
+      await expect(
+        result.current.createTopic({
+          descricao: 'Novo tópico principal',
+          ordem: 2,
+          topicoPaiId: null,
+          status: 'Pendente',
+        }),
+      ).resolves.toEqual(createdTopic)
+    })
+
+    await act(async () => {
+      await expect(
+        result.current.createTopic({
+          descricao: 'Subtópico independente',
+          ordem: 1,
+          topicoPaiId: 3,
+          status: 'Pendente',
+        }),
+      ).resolves.toEqual(createdTopic)
+    })
+
+    await act(async () => {
+      await expect(
+        result.current.updateTopic(3, {
+          descricao: 'Direito Administrativo',
+          ordem: 2,
+          topicoPaiId: null,
+          status: 'Estudando',
+        }),
+      ).resolves.toMatchObject({ id: 3 })
+    })
+
+    // A pendência anterior continua registrada e visível.
+    expect(result.current.uncertainDeletions).toHaveLength(1)
+    expect(readStoredDeletions()).toHaveLength(1)
+    expect(apiDelete).toHaveBeenCalledTimes(1)
+  })
+
+  it('permite excluir tópico independente com exclusão incerta em outro ramo', async () => {
+    const apiDelete = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValue(undefined)
+    const apiGet = vi.fn().mockResolvedValue(arvore)
+
+    const { result } = renderHook(() =>
+      useContestTopicMutations({
+        concursoId: 10,
+        disciplinaId: 2,
+        topics: arvore,
+        apiGet,
+        apiDelete,
+      }),
+    )
+
+    await makePendingDelete(result, arvore[0])
+
+    await act(async () => {
+      await expect(result.current.deleteTopic(arvore[2])).resolves.toBeUndefined()
+    })
+
+    expect(apiDelete).toHaveBeenCalledTimes(2)
+    expect(result.current.uncertainDeletions).toHaveLength(1)
+  })
+
+  it('bloqueia no hook operações dentro da região protegida e mover para ela', async () => {
+    const apiDelete = vi
+      .fn()
+      .mockRejectedValue(new TypeError('Failed to fetch'))
+    const apiGet = vi.fn().mockResolvedValue(arvore)
+    const apiPost = vi.fn()
+    const apiPut = vi.fn()
+
+    const { result } = renderHook(() =>
+      useContestTopicMutations({
+        concursoId: 10,
+        disciplinaId: 2,
+        topics: arvore,
+        apiGet,
+        apiPost,
+        apiPut,
+        apiDelete,
+      }),
+    )
+
+    await makePendingDelete(result, arvore[0])
+
+    // Cadastrar no pendente e em descendente.
+    await expect(
+      result.current.createTopic({
+        descricao: 'Filho do pendente',
+        ordem: 0,
+        topicoPaiId: 1,
+        status: 'Pendente',
+      }),
+    ).rejects.toThrow(/região de uma exclusão/i)
+    await expect(
+      result.current.createTopic({
+        descricao: 'Filho de descendente',
+        ordem: 0,
+        topicoPaiId: 4,
+        status: 'Pendente',
+      }),
+    ).rejects.toThrow(/região de uma exclusão/i)
+
+    // Editar pendente e descendente.
+    await expect(
+      result.current.updateTopic(1, updateRequest),
+    ).rejects.toThrow(/região de uma exclusão/i)
+    await expect(
+      result.current.updateTopic(2, {
+        descricao: 'Controle de Constitucionalidade',
+        ordem: 0,
+        topicoPaiId: 1,
+        status: 'Estudando',
+      }),
+    ).rejects.toThrow(/região de uma exclusão/i)
+
+    // Mover independente para dentro da região.
+    await expect(
+      result.current.updateTopic(3, {
+        descricao: 'Direito Administrativo',
+        ordem: 0,
+        topicoPaiId: 2,
+        status: 'Pendente',
+      }),
+    ).rejects.toThrow(/região de uma exclusão/i)
+
+    // Excluir pendente ou descendente.
+    await expect(result.current.deleteTopic(arvore[1])).rejects.toThrow(
+      /região de uma exclusão/i,
+    )
+
+    expect(apiPost).not.toHaveBeenCalled()
+    expect(apiPut).not.toHaveBeenCalled()
+    expect(apiDelete).toHaveBeenCalledTimes(1)
+    // Nenhum bloqueio registra incerteza falsa: só a exclusão
+    // original permanece, sem edição incerta criada.
+    expect(
+      result.current.uncertainDeletions.map((d) => d.topicoId),
+    ).toEqual([1])
+    expect(result.current.uncertainEdits).toEqual([])
+    expect(readStoredDeletions()).toHaveLength(1)
+    expect(
+      JSON.parse(
+        sessionStorage.getItem('cadernoatlas:uncertain-topic-edits') ??
+          '[]',
+      ),
+    ).toEqual([])
+  })
+
+  it('bloqueia excluir ancestral cuja cascata alcançaria o tópico pendente', async () => {
+    const apiDelete = vi
+      .fn()
+      .mockRejectedValue(new TypeError('Failed to fetch'))
+    const apiGet = vi.fn().mockResolvedValue(arvore)
+
+    const { result } = renderHook(() =>
+      useContestTopicMutations({
+        concursoId: 10,
+        disciplinaId: 2,
+        topics: arvore,
+        apiGet,
+        apiDelete,
+      }),
+    )
+
+    await makePendingDelete(result, arvore[1])
+
+    await expect(result.current.deleteTopic(arvore[0])).rejects.toThrow(
+      /alcançaria um subtópico/i,
+    )
+    expect(apiDelete).toHaveBeenCalledTimes(1)
+    // O ancestral bloqueado não ganha registro de exclusão incerta.
+    expect(
+      result.current.uncertainDeletions.map((d) => d.topicoId),
+    ).toEqual([2])
+    expect(readStoredDeletions()).toHaveLength(1)
+  })
+
+  it('restaurado após reload exige consultar cada exclusão antes de mutar', async () => {
+    seedDeletion(1, 'Direito Constitucional')
+
+    const apiGet = vi.fn(async (path) =>
+      path === listPath ? arvore : arvore[0],
+    )
+    const apiPost = vi.fn().mockResolvedValue(createdTopic)
+
+    const { result } = renderHook(() =>
+      useContestTopicMutations({
+        concursoId: 10,
+        disciplinaId: 2,
+        topics: arvore,
+        apiGet,
+        apiPost,
+      }),
+    )
+
+    expect(result.current.unverifiedDeletionIds).toEqual([1])
+
+    await expect(
+      result.current.createTopic({
+        descricao: 'Independente',
+        ordem: 2,
+        topicoPaiId: null,
+        status: 'Pendente',
+      }),
+    ).rejects.toThrow(/consulte novamente cada exclusão/i)
+    expect(apiPost).not.toHaveBeenCalled()
+
+    await act(async () => {
+      await expect(result.current.reconcileDelete(1)).resolves.toMatchObject({
+        status: 'exists',
+      })
+    })
+
+    expect(result.current.unverifiedDeletionIds).toEqual([])
+    // GET 200 mantém o registro, sem repetir DELETE.
+    expect(result.current.uncertainDeletions).toHaveLength(1)
+
+    await act(async () => {
+      await expect(
+        result.current.createTopic({
+          descricao: 'Independente',
+          ordem: 2,
+          topicoPaiId: null,
+          status: 'Pendente',
+        }),
+      ).resolves.toEqual(createdTopic)
+    })
+  })
+
+  it('falha de consulta ou de atualização da lista não libera mutações dependentes', async () => {
+    seedDeletion(1, 'Direito Constitucional')
+
+    let listFails = false
+    const apiGet = vi.fn(async (path) => {
+      if (path === listPath) {
+        if (listFails) throw new Error('Falha na lista')
+        return arvore
+      }
+      if (listFails) return arvore[0]
+      throw new Error('Falha ao consultar tópico')
+    })
+    const apiPost = vi.fn().mockResolvedValue(createdTopic)
+
+    const { result } = renderHook(() =>
+      useContestTopicMutations({
+        concursoId: 10,
+        disciplinaId: 2,
+        topics: arvore,
+        apiGet,
+        apiPost,
+      }),
+    )
+
+    await act(async () => {
+      await expect(result.current.reconcileDelete(1)).resolves.toMatchObject({
+        status: 'unavailable',
+      })
+    })
+    expect(result.current.unverifiedDeletionIds).toEqual([1])
+    expect(readStoredDeletions()).toHaveLength(1)
+
+    // Individual 200, mas lista falha: continua sem liberar.
+    listFails = true
+    await act(async () => {
+      await expect(result.current.reconcileDelete(1)).resolves.toMatchObject({
+        status: 'unavailable',
+      })
+    })
+    expect(result.current.unverifiedDeletionIds).toEqual([1])
+
+    await expect(
+      result.current.createTopic({
+        descricao: 'Independente',
+        ordem: 2,
+        topicoPaiId: null,
+        status: 'Pendente',
+      }),
+    ).rejects.toThrow(/consulte novamente cada exclusão/i)
+    expect(apiPost).not.toHaveBeenCalled()
+  })
+
+  it('reconcilia várias exclusões incertas independentemente', async () => {
+    seedDeletion(1, 'Direito Constitucional')
+    seedDeletion(3, 'Direito Administrativo')
+
+    const apiGet = vi.fn(async (path) => {
+      if (path === listPath) return arvore
+      if (path === `${listPath}/1`) {
+        throw new HttpError('Tópico não encontrado.', 404)
+      }
+      return arvore[2]
+    })
+
+    const { result } = renderHook(() =>
+      useContestTopicMutations({
+        concursoId: 10,
+        disciplinaId: 2,
+        topics: arvore,
+        apiGet,
+      }),
+    )
+
+    expect(result.current.uncertainDeletions).toHaveLength(2)
+    expect(result.current.unverifiedDeletionIds).toEqual([1, 3])
+
+    await act(async () => {
+      await expect(result.current.reconcileDelete(1)).resolves.toEqual({
+        status: 'deleted',
+      })
+    })
+
+    // Só o registro correspondente saiu; o outro segue pendente.
+    expect(result.current.uncertainDeletions).toEqual([
+      expect.objectContaining({ topicoId: 3 }),
+    ])
+    expect(result.current.unverifiedDeletionIds).toEqual([3])
+    expect(readStoredDeletions()).toHaveLength(1)
+
+    await act(async () => {
+      await expect(result.current.reconcileDelete(3)).resolves.toMatchObject({
+        status: 'exists',
+      })
+    })
+
+    expect(result.current.uncertainDeletions).toHaveLength(1)
+    expect(result.current.unverifiedDeletionIds).toEqual([])
+  })
+
+  it('edição incerta persiste, não bloqueia independentes e reconcilia sem repetir PUT', async () => {
+    const apiPut = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValue({ ...arvore[2], ordem: 2 })
+    const apiGet = vi.fn().mockResolvedValue(arvore)
+
+    const { result, unmount } = renderHook(() =>
+      useContestTopicMutations({
+        concursoId: 10,
+        disciplinaId: 2,
+        topics: arvore,
+        apiGet,
+        apiPut,
+      }),
+    )
+
+    await act(async () => {
+      await expect(
+        result.current.updateTopic(1, updateRequest, 'Direito Constitucional'),
+      ).rejects.toThrow('Failed to fetch')
+    })
+
+    expect(result.current.uncertainEdits).toEqual([
+      expect.objectContaining({
+        topicoId: 1,
+        requested: updateRequest,
+      }),
+    ])
+    expect(
+      JSON.parse(
+        sessionStorage.getItem('cadernoatlas:uncertain-topic-edits'),
+      ),
+    ).toHaveLength(1)
+
+    // Independente continua editável; o próprio tópico, não.
+    await act(async () => {
+      await expect(
+        result.current.updateTopic(3, {
+          descricao: 'Direito Administrativo',
+          ordem: 2,
+          topicoPaiId: null,
+          status: 'Estudando',
+        }),
+      ).resolves.toMatchObject({ id: 3 })
+    })
+    await expect(
+      result.current.updateTopic(1, updateRequest),
+    ).rejects.toThrow(/edição não reconciliada/i)
+    expect(apiPut).toHaveBeenCalledTimes(2)
+    // O bloqueio não cria um segundo registro de edição incerta.
+    expect(result.current.uncertainEdits).toHaveLength(1)
+
+    unmount()
+
+    // Após reload/remontagem, a edição pendente é restaurada.
+    const apiGetAfterReload = vi.fn().mockResolvedValue(updatedTopic)
+    const second = renderHook(() =>
+      useContestTopicMutations({
+        concursoId: 10,
+        disciplinaId: 2,
+        topics: arvore,
+        apiGet: apiGetAfterReload,
+        apiPut,
+      }),
+    )
+
+    expect(second.result.current.uncertainEdits).toHaveLength(1)
+
+    await act(async () => {
+      await expect(
+        second.result.current.reconcileEdit(1),
+      ).resolves.toMatchObject({ status: 'updated' })
+    })
+
+    expect(second.result.current.uncertainEdits).toEqual([])
+    expect(apiPut).toHaveBeenCalledTimes(2)
+  })
+
+  it('falha da consulta prévia não registra incerteza de PUT/DELETE não enviados', async () => {
+    const apiDelete = vi
+      .fn()
+      .mockRejectedValue(new TypeError('Failed to fetch'))
+    const apiPut = vi.fn()
+    let listFails = false
+    const apiGet = vi.fn(async () => {
+      if (listFails) throw new TypeError('Failed to fetch')
+      return arvore
+    })
+
+    const { result } = renderHook(() =>
+      useContestTopicMutations({
+        concursoId: 10,
+        disciplinaId: 2,
+        topics: arvore,
+        apiGet,
+        apiPut,
+        apiDelete,
+      }),
+    )
+
+    await makePendingDelete(result, arvore[0])
+    listFails = true
+
+    await act(async () => {
+      await expect(
+        result.current.updateTopic(3, {
+          descricao: 'Direito Administrativo',
+          ordem: 2,
+          topicoPaiId: null,
+          status: 'Estudando',
+        }),
+      ).rejects.toThrow('Failed to fetch')
+    })
+    await act(async () => {
+      await expect(result.current.deleteTopic(arvore[2])).rejects.toThrow(
+        'Failed to fetch',
+      )
+    })
+
+    expect(apiPut).not.toHaveBeenCalled()
+    expect(apiDelete).toHaveBeenCalledTimes(1)
+    expect(result.current.uncertainEdits).toEqual([])
+    expect(
+      result.current.uncertainDeletions.map((d) => d.topicoId),
+    ).toEqual([1])
+    expect(result.current.state).toMatchObject({
+      status: 'error',
+      mode: 'delete',
+    })
+  })
+
+  it('reconciliar exclusão não sobrescreve sync-failed do cadastro', async () => {
+    const apiDelete = vi
+      .fn()
+      .mockRejectedValue(new TypeError('Failed to fetch'))
+    const apiPost = vi.fn().mockResolvedValue(createdTopic)
+    let listCalls = 0
+    const apiGet = vi.fn(async (path) => {
+      if (path !== listPath) {
+        throw new HttpError('Tópico não encontrado.', 404)
+      }
+      listCalls += 1
+      // 1ª: lista inicial do cadastro; 2ª: refresh pós-POST falha.
+      if (listCalls === 2) throw new Error('Falha ao atualizar lista')
+      return arvore
+    })
+
+    const { result } = renderHook(() =>
+      useContestTopicMutations({
+        concursoId: 10,
+        disciplinaId: 2,
+        topics: arvore,
+        apiGet,
+        apiPost,
+        apiDelete,
+      }),
+    )
+
+    await makePendingDelete(result, arvore[0])
+
+    await act(async () => {
+      await expect(
+        result.current.createTopic({
+          descricao: 'Novo tópico principal',
+          ordem: 2,
+          topicoPaiId: null,
+          status: 'Pendente',
+        }),
+      ).rejects.toThrow()
+    })
+    expect(result.current.state).toMatchObject({
+      status: 'sync-failed',
+      mode: 'create',
+    })
+
+    await act(async () => {
+      await expect(result.current.reconcileDelete(1)).resolves.toEqual({
+        status: 'deleted',
+      })
+    })
+
+    // Registro limpo, mas o aviso de sincronização do cadastro
+    // permanece: o formulário confirmado não reabilita.
+    expect(result.current.uncertainDeletions).toEqual([])
+    expect(result.current.state).toMatchObject({
+      status: 'sync-failed',
+      mode: 'create',
+    })
+    expect(apiPost).toHaveBeenCalledTimes(1)
+  })
+
+  it('reconciliar edição não sobrescreve cadastro incerto', async () => {
+    const apiPut = vi
+      .fn()
+      .mockRejectedValue(new TypeError('Failed to fetch'))
+    const apiPost = vi
+      .fn()
+      .mockRejectedValue(new TypeError('Failed to fetch'))
+    const apiGet = vi.fn(async (path) =>
+      path === listPath ? arvore : updatedTopic,
+    )
+
+    const { result } = renderHook(() =>
+      useContestTopicMutations({
+        concursoId: 10,
+        disciplinaId: 2,
+        topics: arvore,
+        apiGet,
+        apiPost,
+        apiPut,
+      }),
+    )
+
+    await act(async () => {
+      await expect(
+        result.current.updateTopic(1, updateRequest, 'Direito Constitucional'),
+      ).rejects.toThrow('Failed to fetch')
+    })
+    expect(result.current.uncertainEdits).toHaveLength(1)
+
+    await act(async () => {
+      await expect(
+        result.current.createTopic({
+          descricao: 'Novo tópico principal',
+          ordem: 2,
+          topicoPaiId: null,
+          status: 'Pendente',
+        }),
+      ).rejects.toThrow()
+    })
+    expect(result.current.state.status).toBe('uncertain')
+
+    await act(async () => {
+      await expect(result.current.reconcileEdit(1)).resolves.toMatchObject({
+        status: 'updated',
+      })
+    })
+
+    // Edição reconciliada e limpa, mas o cadastro incerto continua
+    // visível e reconciliável, sem beco sem saída.
+    expect(result.current.uncertainEdits).toEqual([])
+    expect(result.current.state.status).toBe('uncertain')
+    expect(apiPut).toHaveBeenCalledTimes(1)
+    expect(apiPost).toHaveBeenCalledTimes(1)
   })
 })

@@ -157,3 +157,25 @@ export function suggestTopicOrdem(
 
   return Math.min(Math.max(...siblingOrdens) + 1, MAX_INT32)
 }
+
+// Região da árvore protegida por exclusões incertas pendentes: cada
+// tópico cuja exclusão não foi confirmada e todos os seus
+// descendentes atuais, na união de todos os registros pendentes.
+// Operações sobre essa região são bloqueadas porque a cascata do
+// DELETE original ainda pode ser aplicada pelo servidor.
+export function collectProtectedTopicIds(
+  topics: ConcursoTopico[],
+  pendingTopicIds: Iterable<number>,
+): Set<number> {
+  const protectedIds = new Set<number>()
+
+  for (const topicId of pendingTopicIds) {
+    protectedIds.add(topicId)
+
+    for (const descendantId of collectDescendantIds(topics, topicId)) {
+      protectedIds.add(descendantId)
+    }
+  }
+
+  return protectedIds
+}
