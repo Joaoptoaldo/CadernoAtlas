@@ -73,6 +73,9 @@ function makeMutations(overrides = {}) {
     uncertainDeletions: [],
     deleteReconciliationResults: {},
     deleteResolutionInProgress: null,
+    uncertainEdits: [],
+    editReconciliationResults: {},
+    editResolutionInProgress: null,
     createDiscipline: vi.fn().mockResolvedValue(undefined),
     updateDiscipline: vi.fn().mockResolvedValue(undefined),
     deleteDiscipline: vi.fn().mockResolvedValue(undefined),
@@ -86,6 +89,15 @@ function makeMutations(overrides = {}) {
     retryDeleteAfterUncertain: vi
       .fn()
       .mockResolvedValue({ status: 'deleted' }),
+    reconcileEdit: vi
+      .fn()
+      .mockResolvedValue({ status: 'unavailable', message: 'Falha.' }),
+    keepCurrentDisciplineAfterUncertainEdit: vi
+      .fn()
+      .mockResolvedValue({ status: 'kept', discipline: disciplinas[0] }),
+    retryEditAfterUncertainOutcome: vi
+      .fn()
+      .mockResolvedValue({ status: 'updated', discipline: disciplinas[0] }),
     acceptPossibleMatch: vi.fn().mockReturnValue(null),
     reset: vi.fn(),
     ...overrides,
@@ -98,6 +110,15 @@ const uncertainDeletion = {
   disciplineName: 'Direito Constitucional',
   ordem: 0,
   operation: 'delete',
+  timestamp: 1_700_000_000_000,
+}
+
+const uncertainEdit = {
+  concursoId: 10,
+  disciplineId: 1,
+  disciplineName: 'Direito Constitucional',
+  requested: { nome: 'Direito Constitucional Atualizado', ordem: 5 },
+  operation: 'edit',
   timestamp: 1_700_000_000_000,
 }
 
@@ -471,10 +492,11 @@ describe('ContestDisciplinesPanel', () => {
     )
 
     await waitFor(() => {
-      expect(mutations.updateDiscipline).toHaveBeenCalledWith(1, {
-        nome: 'Direito Penal',
-        ordem: 0,
-      })
+      expect(mutations.updateDiscipline).toHaveBeenCalledWith(
+        1,
+        { nome: 'Direito Penal', ordem: 0 },
+        'Direito Constitucional',
+      )
     })
 
     await waitFor(() => {
@@ -1083,10 +1105,11 @@ describe('ContestDisciplinesPanel', () => {
     fireEvent.click(form.getByRole('button', { name: 'Salvar alterações' }))
 
     await waitFor(() => {
-      expect(mutations.updateDiscipline).toHaveBeenCalledWith(2, {
-        nome: 'Língua Portuguesa Atualizada',
-        ordem: 1,
-      })
+      expect(mutations.updateDiscipline).toHaveBeenCalledWith(
+        2,
+        { nome: 'Língua Portuguesa Atualizada', ordem: 1 },
+        'Língua Portuguesa',
+      )
     })
 
     expect(
@@ -1453,4 +1476,257 @@ describe('ContestDisciplinesPanel', () => {
     ).toBeInTheDocument()
   })
 
+})
+
+describe('ContestDisciplinesPanel — edições incertas', () => {
+  it('aviso de edição incerta protege só a disciplina pendente e cadastro segue livre', () => {
+    renderPanel({
+      mutations: makeMutations({ uncertainEdits: [uncertainEdit] }),
+    })
+
+    expect(
+      screen.getByText('Resultado da edição ainda não confirmado'),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/Valores enviados: “Direito Constitucional Atualizado”, ordem 5/),
+    ).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'Editar' })[0]).toBeDisabled()
+    expect(screen.getAllByRole('button', { name: 'Excluir' })[0]).toBeDisabled()
+    expect(screen.getAllByRole('button', { name: 'Editar' })[1]).toBeEnabled()
+    expect(screen.getAllByRole('button', { name: 'Excluir' })[1]).toBeEnabled()
+    expect(
+      screen.getByRole('button', { name: 'Cadastrar disciplina' }),
+    ).toBeEnabled()
+    expect(
+      screen.getByRole('button', { name: 'Voltar ao concurso' }),
+    ).toBeEnabled()
+    expect(
+      screen.getByRole('button', {
+        name: 'Consultar novamente a edição de Direito Constitucional',
+      }),
+    ).toBeEnabled()
+  })
+
+  it('dados diferentes mostram atuais vs enviados, ressalva e decisões com confirmação', async () => {
+    const { mutations, onRetry } = renderPanel({
+      mutations: makeMutations({
+        uncertainEdits: [uncertainEdit],
+        editReconciliationResults: {
+          1: { status: 'different', discipline: disciplinas[0] },
+        },
+      }),
+    })
+
+    expect(
+      screen.getByText(/valores diferentes dos enviados: “Direito Constitucional”, ordem 0/),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/não garante que a requisição de edição anterior/i),
+    ).toBeInTheDocument()
+
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Usar dados atuais de Direito Constitucional',
+      }),
+    )
+
+    const keepDialog = screen.getByRole('dialog', {
+      name: 'Usar dados atuais',
+    })
+    expect(
+      within(keepDialog).getByText(/não pode ser cancelada retroativamente/i),
+    ).toBeInTheDocument()
+    expect(
+      mutations.keepCurrentDisciplineAfterUncertainEdit,
+    ).not.toHaveBeenCalled()
+
+    fireEvent.click(
+      within(keepDialog).getByRole('button', { name: 'Usar dados atuais' }),
+    )
+
+    await waitFor(() => {
+      expect(
+        mutations.keepCurrentDisciplineAfterUncertainEdit,
+      ).toHaveBeenCalledWith(1)
+    })
+    expect(onRetry).toHaveBeenCalled()
+  })
+
+  it('reaplicar exige confirmação com valores enviados e atuais', async () => {
+    const { mutations, onRetry } = renderPanel({
+      mutations: makeMutations({
+        uncertainEdits: [uncertainEdit],
+        editReconciliationResults: {
+          1: { status: 'different', discipline: disciplinas[0] },
+        },
+      }),
+    })
+
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Reaplicar alterações de Direito Constitucional',
+      }),
+    )
+
+    const dialog = screen.getByRole('dialog', {
+      name: 'Reaplicar alterações',
+    })
+    expect(
+      within(dialog).getByText(/Direito Constitucional Atualizado.*ordem 5/),
+    ).toBeInTheDocument()
+    expect(
+      within(dialog).getByText(/dados atuais: “Direito Constitucional”, ordem 0/),
+    ).toBeInTheDocument()
+    expect(mutations.retryEditAfterUncertainOutcome).not.toHaveBeenCalled()
+
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: 'Reaplicar alterações' }),
+    )
+
+    await waitFor(() => {
+      expect(mutations.retryEditAfterUncertainOutcome).toHaveBeenCalledWith(1)
+    })
+    expect(onRetry).toHaveBeenCalled()
+  })
+
+  it('consultar que resolve atualiza a lista e fecha só o formulário da mesma disciplina', async () => {
+    const mutations = makeMutations({
+      uncertainEdits: [uncertainEdit],
+      reconcileEdit: vi
+        .fn()
+        .mockResolvedValue({ status: 'missing' }),
+    })
+    const { onRetry } = renderPanel({ mutations })
+
+    // Formulário de outra disciplina aberto: não fecha.
+    openEditForm(1)
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Consultar novamente a edição de Direito Constitucional',
+      }),
+    )
+
+    await waitFor(() => {
+      expect(mutations.reconcileEdit).toHaveBeenCalledWith(1)
+    })
+    expect(
+      screen.getByRole('form', { name: 'Formulário de edição de disciplina' }),
+    ).toBeInTheDocument()
+    expect(onRetry).toHaveBeenCalled()
+  })
+
+  it('várias edições incertas têm avisos e indicadores independentes', () => {
+    const anotherEdit = {
+      ...uncertainEdit,
+      disciplineId: 2,
+      disciplineName: 'Língua Portuguesa',
+      requested: { nome: 'Língua Portuguesa Atualizada', ordem: 1 },
+    }
+    renderPanel({
+      mutations: makeMutations({
+        uncertainEdits: [uncertainEdit, anotherEdit],
+        editResolutionInProgress: { disciplineId: 2, action: 'reconcile' },
+        isReconciling: true,
+      }),
+    })
+
+    expect(
+      screen.getAllByText('Resultado da edição ainda não confirmado'),
+    ).toHaveLength(2)
+    expect(
+      screen.getByRole('button', {
+        name: 'Consultar novamente a edição de Direito Constitucional',
+      }),
+    ).toHaveTextContent('Consultar novamente')
+    expect(
+      screen.getByRole('button', {
+        name: 'Consultar novamente a edição de Língua Portuguesa',
+      }),
+    ).toHaveTextContent('Consultando...')
+  })
+
+  it('formulário da disciplina pendente fica protegido, cancelável e voltar libera após cancelar', async () => {
+    const mutations = makeMutations()
+    const { onBack, rerender } = renderPanel({ mutations })
+
+    const form = openEditForm(0)
+    fireEvent.change(form.getByLabelText('Nome da disciplina'), {
+      target: { value: 'Direito Constitucional Atualizado' },
+    })
+
+    // PUT incerto: painel rerenderiza com a pendência persistida e
+    // estado global ocioso.
+    mocks.useContestDisciplineMutations.mockReturnValue(
+      makeMutations({ uncertainEdits: [uncertainEdit] }),
+    )
+    rerender(<ContestDisciplinesPanel contest={contest} onBack={onBack} />)
+
+    const protectedForm = within(
+      screen.getByRole('form', {
+        name: 'Formulário de edição de disciplina',
+      }),
+    )
+    expect(protectedForm.getByLabelText('Nome da disciplina')).toBeDisabled()
+    expect(
+      protectedForm.getByRole('button', { name: 'Salvar alterações' }),
+    ).toBeDisabled()
+    expect(
+      protectedForm.getByRole('button', { name: 'Cancelar' }),
+    ).toBeEnabled()
+    // Aviso da coleção + aviso dentro do formulário protegido.
+    expect(
+      screen.getAllByText('Resultado da edição ainda não confirmado'),
+    ).toHaveLength(2)
+
+    fireEvent.click(
+      protectedForm.getByRole('button', { name: 'Cancelar' }),
+    )
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('form', {
+          name: 'Formulário de edição de disciplina',
+        }),
+      ).not.toBeInTheDocument()
+    })
+    // Pendência permanece e voltar ao concurso está liberado.
+    expect(
+      screen.getByText('Resultado da edição ainda não confirmado'),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Voltar ao concurso' }),
+    ).toBeEnabled()
+  })
+
+  it('decisões de edição esperam sync-failed global, consultar liberado', () => {
+    renderPanel({
+      mutations: makeMutations({
+        state: {
+          status: 'sync-failed',
+          mode: 'create',
+          message: 'A lista não pôde ser atualizada.',
+        },
+        uncertainEdits: [uncertainEdit],
+        editReconciliationResults: {
+          1: { status: 'different', discipline: disciplinas[0] },
+        },
+      }),
+    })
+
+    expect(
+      screen.getByRole('button', {
+        name: 'Usar dados atuais de Direito Constitucional',
+      }),
+    ).toBeDisabled()
+    expect(
+      screen.getByRole('button', {
+        name: 'Reaplicar alterações de Direito Constitucional',
+      }),
+    ).toBeDisabled()
+    expect(
+      screen.getByRole('button', {
+        name: 'Consultar novamente a edição de Direito Constitucional',
+      }),
+    ).toBeEnabled()
+  })
 })

@@ -12,6 +12,7 @@ import type {
 import { useContestDisciplines } from './useContestDisciplines'
 import { useContestDisciplineMutations } from './useContestDisciplineMutations'
 import type { UncertainDisciplineDeletion } from './useContestDisciplineUncertainDeletions'
+import type { UncertainDisciplineEdit } from './useContestDisciplineUncertainEdits'
 
 const MAX_INT32 = 2_147_483_647
 
@@ -45,12 +46,17 @@ export default function ContestDisciplinesPanel({
     useState<UncertainDisciplineDeletion | null>(null)
   const [retryDeleteTarget, setRetryDeleteTarget] =
     useState<UncertainDisciplineDeletion | null>(null)
+  const [keepCurrentTarget, setKeepCurrentTarget] =
+    useState<UncertainDisciplineEdit | null>(null)
+  const [retryEditTarget, setRetryEditTarget] =
+    useState<UncertainDisciplineEdit | null>(null)
 
   const mutationState = mutations.state
-  // Cadastro/edição incertos vivem no estado global e continuam
-  // exigindo que o usuário permaneça no painel. Exclusões incertas
-  // são persistidas em sessionStorage, restauradas ao reabrir esta
-  // sub-visão e acompanhadas pela coleção própria do hook.
+  // O cadastro incerto vive no estado global e continua exigindo
+  // que o usuário permaneça no painel. Edições e exclusões
+  // incertas são persistidas em sessionStorage, restauradas ao
+  // reabrir esta sub-visão e acompanhadas pelas coleções próprias
+  // do hook, bloqueando somente a disciplina pendente.
   const outcomeUnknown = mutationState.status === 'uncertain'
   const syncFailed = mutationState.status === 'sync-failed'
   const notFound = mutationState.status === 'not-found'
@@ -73,8 +79,18 @@ export default function ContestDisciplinesPanel({
     )
   }
 
+  function hasUncertainEdit(disciplineId: number): boolean {
+    return mutations.uncertainEdits.some(
+      (edit) => edit.disciplineId === disciplineId,
+    )
+  }
+
   function editDeleteBlockedFor(disciplineId: number): boolean {
-    return globalBlocked || hasUncertainDelete(disciplineId)
+    return (
+      globalBlocked ||
+      hasUncertainDelete(disciplineId) ||
+      hasUncertainEdit(disciplineId)
+    )
   }
 
   // Ordem inicial sugerida para um novo cadastro: maior ordem
@@ -130,7 +146,11 @@ export default function ContestDisciplinesPanel({
       if (formMode === 'create') {
         await mutations.createDiscipline(request)
       } else if (formMode === 'edit' && editingDiscipline) {
-        await mutations.updateDiscipline(editingDiscipline.id, request)
+        await mutations.updateDiscipline(
+          editingDiscipline.id,
+          request,
+          editingDiscipline.nome,
+        )
       } else {
         throw new Error('Não foi possível identificar a operação solicitada.')
       }
@@ -228,6 +248,75 @@ export default function ContestDisciplinesPanel({
     }
   }
 
+  // Atualiza a lista após resolver uma edição, fechando o
+  // formulário somente se ele for da mesma disciplina e sem tocar
+  // outras pendências. Com sync-failed/not-found global ativo, a
+  // atualização fica para o botão do aviso global.
+  function refreshAfterEditResolution(disciplineId: number): void {
+    if (formMode === 'edit' && editingDiscipline?.id === disciplineId) {
+      setFormMode(null)
+      setEditingDiscipline(null)
+    }
+
+    if (syncFailed || notFound) return
+
+    retry()
+  }
+
+  async function handleReconcileEdit(
+    disciplineId: number,
+  ): Promise<void> {
+    try {
+      const result = await mutations.reconcileEdit(disciplineId)
+
+      if (result.status === 'updated' || result.status === 'missing') {
+        refreshAfterEditResolution(disciplineId)
+      }
+    } catch {
+      // Pré-condição não atendida; falhas de consulta ficam no
+      // resultado do aviso.
+    }
+  }
+
+  async function handleConfirmKeepCurrent(): Promise<void> {
+    if (!keepCurrentTarget) return
+
+    try {
+      const result =
+        await mutations.keepCurrentDisciplineAfterUncertainEdit(
+          keepCurrentTarget.disciplineId,
+        )
+
+      setKeepCurrentTarget(null)
+
+      if (result.status !== 'unavailable') {
+        refreshAfterEditResolution(keepCurrentTarget.disciplineId)
+      }
+    } catch {
+      setKeepCurrentTarget(null)
+    }
+  }
+
+  async function handleConfirmRetryEdit(): Promise<void> {
+    if (!retryEditTarget) return
+
+    try {
+      const result = await mutations.retryEditAfterUncertainOutcome(
+        retryEditTarget.disciplineId,
+      )
+
+      setRetryEditTarget(null)
+
+      if (result.status !== 'unavailable') {
+        refreshAfterEditResolution(retryEditTarget.disciplineId)
+      }
+    } catch {
+      // MutationSyncError já está no aviso global; pré-condição não
+      // atendida mantém pendência e aviso.
+      setRetryEditTarget(null)
+    }
+  }
+
   function handleAcceptPossibleMatch(): ConcursoDisciplina | null {
     const discipline = mutations.acceptPossibleMatch()
 
@@ -298,6 +387,14 @@ export default function ContestDisciplinesPanel({
   const retryDeleteCurrent =
     retryDeleteResult?.status === 'exists'
       ? retryDeleteResult.discipline
+      : null
+
+  const retryEditResult = retryEditTarget
+    ? mutations.editReconciliationResults[retryEditTarget.disciplineId]
+    : undefined
+  const retryEditCurrent =
+    retryEditResult?.status === 'different'
+      ? retryEditResult.discipline
       : null
 
   return (
@@ -491,6 +588,102 @@ export default function ContestDisciplinesPanel({
         )
       })}
 
+      {mutations.uncertainEdits.map((edit) => {
+        const result =
+          mutations.editReconciliationResults[edit.disciplineId]
+        const resolution =
+          mutations.editResolutionInProgress?.disciplineId ===
+          edit.disciplineId
+            ? mutations.editResolutionInProgress.action
+            : null
+        const resolutionBlocked =
+          mutations.isSubmitting || mutations.isReconciling
+        // Decidir espera sync-failed/not-found/cadastro incerto,
+        // como na exclusão; consultar continua liberado.
+        const resolutionDecisionBlocked =
+          resolutionBlocked || outcomeUnknown || syncFailed || notFound
+
+        return (
+          <div
+            className="contest-management-uncertain"
+            role="alert"
+            key={edit.disciplineId}
+          >
+            <strong>Resultado da edição ainda não confirmado</strong>
+            <p>
+              Edição de “{edit.disciplineName}” não confirmada.
+              Somente esta disciplina está protegida: as demais podem
+              ser cadastradas, editadas e excluídas normalmente.
+            </p>
+            <p>
+              Valores enviados: “{edit.requested.nome}”, ordem{' '}
+              {edit.requested.ordem}.
+            </p>
+
+            {result?.status === 'unavailable' && <p>{result.message}</p>}
+
+            {result?.status === 'different' && (
+              <>
+                <p>
+                  A consulta encontrou valores diferentes dos
+                  enviados: “{result.discipline.nome}”, ordem{' '}
+                  {result.discipline.ordem}. Esses são os dados no
+                  momento da consulta; isso não garante que a
+                  requisição de edição anterior não possa ser
+                  concluída depois. Decida explicitamente como
+                  resolver.
+                </p>
+
+                <button
+                  className="button button-primary"
+                  type="button"
+                  disabled={resolutionDecisionBlocked}
+                  aria-label={`Usar dados atuais de ${edit.disciplineName}`}
+                  onClick={() => setKeepCurrentTarget(edit)}
+                >
+                  {resolution === 'keep'
+                    ? 'Mantendo...'
+                    : 'Usar dados atuais do servidor'}
+                </button>
+
+                <button
+                  className="button button-primary"
+                  type="button"
+                  disabled={resolutionDecisionBlocked}
+                  aria-label={`Reaplicar alterações de ${edit.disciplineName}`}
+                  onClick={() => setRetryEditTarget(edit)}
+                >
+                  {resolution === 'retry'
+                    ? 'Reaplicando...'
+                    : 'Reaplicar minhas alterações'}
+                </button>
+              </>
+            )}
+
+            <button
+              className="button button-primary"
+              type="button"
+              disabled={resolutionBlocked}
+              aria-label={`Consultar novamente a edição de ${edit.disciplineName}`}
+              onClick={() =>
+                void handleReconcileEdit(edit.disciplineId)
+              }
+            >
+              {resolution === 'reconcile'
+                ? 'Consultando...'
+                : 'Consultar novamente'}
+            </button>
+
+            <p className="contest-management-form-note">
+              A edição permanece pendente nesta aba enquanto não for
+              resolvida, inclusive se a página for recarregada. Não
+              repita a edição automaticamente: ela pode já ter sido
+              aplicada no servidor.
+            </p>
+          </div>
+        )
+      })}
+
       {formMode !== null && (
         <ContestDisciplineForm
           key={
@@ -508,6 +701,11 @@ export default function ContestDisciplinesPanel({
               : { nome: '', ordem: suggestedOrdem }
           }
           mutationState={mutationState}
+          isEditOutcomeUnknown={
+            formMode === 'edit' &&
+            editingDiscipline !== null &&
+            hasUncertainEdit(editingDiscipline.id)
+          }
           isReconciling={mutations.isReconciling}
           isListReady={!listNotReady}
           onSubmit={handleSubmit}
@@ -646,6 +844,40 @@ export default function ContestDisciplinesPanel({
         onConfirm={() => void handleConfirmRetryDelete()}
         onCancel={() => {
           if (!mutations.isSubmitting) setRetryDeleteTarget(null)
+        }}
+        busy={mutations.isSubmitting}
+      />
+
+      <ConfirmActionModal
+        open={keepCurrentTarget !== null}
+        title="Usar dados atuais"
+        message={
+          keepCurrentTarget
+            ? `Usar os dados atuais de “${keepCurrentTarget.disciplineName}” e descartar a alteração enviada (“${keepCurrentTarget.requested.nome}”, ordem ${keepCurrentTarget.requested.ordem})? A alteração anterior não foi confirmada e não pode ser cancelada retroativamente: ela ainda pode ser concluída depois. Uma nova consulta será feita antes de remover a pendência.`
+            : ''
+        }
+        confirmLabel="Usar dados atuais"
+        confirmVariant="primary"
+        onConfirm={() => void handleConfirmKeepCurrent()}
+        onCancel={() => {
+          if (!mutations.isReconciling) setKeepCurrentTarget(null)
+        }}
+        busy={mutations.isReconciling}
+      />
+
+      <ConfirmActionModal
+        open={retryEditTarget !== null}
+        title="Reaplicar alterações"
+        message={
+          retryEditTarget
+            ? `Reaplicar as alterações em “${retryEditTarget.disciplineName}”: “${retryEditTarget.requested.nome}”, ordem ${retryEditTarget.requested.ordem}${retryEditCurrent ? ` (dados atuais: “${retryEditCurrent.nome}”, ordem ${retryEditCurrent.ordem})` : ''}? Uma nova consulta será feita antes de enviar, e no máximo uma nova tentativa será enviada.`
+            : ''
+        }
+        confirmLabel="Reaplicar alterações"
+        confirmVariant="primary"
+        onConfirm={() => void handleConfirmRetryEdit()}
+        onCancel={() => {
+          if (!mutations.isSubmitting) setRetryEditTarget(null)
         }}
         busy={mutations.isSubmitting}
       />
