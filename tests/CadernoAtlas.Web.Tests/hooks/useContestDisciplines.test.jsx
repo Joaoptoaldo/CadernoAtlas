@@ -1,286 +1,64 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { HttpError } from '../../../src/CadernoAtlas.Web/src/apiClient'
-import { useContestDisciplines } from '../../../src/CadernoAtlas.Web/src/features/contest-disciplines/useContestDisciplines'
+import { useContestDisciplines as useDisciplines } from '../../../src/CadernoAtlas.Web/src/features/contest-disciplines/useContestDisciplines'
 
 afterEach(() => vi.clearAllMocks())
-
-const disciplinas = [
-  { id: 1, concursoId: 10, nome: 'Direito Constitucional', ordem: 0 },
-  { id: 2, concursoId: 10, nome: 'Língua Portuguesa', ordem: 1 },
-  { id: 3, concursoId: 10, nome: 'Raciocínio Lógico', ordem: 2 },
-]
-
+const L = '/api/concursos/10/disciplinas'
+const D = ['Constitucional', 'Português']
+  .map((nome, i) => ({ id: i + 1, concursoId: 10, nome, ordem: i }))
+const setup = (get, concursoId = 10, active = true) =>
+  renderHook(() => useDisciplines({ concursoId, active, apiGet: get })).result
+const st = (r) => r.current.state
+const until = (r, status) => waitFor(() => expect(st(r).status).toBe(status))
+const retry = (r) => act(() => r.current.retry())
+// GET pendente: guarda path/signal/resolve de cada chamada.
+const deferredGet = () => {
+  const pending = []; const get = vi.fn((path, signal) => new Promise((resolve) => pending.push({ path, signal, resolve })))
+  return { get, pending }
+}
 describe('useContestDisciplines', () => {
-  it('não consulta a API sem um concurso selecionado', () => {
-    const apiGet = vi.fn()
-
-    const { result } = renderHook(() =>
-      useContestDisciplines({ concursoId: null, active: true, apiGet }),
-    )
-
-    expect(apiGet).not.toHaveBeenCalled()
-    expect(result.current.state.status).toBe('loading')
-    expect(result.current.state.data).toBeNull()
+  // Linhas: nome, resposta, status, data, error, [concursoId, active] opcional.
+  it.each([
+    ['não consulta: sem concurso selecionado', undefined, 'loading', null, null, [null, true]],
+    ['não consulta: visão inativa', undefined, 'loading', null, null, [10, false]],
+    ['consulta o concurso selecionado', D, 'success', D, null],
+    ['lista vazia', [], 'success', [], null],
+    ['erro de consulta', new Error('Falha de rede'), 'error', null, 'Falha de rede'],
+    ['concurso inexistente é erro, não lista vazia', new HttpError('Concurso não encontrado.', 404), 'error', null,
+      'O concurso selecionado não foi encontrado. Verifique a lista de concursos e tente novamente.'],
+    ['resposta que não é lista é rejeitada', null, 'error', null, 'A API retornou uma lista inválida de disciplinas.'],
+  ])('%s', async (_n, response, status, data, error, args) => {
+    const get = vi.fn(() => (response instanceof Error ? Promise.reject(response) : Promise.resolve(response))); const r = setup(get, ...(args ?? []))
+    expect(st(r).status).toBe('loading')
+    if (status === 'loading') { expect(get).not.toHaveBeenCalled(); expect(st(r).data).toBeNull(); return }
+    await until(r, status); expect(get).toHaveBeenCalledWith(L, expect.any(AbortSignal)); expect(st(r).data).toEqual(data); expect(st(r).error).toBe(error)
   })
-
-  it('não consulta a API enquanto a visão está inativa', () => {
-    const apiGet = vi.fn()
-
-    renderHook(() =>
-      useContestDisciplines({ concursoId: 10, active: false, apiGet }),
-    )
-
-    expect(apiGet).not.toHaveBeenCalled()
-  })
-
-  it('consulta as disciplinas do concurso selecionado', async () => {
-    const apiGet = vi.fn().mockResolvedValue(disciplinas)
-
-    const { result } = renderHook(() =>
-      useContestDisciplines({ concursoId: 10, active: true, apiGet }),
-    )
-
-    expect(result.current.state.status).toBe('loading')
-
-    await waitFor(() => {
-      expect(result.current.state.status).toBe('success')
-    })
-
-    expect(apiGet).toHaveBeenCalledWith(
-      '/api/concursos/10/disciplinas',
-      expect.any(AbortSignal),
-    )
-
-    expect(result.current.state.data).toEqual(disciplinas)
-  })
-
-  it('apresenta lista vazia quando o concurso não tem disciplinas', async () => {
-    const apiGet = vi.fn().mockResolvedValue([])
-
-    const { result } = renderHook(() =>
-      useContestDisciplines({ concursoId: 10, active: true, apiGet }),
-    )
-
-    await waitFor(() => {
-      expect(result.current.state.status).toBe('success')
-    })
-
-    expect(result.current.state.data).toEqual([])
-  })
-
-  it('apresenta erro quando a consulta falha', async () => {
-    const apiGet = vi.fn().mockRejectedValue(new Error('Falha de rede'))
-
-    const { result } = renderHook(() =>
-      useContestDisciplines({ concursoId: 10, active: true, apiGet }),
-    )
-
-    await waitFor(() => {
-      expect(result.current.state.status).toBe('error')
-    })
-
-    expect(result.current.state.error).toBe('Falha de rede')
-  })
-
-  it('trata o concurso inexistente como erro, não como lista vazia', async () => {
-    const apiGet = vi
-      .fn()
-      .mockRejectedValue(new HttpError('Concurso não encontrado.', 404))
-
-    const { result } = renderHook(() =>
-      useContestDisciplines({ concursoId: 99, active: true, apiGet }),
-    )
-
-    await waitFor(() => {
-      expect(result.current.state.status).toBe('error')
-    })
-
-    expect(result.current.state.error).toBe(
-      'O concurso selecionado não foi encontrado. Verifique a lista de concursos e tente novamente.',
-    )
-    expect(result.current.state.data).toBeNull()
-  })
-
-  it('permite repetir a consulta depois de uma falha', async () => {
-    const apiGet = vi
-      .fn()
-      .mockRejectedValueOnce(new Error('Falha de rede'))
-      .mockResolvedValueOnce(disciplinas)
-
-    const { result } = renderHook(() =>
-      useContestDisciplines({ concursoId: 10, active: true, apiGet }),
-    )
-
-    await waitFor(() => {
-      expect(result.current.state.status).toBe('error')
-    })
-
-    act(() => result.current.retry())
-
-    expect(result.current.state.status).toBe('loading')
-
-    await waitFor(() => {
-      expect(result.current.state.status).toBe('success')
-    })
-
-    expect(apiGet).toHaveBeenCalledTimes(2)
-    expect(result.current.state.data).toEqual(disciplinas)
-  })
-
-  it('preserva os dados anteriores durante uma nova consulta do mesmo concurso', async () => {
-    const apiGet = vi
-      .fn()
-      .mockResolvedValueOnce(disciplinas)
-      .mockRejectedValueOnce(new Error('Falha ao atualizar'))
-
-    const { result } = renderHook(() =>
-      useContestDisciplines({ concursoId: 10, active: true, apiGet }),
-    )
-
-    await waitFor(() => {
-      expect(result.current.state.status).toBe('success')
-    })
-
-    act(() => result.current.retry())
-
-    expect(result.current.state.status).toBe('loading')
-    expect(result.current.state.data).toEqual(disciplinas)
-
-    await waitFor(() => {
-      expect(result.current.state.status).toBe('error')
-    })
-
-    expect(result.current.state.data).toEqual(disciplinas)
-  })
-
-  it('rejeita uma resposta que não seja uma lista', async () => {
-    const apiGet = vi.fn().mockResolvedValue(null)
-
-    const { result } = renderHook(() =>
-      useContestDisciplines({ concursoId: 10, active: true, apiGet }),
-    )
-
-    await waitFor(() => {
-      expect(result.current.state.status).toBe('error')
-    })
-
-    expect(result.current.state.error).toBe(
-      'A API retornou uma lista inválida de disciplinas.',
-    )
-  })
-
-  it('não exibe as disciplinas de outro concurso ao trocar de concurso', async () => {
-    const outrasDisciplinas = [
-      { id: 4, concursoId: 20, nome: 'Direito Administrativo', ordem: 0 },
-    ]
-
-    const apiGet = vi
-      .fn()
-      .mockResolvedValueOnce(disciplinas)
-      .mockResolvedValueOnce(outrasDisciplinas)
-
-    const { result, rerender } = renderHook(
-      ({ concursoId }) =>
-        useContestDisciplines({ concursoId, active: true, apiGet }),
+  it('retry preserva dados; troca aborta/ignora tardia; retry/desmontar abortam', async () => {
+    let rejectRefresh; const get = vi.fn().mockRejectedValueOnce(new Error('Falha de rede')).mockResolvedValueOnce(D)
+      .mockImplementationOnce(() => new Promise((_, reject) => { rejectRefresh = reject })).mockResolvedValueOnce([])
+    const r = setup(get); await until(r, 'error'); retry(r); expect(st(r).status).toBe('loading'); await until(r, 'success'); expect(st(r).data).toEqual(D)
+    retry(r); expect(st(r)).toMatchObject({ status: 'loading', data: D }); await act(async () => { rejectRefresh(new Error('Falha ao atualizar')) })
+    expect(st(r)).toMatchObject({ status: 'error', data: D, error: 'Falha ao atualizar' }); retry(r); await until(r, 'success')
+    expect(get).toHaveBeenCalledTimes(4); expect(st(r).data).toEqual([]); const other = [{ id: 4, concursoId: 20, nome: 'Administrativo', ordem: 0 }]
+    const { get: get2, pending } = deferredGet()
+    const { result: r2, rerender, unmount } = renderHook(
+      ({ concursoId }) => useDisciplines({ concursoId, active: true, apiGet: get2 }),
       { initialProps: { concursoId: 10 } },
     )
-
-    await waitFor(() => {
-      expect(result.current.state.status).toBe('success')
-    })
-
-    expect(result.current.state.data).toEqual(disciplinas)
-
+    await act(async () => { pending[0].resolve(D) }); await until(r2, 'success'); expect(st(r2).data).toEqual(D)
     rerender({ concursoId: 20 })
-
-    expect(result.current.state.status).toBe('loading')
-    expect(result.current.state.data).toBeNull()
-
-    await waitFor(() => {
-      expect(result.current.state.status).toBe('success')
-    })
-
-    expect(apiGet).toHaveBeenCalledWith(
-      '/api/concursos/20/disciplinas',
-      expect.any(AbortSignal),
-    )
-    expect(result.current.state.data).toEqual(outrasDisciplinas)
-  })
-
-  it('aborta a consulta ao trocar de concurso', () => {
-    let firstSignal
-
-    const apiGet = vi.fn((_path, signal) => {
-      if (!firstSignal) firstSignal = signal
-      return new Promise(() => {})
-    })
-
-    const { rerender } = renderHook(
-      ({ concursoId }) =>
-        useContestDisciplines({ concursoId, active: true, apiGet }),
-      { initialProps: { concursoId: 10 } },
-    )
-
-    expect(firstSignal).toBeInstanceOf(AbortSignal)
-    expect(firstSignal.aborted).toBe(false)
-
-    rerender({ concursoId: 20 })
-
-    expect(firstSignal.aborted).toBe(true)
-  })
-
-  it('aborta a consulta quando o hook é desmontado', () => {
-    let requestSignal
-
-    const apiGet = vi.fn((_path, signal) => {
-      requestSignal = signal
-      return new Promise(() => {})
-    })
-
-    const { unmount } = renderHook(() =>
-      useContestDisciplines({ concursoId: 10, active: true, apiGet }),
-    )
-
-    expect(requestSignal).toBeInstanceOf(AbortSignal)
-
-    unmount()
-
-    expect(requestSignal.aborted).toBe(true)
-  })
-
-  it('ignora a resposta de uma consulta anterior após uma nova tentativa', async () => {
-    let resolveFirstRequest
-
-    const apiGet = vi
-      .fn()
-      .mockImplementationOnce(
-        () =>
-          new Promise((resolve) => {
-            resolveFirstRequest = resolve
-          }),
-      )
-      .mockResolvedValueOnce([])
-
-    const { result } = renderHook(() =>
-      useContestDisciplines({ concursoId: 10, active: true, apiGet }),
-    )
-
-    expect(result.current.state.status).toBe('loading')
-
-    act(() => result.current.retry())
-
-    await waitFor(() => {
-      expect(result.current.state.status).toBe('success')
-    })
-
-    expect(result.current.state.data).toEqual([])
-
-    await act(async () => {
-      resolveFirstRequest(disciplinas)
-    })
-
-    expect(result.current.state.status).toBe('success')
-    expect(result.current.state.data).toEqual([])
+    expect(st(r2)).toMatchObject({ status: 'loading', data: null }); expect(pending[1].path).toBe('/api/concursos/20/disciplinas')
+    rerender({ concursoId: 10 }); expect(pending[1].signal.aborted).toBe(true)
+    await act(async () => { pending[2].resolve(D) }); await until(r2, 'success')
+    await act(async () => { pending[1].resolve(other) }) // tardia não sobrescreve
+    expect(st(r2).data).toEqual(D)
+    unmount(); expect(pending[2].signal.aborted).toBe(true)
+    // Retry aborta a anterior e ignora a resposta dela.
+    const second = deferredGet(); const view = renderHook(() => useDisciplines({ concursoId: 10, active: true, apiGet: second.get }))
+    retry(view.result); expect(second.pending[0].signal.aborted).toBe(true)
+    await act(async () => { second.pending[1].resolve([]) }); await until(view.result, 'success')
+    await act(async () => { second.pending[0].resolve(D) }); expect(st(view.result).data).toEqual([])
+    view.unmount(); expect(second.pending[1].signal.aborted).toBe(true)
   })
 })
