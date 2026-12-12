@@ -1,1732 +1,302 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { HttpError } from '../../../src/CadernoAtlas.Web/src/apiClient'
-import { MutationSyncError as SharedMutationSyncError } from '../../../src/CadernoAtlas.Web/src/features/shared/mutationOutcome'
+const mocks = vi.hoisted(() => ({ useContestDisciplines: vi.fn(), useContestDisciplineMutations: vi.fn(), useContestTopics: vi.fn(), useContestTopicMutations: vi.fn() }))
+vi.mock('../../../src/CadernoAtlas.Web/src/features/contest-disciplines/useContestDisciplines', () => ({ useContestDisciplines: mocks.useContestDisciplines }))
+vi.mock('../../../src/CadernoAtlas.Web/src/features/contest-disciplines/useContestDisciplineMutations',
+  () => ({ useContestDisciplineMutations: mocks.useContestDisciplineMutations }))
+vi.mock('../../../src/CadernoAtlas.Web/src/features/contest-topics/useContestTopics', () => ({ useContestTopics: mocks.useContestTopics }))
+vi.mock('../../../src/CadernoAtlas.Web/src/features/contest-topics/useContestTopicMutations', () => ({ useContestTopicMutations: mocks.useContestTopicMutations }))
+import Panel from '../../../src/CadernoAtlas.Web/src/features/contest-disciplines/ContestDisciplinesPanel'
+import Form from '../../../src/CadernoAtlas.Web/src/features/contest-disciplines/ContestDisciplineForm'
+afterEach(() => { cleanup(); vi.clearAllMocks() })
+const val = (el, v) => expect(el).toHaveValue(v); const hasText = (el, t) => expect(el).toHaveTextContent(t)
+const contest = { id: 10, nome: 'Concurso' }; const d = (id, nome, ordem) => ({ id, concursoId: 10, nome, ordem })
+const disciplinas = [d(1, 'Constitucional', 0), d(2, 'Português', 1), d(3, 'Lógico', 2)]; const [DC, LP, RL] = disciplinas
+const ok = (v) => vi.fn().mockResolvedValue(v); const list = (over = {}) => ({ status: 'success', data: disciplinas, error: null, ...over })
+function muts(over = {}) {
+  return { state: { status: 'idle' }, uncertainDeletions: [], deleteReconciliationResults: {},
+    uncertainEdits: [], editReconciliationResults: {}, createDiscipline: ok(), updateDiscipline: ok(), deleteDiscipline: ok(),
+    reconcile: ok(null), reconcileDelete: ok({ status: 'unavailable', message: 'Falha.' }),
+    retryDeleteAfterUncertain: ok({ status: 'deleted' }), reconcileEdit: ok({ status: 'unavailable', message: 'Falha.' }),
+    keepCurrentDisciplineAfterUncertainEdit: ok({ status: 'kept', discipline: DC }),
+    retryEditAfterUncertainOutcome: ok({ status: 'updated', discipline: DC }), reset: vi.fn(), ...over }
+}
+const del1 = { concursoId: 10, disciplineId: 1, disciplineName: DC.nome, ordem: 0 }; const del2 = { ...del1, disciplineId: 2, disciplineName: LP.nome, ordem: 1 }
+const edit1 = { concursoId: 10, disciplineId: 1, disciplineName: DC.nome, requested: { nome: 'Constitucional Atualizado', ordem: 5 } }
+const exists1 = { deleteReconciliationResults: { 1: { status: 'exists', discipline: DC } } }
+const diff1 = { editReconciliationResults: { 1: { status: 'different', discipline: DC } } }
+const uncertainCreate = { status: 'uncertain', mode: 'create', message: 'Não confirmado.', possibleMatch: null, reconciliationError: null }
+const syncFailed = { status: 'sync-failed', mode: 'create', message: 'Lista desatualizada.' }
+function mount({ listState = list(), m = muts() } = {}) {
+  const onRetry = vi.fn(); const onBack = vi.fn()
+  mocks.useContestDisciplines.mockReturnValue({ state: listState, retry: onRetry })
+  mocks.useContestDisciplineMutations.mockReturnValue(m)
+  const view = render(<Panel contest={contest} onBack={onBack} />)
+  const swap = (m) => { mocks.useContestDisciplineMutations.mockReturnValue(m); view.rerender(<Panel contest={contest} onBack={onBack} />) }
+  return { onRetry, onBack, m, swap, view }
+}
+const btn = (name) => screen.getByRole('button', { name }); const press = (name) => fireEvent.click(btn(name))
+const fbtn = (form, name) => form.getByRole('button', { name })
+const dlg = (name) => screen.getByRole('dialog', name ? { name } : undefined)
+const btns = (name) => screen.getAllByRole('button', { name }); const click = (el) => fireEvent.click(el)
+const formEl = (name) => screen.getByRole('form', { name }); const noForm = (name) => expect(screen.queryByRole('form', { name })).not.toBeInTheDocument()
+const CREATE_FORM = 'Formulário de cadastro de disciplina'; const EDIT_FORM = 'Formulário de edição de disciplina'
+const DEL_BANNER = 'Resultado da exclusão ainda não confirmado'; const banners = (n) => expect(screen.getAllByText(DEL_BANNER)).toHaveLength(n)
+const EDIT_BANNER = 'Resultado da edição ainda não confirmado'
+function openCreate() { press('Cadastrar disciplina'); return within(formEl(CREATE_FORM)) }
+function openEdit(i = 0) { click(btns('Editar')[i]); return within(formEl(EDIT_FORM)) }
+const setNome = (form, v) => fireEvent.change(form.getByLabelText('Nome da disciplina'), { target: { value: v } })
 
-const mocks = vi.hoisted(() => ({
-  useContestDisciplines: vi.fn(),
-  useContestDisciplineMutations: vi.fn(),
-}))
-
-vi.mock(
-  '../../../src/CadernoAtlas.Web/src/features/contest-disciplines/useContestDisciplines',
-  () => ({
-    useContestDisciplines: mocks.useContestDisciplines,
-  }),
-)
-
-vi.mock(
-  '../../../src/CadernoAtlas.Web/src/features/contest-disciplines/useContestDisciplineMutations',
-  () => ({
-    useContestDisciplineMutations: mocks.useContestDisciplineMutations,
-  }),
-)
-
-import ContestDisciplinesPanel from '../../../src/CadernoAtlas.Web/src/features/contest-disciplines/ContestDisciplinesPanel'
-
-afterEach(() => {
-  cleanup()
-  vi.clearAllMocks()
+const editPanel = (over = {}) => mount({ m: muts({ uncertainEdits: [edit1], ...over }) })
+const consultarDel = (nome = DC.nome) => btn(`Consultar novamente a exclusão de ${nome}`); const ed = (i) => btns('Editar')[i]
+const ex = (i) => btns('Excluir')[i]; const txt = (t) => expect(screen.getByText(t)).toBeInTheDocument()
+const noTxt = (t) => expect(screen.queryByText(t)).not.toBeInTheDocument()
+const dis = (...els) => els.forEach((e) => expect(e).toBeDisabled()); const en = (...els) => els.forEach((e) => expect(e).toBeEnabled())
+const called = (fn, ...a) => expect(fn).toHaveBeenCalledWith(...a); const times = (fn, n) => expect(fn).toHaveBeenCalledTimes(n)
+const notCalled = (fn) => expect(fn).not.toHaveBeenCalled(); const wasCalled = (fn) => expect(fn).toHaveBeenCalled()
+const until = (fn) => waitFor(fn); const manter = () => btn(`Manter disciplina ${DC.nome} e liberar edição`)
+const excluirNov = () => btn(`Excluir novamente a disciplina ${DC.nome}`)
+const consultarEd = () => btn(`Consultar novamente a edição de ${DC.nome}`); const usarAtuais = () => btn(`Usar dados atuais de ${DC.nome}`)
+const reaplicar = () => btn(`Reaplicar alterações de ${DC.nome}`)
+function renderForm(over = {}) {
+  const props = { mode: 'create', initialValue: { nome: '', ordem: 3 }, mutationState: { status: 'idle' },
+    isReconciling: false, isListReady: true, onSubmit: ok(), onCancel: vi.fn(), onReconcile: ok(), onAcceptPossibleMatch: vi.fn(), ...over }
+  render(<Form {...props} />)
+  return props
+}
+const nome = () => screen.getByLabelText('Nome da disciplina'); const ordem = () => screen.getByLabelText('Ordem de apresentação')
+const set = (el, v) => fireEvent.change(el, { target: { value: v } }); const submit = () => fireEvent.click(btn(/cadastrar disciplina|salvar alterações/i))
+async function invalid(onSubmit, trecho) {
+  submit()
+  expect(await screen.findByRole('alert')).toHaveTextContent(trecho)
+  notCalled(onSubmit)
+}
+function disabled() {
+  expect(nome()).toBeDisabled(); expect(ordem()).toBeDisabled()
+  dis(btn('Cadastrar disciplina'))
+}
+const uncertain = (possibleMatch = null) => ({ status: 'uncertain', mode: 'create',
+  message: 'Não foi possível confirmar o cadastro.', possibleMatch, reconciliationError: null })
+describe('formulário de disciplina', () => {
+  it('validações do formulário de disciplina', async () => {
+    renderForm(); val(nome(), ''); val(ordem(), 3); cleanup(); renderForm({ mode: 'edit', initialValue: { nome: 'Constitucional', ordem: 0 } })
+    val(nome(), 'Constitucional'); val(ordem(), 0); cleanup()
+    for (const valor of ['', '   ', 'A', 'A'.repeat(121)]) {
+      const { onSubmit } = renderForm(); set(nome(), valor)
+      await invalid(onSubmit, 'com no mínimo 2 e no máximo 120 caracteres'); cleanup()
+    }
+    cleanup()
+    for (const [valor, esperado] of [['AB', 'AB'], ['A'.repeat(120), 'A'.repeat(120)], ['  Direito Civil  ', 'Direito Civil']]) {
+      const { onSubmit } = renderForm(); set(nome(), valor); submit()
+      await until(() => called(onSubmit, { nome: esperado, ordem: 3 })); expect(Object.keys(onSubmit.mock.calls[0][0])).toEqual(['nome', 'ordem']); cleanup()
+    }
+    cleanup()
+    for (const valor of ['1.5', '', '-2147483649', '2147483648']) {
+      const { onSubmit } = renderForm({ initialValue: { nome: 'Direito Civil', ordem: 0 } })
+      set(ordem(), valor); await invalid(onSubmit, 'entre -2147483648 e 2147483647'); cleanup()
+    }
+    cleanup()
+    for (const esperado of [-2147483648, -1, 0, 2147483647]) {
+      const { onSubmit } = renderForm({ initialValue: { nome: 'Direito Civil', ordem: 0 } })
+      set(ordem(), String(esperado)); submit(); await until(() => called(onSubmit, { nome: 'Direito Civil', ordem: esperado })); cleanup()
+    }
+  })
+  it('comportamento do formulário de disciplina', async () => {
+    let resolve
+    const onSubmit = vi.fn().mockRejectedValueOnce(new Error('Falha de conexão.')) .mockImplementationOnce(() => new Promise((r) => { resolve = r }))
+    renderForm({ onSubmit }); set(nome(), 'Direito Civil'); submit()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Falha de conexão.'); val(nome(), 'Direito Civil'); val(ordem(), 3); submit()
+    dis(btn('Salvando…')); expect(nome()).toBeDisabled(); expect(ordem()).toBeDisabled()
+    fireEvent.click(btn('Salvando…')); times(onSubmit, 2)
+    resolve(); await screen.findByRole('button', { name: 'Cadastrar disciplina' })
+    times(onSubmit, 2); cleanup()
+    for (const props of [{ isListReady: false }, { isReconciling: true },
+      { mutationState: { status: 'sync-failed', mode: 'create', message: 'Lista desatualizada.' } }]) {
+      renderForm(props); disabled(); cleanup()
+    }
+    cleanup()
+    const { onReconcile } = renderForm({ mutationState: uncertain() })
+    txt('Resultado da operação ainda não confirmado')
+    fireEvent.click(btn('Consultar antes de tentar novamente'))
+    times(onReconcile, 1); cleanup()
+    const p2 = renderForm({ mutationState: uncertain( { id: 4, concursoId: 10, nome: 'Administrativo', ordem: 3 }) })
+    fireEvent.click(btn('Usar este cadastro existente'))
+    times(p2.onAcceptPossibleMatch, 1)
+  })
 })
-
-const contest = {
-  id: 10,
-  nome: 'Concurso Nacional Unificado',
-  orgao: 'Ministério da Gestão',
-  banca: 'Fundação Cesgranrio',
-  numeroEdital: '01/2027',
-  dataPublicacao: '2026-12-01',
-  dataProva: '2027-03-15',
-  criadoEm: '2026-12-11T12:00:00Z',
-  origensExternas: [],
+describe('painel de disciplinas', () => {
+  it('painel: consulta, ordem sugerida e edição/400/404', async () => {
+    mount({ listState: list({ data: [RL, DC, LP] }) }); called(mocks.useContestDisciplines, { concursoId: 10, active: true })
+    expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual([RL.nome, DC.nome, LP.nome])
+    txt('Ordem 2'); cleanup(); mount({ listState: list({ data: [] }) }); txt('Nenhuma disciplina cadastrada')
+    cleanup(); mount({ listState: { status: 'loading', data: null, error: null } }); hasText(screen.getByRole('status'), 'Carregando disciplinas'); cleanup()
+    const { onRetry } = mount({ listState: { status: 'error', data: null, error: 'Falha de rede' } })
+    hasText(screen.getByRole('alert'), 'Falha de rede'); press('Tentar novamente'); times(onRetry, 1)
+    cleanup() // mantém dados na falha
+    const { onBack, m, onRetry: onRetry2, view } = mount()
+    const swapList = (st) => { mocks.useContestDisciplines.mockReturnValue({ state: st, retry: onRetry2 }); view.rerender(<Panel contest={contest} onBack={onBack} />) }
+    const form = openCreate(); setNome(form, 'Administrativo')
+    swapList(list({ status: 'loading' }))
+    hasText(screen.getByRole('status'), 'Atualizando lista de disciplinas'); txt(DC.nome)
+    swapList(list({ status: 'error', error: 'Falha ao atualizar disciplinas.' }))
+    txt('A lista pode estar desatualizada'); dis(ed(0)); dis(ex(0))
+    const f2 = within(formEl(CREATE_FORM))
+    expect(f2.getByLabelText('Nome da disciplina')).toBeDisabled(); expect(fbtn(f2, 'Cadastrar disciplina')).toBeDisabled()
+    click(fbtn(f2, 'Cancelar')); noForm(CREATE_FORM); notCalled(m.createDiscipline); press('Voltar ao concurso'); times(onBack, 1); cleanup()
+    for (const [listState, cta, esperado] of [[list(), 'Cadastrar disciplina', 3], [list({ data: [] }), 'Cadastrar primeira disciplina', 0],
+      [list({ data: [d(8, 'Tributário', 2147483647)] }), 'Cadastrar disciplina', 2147483647]]) {
+      mount({ listState }); click(btn(cta)); val(within(formEl(CREATE_FORM)).getByLabelText('Ordem de apresentação'), esperado); cleanup()
+    }
+    cleanup(); mount()
+    let form2 = openEdit()
+    val(form2.getByLabelText('Nome da disciplina'), DC.nome); val(form2.getByLabelText('Ordem de apresentação'), 0); cleanup()
+    const p2 = mount()
+    p2.m.createDiscipline.mockRejectedValue(new HttpError('Nome inválido.', 400))
+    form2 = openCreate(); setNome(form2, 'Direito Civil')
+    click(fbtn(form2, 'Cadastrar disciplina')); expect(await screen.findByRole('alert')).toHaveTextContent('Nome inválido.'); formEl(CREATE_FORM); cleanup()
+    const p3 = mount()
+    p3.m.updateDiscipline.mockRejectedValue(new HttpError('Disciplina não encontrada.', 404))
+    form2 = openEdit(); setNome(form2, 'Direito Penal')
+    click(fbtn(form2, 'Salvar alterações')); expect(await screen.findByRole('alert')).toHaveTextContent('Disciplina não encontrada.'); formEl(EDIT_FORM)
+  })
+  it('exclusão incerta: proteção, avisos e indicador', async () => {
+    const { m } = mount()
+    click(ex(0))
+    const dialog = dlg()
+    within(dialog).getByText(/Todos os tópicos e subtópicos associados/)
+    click(within(dialog).getByRole('button', { name: 'Cancelar' })); notCalled(m.deleteDiscipline)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument(); cleanup()
+    const p2 = mount({ m: muts({
+      state: { status: 'error', mode: 'delete', message: 'Falha ao excluir a disciplina.' } }) })
+    txt('Não foi possível excluir a disciplina'); press('Entendi'); wasCalled(p2.m.reset)
+    cleanup() // reconcilia individual
+    const { onRetry: onRetry2, m: m2 } = mount({ m: muts({
+      uncertainDeletions: [del1], reconcileDelete: ok({ status: 'deleted' }) }) })
+    txt(DEL_BANNER); click(consultarDel()); await until(() => called(m2.reconcileDelete, 1)); notCalled(m2.reconcile); wasCalled(onRetry2)
+    for (const state of [
+      { ...syncFailed, discipline: d(4, 'Administrativo', 3) }, { status: 'not-found', message: 'Não encontrado.' }, ]) {
+      cleanup()
+      const p = mount({ m: muts({ state }) })
+      press('Atualizar lista'); times(p.onRetry, 1); wasCalled(p.m.reset)
+    }
+    cleanup()
+    const m4 = muts({ uncertainDeletions: [del1], reconcileDelete: ok({ status: 'deleted' }) })
+    const { onBack, onRetry: onRetry3, swap } = mount({ m: m4 })
+    txt(DEL_BANNER); en(btn('Cadastrar disciplina')); dis(ed(0)); dis(ex(0))
+    for (const i of [1, 2]) { en(btns('Editar')[i]); en(btns('Excluir')[i]) }
+    en(consultarDel())
+    const form = openCreate()
+    txt(DEL_BANNER)
+    click(consultarDel()) // não fecha o formulário
+    await until(() => called(m4.reconcileDelete, 1)); wasCalled(onRetry3); formEl(CREATE_FORM)
+    swap(muts({ createDiscipline: m4.createDiscipline }))
+    noTxt(DEL_BANNER); formEl(CREATE_FORM)
+    setNome(form, 'Administrativo')
+    click(fbtn(form, 'Cadastrar disciplina')); await until(() => wasCalled(m4.createDiscipline)); await until(() => noForm(CREATE_FORM))
+    press('Voltar ao concurso'); times(onBack, 1); notCalled(m4.deleteDiscipline); cleanup()
+    mount({ listState: list({ data: [] }), m: muts({ uncertainDeletions: [del1] }) })
+    txt(DEL_BANNER); en(btn('Cadastrar primeira disciplina')); press('Cadastrar primeira disciplina')
+    formEl(CREATE_FORM); txt(DEL_BANNER) // CTA liberado com a exclusão incerta presente
+    cleanup() // avisos independentes
+    const m3 = muts({ uncertainDeletions: [del1] })
+    const { swap: swap2 } = mount({ m: m3 })
+    openCreate()
+    swap2(muts({ uncertainDeletions: [del1], state: { ...uncertainCreate, message: 'Não foi possível confirmar o resultado do cadastro.' },
+      createDiscipline: m3.createDiscipline, reconcile: m3.reconcile, reconcileDelete: m3.reconcileDelete }))
+    txt(DEL_BANNER); txt('Resultado da operação ainda não confirmado'); dis(btn('Voltar ao concurso')); dis(ed(1)); dis(ex(1)); click(consultarDel())
+    await until(() => called(m3.reconcileDelete, 1)); press('Consultar antes de tentar novamente')
+    await until(() => times(m3.reconcile, 1)); notCalled(m3.createDiscipline); notCalled(m3.deleteDiscipline)
+    cleanup() // indicador por registro
+    mount({ m: muts({ uncertainDeletions: [del1, del2], deleteReconciliationResults: { 1: { status: 'exists', discipline: DC },
+        2: { status: 'unavailable', message: 'Falha ao consultar disciplina' } },
+      isReconciling: true, deleteResolutionInProgress: { disciplineId: 2, action: 'reconcile' } }) })
+    banners(2); txt(/ela existe no momento da consulta/i); txt('Falha ao consultar disciplina'); dis(consultarDel())
+    expect(consultarDel(LP.nome)).toHaveTextContent('Consultando...'); dis(consultarDel(LP.nome))
+  })
+  it('resolução e edição incerta: decisões e proteção', async () => {
+    const { m, onRetry } = mount({ m: muts({ uncertainDeletions: [del1], deleteReconciliationResults: { 1: { status: 'exists',
+        discipline: { ...DC, nome: 'Constitucional Renomeado', ordem: 7 } } } }) })
+    txt(/“Constitucional Renomeado”, ordem 7/); txt(/não garante que a requisição de exclusão anterior/i); en(manter()); en(excluirNov()); click(excluirNov())
+    const dialog2 = dlg('Excluir novamente')
+    within(dialog2).getByText(/Constitucional Renomeado.*ordem 7/)
+    within(dialog2).getByText(/nova consulta será feita/i)
+    within(dialog2).getByText(/tópicos e subtópicos/i)
+    notCalled(m.retryDeleteAfterUncertain); press('Excluir novamente'); await until(() => called(m.retryDeleteAfterUncertain, 1)); wasCalled(onRetry); cleanup()
+    for (const state of [uncertainCreate, syncFailed, { status: 'not-found', message: 'Não encontrado.' }]) {
+      const { m: m2, onRetry: onRetry2 } = mount({ m: muts({ state, uncertainDeletions: [del1],
+        uncertainEdits: [edit1], ...exists1, ...diff1, reconcileDelete: ok({ status: 'deleted' }) }) })
+      // Decisões (exclusão e edição) esperam o estado global; consultar, não.
+      dis(manter()); dis(excluirNov()); en(consultarDel()); dis(usarAtuais()); dis(reaplicar()); en(consultarEd())
+      if (state.status === 'sync-failed') { // não atualiza a lista
+        click(consultarDel())
+        await until(() => called(m2.reconcileDelete, 1)); notCalled(onRetry2); txt('Operação realizada, mas a lista não foi atualizada')
+      }
+      cleanup()
+    }
+    cleanup()
+    editPanel()
+    txt(EDIT_BANNER); txt(/Valores enviados: “Constitucional Atualizado”, ordem 5/); dis(ed(0)); dis(ex(0)); en(ed(1)); en(ex(1))
+    en(btn('Cadastrar disciplina')); en(btn('Voltar ao concurso')); en(consultarEd())
+    cleanup() // várias edições
+    const edit2 = { ...edit1, disciplineId: 2, disciplineName: LP.nome, requested: { nome: 'Português Atualizada', ordem: 1 } }
+    mount({ m: muts({ uncertainEdits: [edit1, edit2], editResolutionInProgress: { disciplineId: 2, action: 'reconcile' }, isReconciling: true }) })
+    expect(screen.getAllByText(EDIT_BANNER)).toHaveLength(2); expect(consultarEd()).toHaveTextContent('Consultar novamente')
+    expect(btn(`Consultar novamente a edição de ${LP.nome}`)).toHaveTextContent('Consultando...')
+    cleanup() // não fecha outra
+    const m3 = muts({ uncertainEdits: [edit1], reconcileEdit: ok({ status: 'missing' }) })
+    const p3 = mount({ m: m3 })
+    openEdit(1); click(consultarEd()); await until(() => called(m3.reconcileEdit, 1)); formEl(EDIT_FORM); wasCalled(p3.onRetry); cleanup()
+    const { m: m4, onRetry: onRetry3 } = editPanel({ ...diff1 })
+    txt(/valores diferentes dos enviados: “Constitucional”, ordem 0/); txt(/não garante que a requisição de edição anterior/i); click(reaplicar())
+    const retryDialog = dlg('Reaplicar alterações')
+    within(retryDialog).getByText(/Constitucional Atualizado.*ordem 5/)
+    within(retryDialog).getByText(/dados atuais: “Constitucional”, ordem 0/)
+    notCalled(m4.retryEditAfterUncertainOutcome); click(within(retryDialog).getByRole('button', { name: 'Cancelar' })); click(usarAtuais())
+    const dialog = dlg('Usar dados atuais')
+    within(dialog).getByText(/não pode ser cancelada retroativamente/i)
+    notCalled(m4.keepCurrentDisciplineAfterUncertainEdit); click(within(dialog).getByRole('button', { name: 'Usar dados atuais' }))
+    await until(() => called(m4.keepCurrentDisciplineAfterUncertainEdit, 1)); wasCalled(onRetry3)
+  })
+})
+const fn = () => vi.fn().mockResolvedValue(undefined)
+function idle(over = {}) {
+  return { state: { status: 'idle' }, uncertainDeletions: [], deleteReconciliationResults: {},
+    unverifiedDeletionIds: [], uncertainEdits: [], editReconciliationResults: {}, reset: vi.fn(),
+    reconcile: fn(), acceptPossibleMatch: vi.fn().mockReturnValue(null), ...over }
 }
-
-const disciplinas = [
-  { id: 1, concursoId: 10, nome: 'Direito Constitucional', ordem: 0 },
-  { id: 2, concursoId: 10, nome: 'Língua Portuguesa', ordem: 1 },
-  { id: 3, concursoId: 10, nome: 'Raciocínio Lógico', ordem: 2 },
-]
-
-const idleMutationState = { status: 'idle' }
-
-function makeState(overrides = {}) {
-  return {
-    status: 'success',
-    data: disciplinas,
-    error: null,
-    ...overrides,
-  }
-}
-
-function makeMutations(overrides = {}) {
-  return {
-    state: idleMutationState,
-    isSubmitting: false,
-    isReconciling: false,
-    uncertainDeletions: [],
-    deleteReconciliationResults: {},
-    deleteResolutionInProgress: null,
-    uncertainEdits: [],
-    editReconciliationResults: {},
-    editResolutionInProgress: null,
-    createDiscipline: vi.fn().mockResolvedValue(undefined),
-    updateDiscipline: vi.fn().mockResolvedValue(undefined),
-    deleteDiscipline: vi.fn().mockResolvedValue(undefined),
-    reconcile: vi.fn().mockResolvedValue(null),
-    reconcileDelete: vi
-      .fn()
-      .mockResolvedValue({ status: 'unavailable', message: 'Falha.' }),
-    keepDisciplineAfterUncertainDelete: vi
-      .fn()
-      .mockResolvedValue({ status: 'kept', discipline: disciplinas[0] }),
-    retryDeleteAfterUncertain: vi
-      .fn()
-      .mockResolvedValue({ status: 'deleted' }),
-    reconcileEdit: vi
-      .fn()
-      .mockResolvedValue({ status: 'unavailable', message: 'Falha.' }),
-    keepCurrentDisciplineAfterUncertainEdit: vi
-      .fn()
-      .mockResolvedValue({ status: 'kept', discipline: disciplinas[0] }),
-    retryEditAfterUncertainOutcome: vi
-      .fn()
-      .mockResolvedValue({ status: 'updated', discipline: disciplinas[0] }),
-    acceptPossibleMatch: vi.fn().mockReturnValue(null),
-    reset: vi.fn(),
-    ...overrides,
-  }
-}
-
-const uncertainDeletion = {
-  concursoId: 10,
-  disciplineId: 1,
-  disciplineName: 'Direito Constitucional',
-  ordem: 0,
-  operation: 'delete',
-  timestamp: 1_700_000_000_000,
-}
-
-const uncertainEdit = {
-  concursoId: 10,
-  disciplineId: 1,
-  disciplineName: 'Direito Constitucional',
-  requested: { nome: 'Direito Constitucional Atualizado', ordem: 5 },
-  operation: 'edit',
-  timestamp: 1_700_000_000_000,
-}
-
-function renderPanel({ listState = makeState(), mutations = makeMutations() } = {}) {
-  const onRetry = vi.fn()
+function mountNav({ listState, disciplineMutations } = {}) {
   const onBack = vi.fn()
-
   mocks.useContestDisciplines.mockReturnValue({
-    state: listState,
-    retry: onRetry,
-  })
-
-  mocks.useContestDisciplineMutations.mockReturnValue(mutations)
-
-  const view = render(
-    <ContestDisciplinesPanel contest={contest} onBack={onBack} />,
-  )
-
-  return { onRetry, onBack, mutations, rerender: view.rerender }
+    state: listState ?? { status: 'success', data: disciplinas, error: null }, retry: vi.fn() })
+  mocks.useContestDisciplineMutations.mockReturnValue(idle(disciplineMutations))
+  mocks.useContestTopics.mockReturnValue({ state: { status: 'success', data: [], error: null }, retry: vi.fn() })
+  mocks.useContestTopicMutations.mockReturnValue(idle())
+  render(<Panel contest={contest} onBack={onBack} />)
+  return { onBack }
 }
-
-function openCreateForm() {
-  fireEvent.click(
-    screen.getByRole('button', { name: 'Cadastrar disciplina' }),
-  )
-
-  return within(
-    screen.getByRole('form', { name: 'Formulário de cadastro de disciplina' }),
-  )
-}
-
-function openEditForm(index = 0) {
-  fireEvent.click(
-    screen.getAllByRole('button', { name: 'Editar' })[index],
-  )
-
-  return within(
-    screen.getByRole('form', { name: 'Formulário de edição de disciplina' }),
-  )
-}
-
-describe('ContestDisciplinesPanel', () => {
-  it('consulta as disciplinas do concurso selecionado', () => {
-    renderPanel()
-
-    expect(mocks.useContestDisciplines).toHaveBeenCalledWith({
-      concursoId: 10,
-      active: true,
-    })
-  })
-
-  it('exibe o nome do concurso e o título da seção', () => {
-    renderPanel()
-
-    expect(
-      screen.getByRole('heading', { name: 'Disciplinas do edital' }),
-    ).toBeInTheDocument()
-    expect(screen.getByText('Concurso Nacional Unificado')).toBeInTheDocument()
-    expect(screen.getByText('Ministério da Gestão')).toBeInTheDocument()
-  })
-
-  it('lista as disciplinas na ordem recebida da API, sem reordenar', () => {
-    const foraDeOrdem = [
-      { id: 3, concursoId: 10, nome: 'Raciocínio Lógico', ordem: 2 },
-      { id: 1, concursoId: 10, nome: 'Direito Constitucional', ordem: 0 },
-      { id: 2, concursoId: 10, nome: 'Língua Portuguesa', ordem: 1 },
-    ]
-
-    renderPanel({ listState: makeState({ data: foraDeOrdem }) })
-
-    const titulos = screen
-      .getAllByRole('heading', { level: 3 })
-      .map((heading) => heading.textContent)
-
-    expect(titulos).toEqual([
-      'Raciocínio Lógico',
-      'Direito Constitucional',
-      'Língua Portuguesa',
-    ])
-  })
-
-  it('mostra a ordem de cada disciplina', () => {
-    renderPanel()
-
-    expect(screen.getByText('Ordem 0')).toBeInTheDocument()
-    expect(screen.getByText('Ordem 1')).toBeInTheDocument()
-    expect(screen.getByText('Ordem 2')).toBeInTheDocument()
-  })
-
-  it('apresenta um estado vazio quando o concurso não tem disciplinas', () => {
-    renderPanel({ listState: makeState({ data: [] }) })
-
-    expect(
-      screen.getByText('Nenhuma disciplina cadastrada'),
-    ).toBeInTheDocument()
-    expect(
-      screen.getByText('As disciplinas do edital deste concurso aparecerão aqui.'),
-    ).toBeInTheDocument()
-  })
-
-  it('apresenta carregamento inicial', () => {
-    renderPanel({
-      listState: {
-        status: 'loading',
-        data: null,
-        error: null,
-      },
-    })
-
-    expect(screen.getByRole('status')).toHaveTextContent(
-      'Carregando disciplinas',
-    )
-  })
-
-  it('apresenta erro e permite tentar novamente', () => {
-    const { onRetry } = renderPanel({
-      listState: {
-        status: 'error',
-        data: null,
-        error: 'Falha de rede',
-      },
-    })
-
-    expect(screen.getByRole('alert')).toHaveTextContent('Falha de rede')
-
-    fireEvent.click(screen.getByRole('button', { name: 'Tentar novamente' }))
-
-    expect(onRetry).toHaveBeenCalledTimes(1)
-  })
-
-  it('mantém os dados visíveis durante a atualização da lista', () => {
-    renderPanel({ listState: makeState({ status: 'loading' }) })
-
-    expect(screen.getByRole('status')).toHaveTextContent(
-      'Atualizando lista de disciplinas',
-    )
-    expect(screen.getByText('Direito Constitucional')).toBeInTheDocument()
-  })
-
-  it('mantém os dados visíveis após falha da atualização', () => {
-    const { onRetry } = renderPanel({
-      listState: makeState({
-        status: 'error',
-        error: 'Falha ao atualizar disciplinas.',
-      }),
-    })
-
-    expect(screen.getByText('A lista pode estar desatualizada')).toBeInTheDocument()
-    expect(screen.getByText('Direito Constitucional')).toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('button', { name: 'Tentar novamente' }))
-
-    expect(onRetry).toHaveBeenCalledTimes(1)
-  })
-
-  it.each([
-    ['atualização pendente', { status: 'loading' }],
-    ['falha da atualização', { status: 'error', error: 'Falha ao atualizar disciplinas.' }],
-    ['consulta 404', { status: 'error', error: 'O concurso selecionado não foi encontrado.' }],
-  ])('bloqueia mutações durante %s sem bloquear retorno', (_scenario, state) => {
-    const { onBack } = renderPanel({
-      listState: makeState(state),
-    })
-
-    expect(
-      screen.getByRole('button', { name: 'Cadastrar disciplina' }),
-    ).toBeDisabled()
-    expect(screen.getAllByRole('button', { name: 'Editar' })[0]).toBeDisabled()
-    expect(screen.getAllByRole('button', { name: 'Excluir' })[0]).toBeDisabled()
-    expect(
-      screen.getByRole('button', { name: 'Voltar ao concurso' }),
-    ).toBeEnabled()
-
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Voltar ao concurso' }),
-    )
-
-    expect(onBack).toHaveBeenCalledTimes(1)
-  })
-
-  it('permite cancelar o formulário e voltar ao concurso durante falha da atualização', () => {
-    const { onBack, mutations, rerender } = renderPanel()
-
-    const form = openCreateForm()
-    fireEvent.change(form.getByLabelText('Nome da disciplina'), {
-      target: { value: 'Direito Administrativo' },
-    })
-
-    mocks.useContestDisciplines.mockReturnValue({
-      state: makeState({
-        status: 'error',
-        error: 'Falha ao atualizar disciplinas.',
-      }),
-      retry: vi.fn(),
-    })
-
-    rerender(
-      <ContestDisciplinesPanel contest={contest} onBack={onBack} />,
-    )
-
-    const formAfterRefresh = within(
-      screen.getByRole('form', {
-        name: 'Formulário de cadastro de disciplina',
-      }),
-    )
-    expect(formAfterRefresh.getByLabelText('Nome da disciplina')).toBeDisabled()
-    expect(
-      formAfterRefresh.getByRole('button', { name: 'Cadastrar disciplina' }),
-    ).toBeDisabled()
-    expect(formAfterRefresh.getByRole('button', { name: 'Cancelar' })).toBeEnabled()
-
-    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
-
-    expect(
-      screen.queryByRole('form', {
-        name: 'Formulário de cadastro de disciplina',
-      }),
-    ).not.toBeInTheDocument()
-    expect(mutations.createDiscipline).not.toHaveBeenCalled()
-    expect(mutations.updateDiscipline).not.toHaveBeenCalled()
-    expect(mutations.deleteDiscipline).not.toHaveBeenCalled()
-
-    const backButton = screen.getByRole('button', {
-      name: 'Voltar ao concurso',
-    })
-    expect(backButton).toBeEnabled()
-    fireEvent.click(backButton)
-
-    expect(onBack).toHaveBeenCalledTimes(1)
-  })
-
-  it('volta ao concurso ao clicar no botão de retorno', () => {
-    const { onBack } = renderPanel()
-
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Voltar ao concurso' }),
-    )
-
-    expect(onBack).toHaveBeenCalledTimes(1)
-  })
-
-  it('abre o cadastro com a ordem sugerida como maior ordem existente mais um', () => {
-    renderPanel()
-
-    const form = openCreateForm()
-
-    expect(form.getByLabelText('Nome da disciplina')).toHaveValue('')
-    expect(form.getByLabelText('Ordem de apresentação')).toHaveValue(3)
-  })
-
-  it('abre o cadastro com ordem zero quando a lista está vazia', () => {
-    renderPanel({ listState: makeState({ data: [] }) })
-
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Cadastrar primeira disciplina' }),
-    )
-
-    const form = within(
-      screen.getByRole('form', {
-        name: 'Formulário de cadastro de disciplina',
-      }),
-    )
-
-    expect(form.getByLabelText('Ordem de apresentação')).toHaveValue(0)
-  })
-
-  it('sugere uma ordem dentro de Int32 quando a maior ordem já está no limite', () => {
-    renderPanel({
-      listState: makeState({
-        data: [
-          { id: 8, concursoId: 10, nome: 'Direito Tributário', ordem: 2_147_483_647 },
-        ],
-      }),
-    })
-
-    const form = openCreateForm()
-
-    expect(form.getByLabelText('Ordem de apresentação')).toHaveValue(
-      2_147_483_647,
-    )
-  })
-
-  it('cadastra uma disciplina com sucesso e atualiza a lista', async () => {
-    const { onRetry, mutations } = renderPanel()
-
-    const form = openCreateForm()
-
-    fireEvent.change(form.getByLabelText('Nome da disciplina'), {
-      target: { value: 'Direito Administrativo' },
-    })
-
-    fireEvent.click(
-      form.getByRole('button', { name: 'Cadastrar disciplina' }),
-    )
-
-    await waitFor(() => {
-      expect(mutations.createDiscipline).toHaveBeenCalledWith({
-        nome: 'Direito Administrativo',
-        ordem: 3,
-      })
-    })
-
-    await waitFor(() => {
-      expect(
-        screen.queryByRole('form', {
-          name: 'Formulário de cadastro de disciplina',
-        }),
-      ).not.toBeInTheDocument()
-    })
-
-    expect(onRetry).toHaveBeenCalled()
-  })
-
-  it('não envia o cadastro quando o nome é inválido', async () => {
-    const { mutations } = renderPanel()
-
-    const form = openCreateForm()
-
-    fireEvent.click(
-      form.getByRole('button', { name: 'Cadastrar disciplina' }),
-    )
-
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Informe o nome da disciplina',
-    )
-    expect(mutations.createDiscipline).not.toHaveBeenCalled()
-  })
-
-  it('exibe o erro 400 do cadastro sem fechar o formulário', async () => {
-    const { mutations } = renderPanel()
-
-    mutations.createDiscipline.mockRejectedValue(
-      new HttpError('Nome inválido.', 400),
-    )
-
-    const form = openCreateForm()
-
-    fireEvent.change(form.getByLabelText('Nome da disciplina'), {
-      target: { value: 'Direito Civil' },
-    })
-
-    fireEvent.click(
-      form.getByRole('button', { name: 'Cadastrar disciplina' }),
-    )
-
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Nome inválido.',
-    )
-    expect(
-      screen.getByRole('form', { name: 'Formulário de cadastro de disciplina' }),
-    ).toBeInTheDocument()
-    expect(mutations.createDiscipline).toHaveBeenCalledTimes(1)
-  })
-
-  it('edita uma disciplina com os valores atuais preenchidos', async () => {
-    const { onRetry, mutations } = renderPanel()
-
-    const form = openEditForm()
-
-    expect(form.getByLabelText('Nome da disciplina')).toHaveValue(
-      'Direito Constitucional',
-    )
-    expect(form.getByLabelText('Ordem de apresentação')).toHaveValue(0)
-
-    fireEvent.change(form.getByLabelText('Nome da disciplina'), {
-      target: { value: 'Direito Penal' },
-    })
-
-    fireEvent.click(
-      form.getByRole('button', { name: 'Salvar alterações' }),
-    )
-
-    await waitFor(() => {
-      expect(mutations.updateDiscipline).toHaveBeenCalledWith(
-        1,
-        { nome: 'Direito Penal', ordem: 0 },
-        'Direito Constitucional',
-      )
-    })
-
-    await waitFor(() => {
-      expect(
-        screen.queryByRole('form', {
-          name: 'Formulário de edição de disciplina',
-        }),
-      ).not.toBeInTheDocument()
-    })
-
-    expect(onRetry).toHaveBeenCalled()
-  })
-
-  it('exibe o erro 404 ao editar uma disciplina que não existe mais', async () => {
-    const { mutations } = renderPanel()
-
-    mutations.updateDiscipline.mockRejectedValue(
-      new HttpError('Disciplina não encontrada.', 404),
-    )
-
-    const form = openEditForm()
-
-    fireEvent.change(form.getByLabelText('Nome da disciplina'), {
-      target: { value: 'Direito Penal' },
-    })
-
-    fireEvent.click(
-      form.getByRole('button', { name: 'Salvar alterações' }),
-    )
-
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Disciplina não encontrada.',
-    )
-    expect(
-      screen.getByRole('form', { name: 'Formulário de edição de disciplina' }),
-    ).toBeInTheDocument()
-  })
-
-  it('pede confirmação da exclusão com o aviso de cascata', async () => {
-    const { onRetry, mutations } = renderPanel()
-
-    fireEvent.click(screen.getAllByRole('button', { name: 'Excluir' })[0])
-
-    const dialog = screen.getByRole('dialog')
-
-    expect(
-      within(dialog).getByRole('heading', { name: 'Excluir disciplina' }),
-    ).toBeInTheDocument()
-    expect(within(dialog).getByText(/Excluir “Direito Constitucional”\?/)).toBeInTheDocument()
-    expect(
-      within(dialog).getByText(/irreversível pela interface/),
-    ).toBeInTheDocument()
-    expect(
-      within(dialog).getByText(
-        /Todos os tópicos e subtópicos associados a esta disciplina também serão excluídos/,
-      ),
-    ).toBeInTheDocument()
-
-    fireEvent.click(
-      within(dialog).getByRole('button', { name: 'Excluir disciplina' }),
-    )
-
-    await waitFor(() => {
-      expect(mutations.deleteDiscipline).toHaveBeenCalledWith(disciplinas[0])
-    })
-
-    await waitFor(() => {
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    })
-
-    expect(onRetry).toHaveBeenCalled()
-  })
-
-  it('cancela a exclusão sem chamar o DELETE', () => {
-    const { mutations } = renderPanel()
-
-    fireEvent.click(screen.getAllByRole('button', { name: 'Excluir' })[0])
-
-    const dialog = screen.getByRole('dialog')
-
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }))
-
-    expect(mutations.deleteDiscipline).not.toHaveBeenCalled()
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-  })
-
-  it('exibe o erro da exclusão e permite dispensar o aviso', () => {
-    const { mutations } = renderPanel({
-      mutations: makeMutations({
-        state: {
-          status: 'error',
-          mode: 'delete',
-          message: 'Falha ao excluir a disciplina.',
-        },
-      }),
-    })
-
-    expect(
-      screen.getByText('Não foi possível excluir a disciplina'),
-    ).toBeInTheDocument()
-    expect(screen.getByText('Falha ao excluir a disciplina.')).toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('button', { name: 'Entendi' }))
-
-    expect(mutations.reset).toHaveBeenCalled()
-  })
-
-  it('exibe a exclusão incerta da coleção persistida e reconcilia pelo identificador', async () => {
-    const { onRetry, mutations } = renderPanel({
-      mutations: makeMutations({
-        uncertainDeletions: [uncertainDeletion],
-        reconcileDelete: vi.fn().mockResolvedValue({ status: 'deleted' }),
-      }),
-    })
-
-    expect(
-      screen.getByText('Resultado da exclusão ainda não confirmado'),
-    ).toBeInTheDocument()
-    expect(
-      screen.getByText(/Exclusão de “Direito Constitucional” não confirmada/),
-    ).toBeInTheDocument()
-
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: 'Consultar novamente a exclusão de Direito Constitucional',
-      }),
-    )
-
-    await waitFor(() => {
-      expect(mutations.reconcileDelete).toHaveBeenCalledWith(1)
-    })
-
-    expect(mutations.reconcile).not.toHaveBeenCalled()
-    expect(onRetry).toHaveBeenCalled()
-  })
-
-  it('exibe a falha de sincronização e permite somente atualizar a lista', () => {
-    const { onRetry, mutations } = renderPanel({
-      mutations: makeMutations({
-        state: {
-          status: 'sync-failed',
-          mode: 'create',
-          message:
-            'A operação foi realizada, mas a lista não pôde ser atualizada.',
-          discipline: {
-            id: 4,
-            concursoId: 10,
-            nome: 'Direito Administrativo',
-            ordem: 3,
-          },
-        },
-      }),
-    })
-
-    expect(
-      screen.getByText('Operação realizada, mas a lista não foi atualizada'),
-    ).toBeInTheDocument()
-    expect(
-      screen.getByText(/A operação não será repetida/),
-    ).toBeInTheDocument()
-
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Atualizar lista' }),
-    )
-
-    expect(onRetry).toHaveBeenCalledTimes(1)
-    expect(mutations.reset).toHaveBeenCalled()
-  })
-
-  it('fecha o formulário de cadastro após atualizar a lista em falha de sincronização', async () => {
-    const createDiscipline = vi.fn().mockRejectedValue(
-      new SharedMutationSyncError(
-        'A disciplina foi cadastrada, mas a lista não pôde ser atualizada. Atualize a lista para conferir o resultado.',
-      ),
-    )
-    const onRetry = vi.fn()
-    const onBack = vi.fn()
-
-    mocks.useContestDisciplines.mockReturnValue({
-      state: makeState(),
-      retry: onRetry,
-    })
-
-    mocks.useContestDisciplineMutations.mockReturnValue(
-      makeMutations({ createDiscipline }),
-    )
-
-    const { rerender } = render(
-      <ContestDisciplinesPanel contest={contest} onBack={onBack} />,
-    )
-
-    const form = openCreateForm()
-
-    fireEvent.change(form.getByLabelText('Nome da disciplina'), {
-      target: { value: 'Direito Administrativo' },
-    })
-
-    fireEvent.click(
-      form.getByRole('button', { name: 'Cadastrar disciplina' }),
-    )
-
-    await waitFor(() => {
-      expect(createDiscipline).toHaveBeenCalledTimes(1)
-    })
-
-    expect(
-      screen.getByRole('form', { name: 'Formulário de cadastro de disciplina' }),
-    ).toBeInTheDocument()
-
-    const syncFailedMutations = makeMutations({
-      state: {
-        status: 'sync-failed',
-        mode: 'create',
-        message:
-          'A disciplina foi cadastrada, mas a lista não pôde ser atualizada. Atualize a lista para conferir o resultado.',
-      },
-      createDiscipline,
-    })
-
-    mocks.useContestDisciplineMutations.mockReturnValue(syncFailedMutations)
-
-    rerender(<ContestDisciplinesPanel contest={contest} onBack={onBack} />)
-
-    expect(
-      screen.getByText('Operação realizada, mas a lista não foi atualizada'),
-    ).toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('button', { name: 'Atualizar lista' }))
-
-    expect(onRetry).toHaveBeenCalledTimes(1)
-    expect(syncFailedMutations.reset).toHaveBeenCalled()
-    expect(
-      screen.queryByRole('form', {
-        name: 'Formulário de cadastro de disciplina',
-      }),
-    ).not.toBeInTheDocument()
-    expect(createDiscipline).toHaveBeenCalledTimes(1)
-  })
-
-  it('exibe o aviso de não encontrado e permite atualizar a lista', () => {
-    const { onRetry, mutations } = renderPanel({
-      mutations: makeMutations({
-        state: {
-          status: 'not-found',
-          message:
-            'O concurso selecionado não foi encontrado. Atualize a lista de concursos.',
-        },
-      }),
-    })
-
-    expect(screen.getByText('Não encontrado')).toBeInTheDocument()
-    expect(
-      screen.getByText(/O concurso selecionado não foi encontrado/),
-    ).toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('button', { name: 'Atualizar lista' }))
-
-    expect(onRetry).toHaveBeenCalledTimes(1)
-    expect(mutations.reset).toHaveBeenCalled()
-  })
-
-  it('bloqueia mutações incompatíveis enquanto há um resultado incerto', () => {
-    renderPanel({
-      mutations: makeMutations({
-        state: {
-          status: 'uncertain',
-          mode: 'create',
-          message: 'Não foi possível confirmar o cadastro.',
-          possibleMatch: null,
-          reconciliationError: null,
-        },
-      }),
-    })
-
-    expect(
-      screen.getByRole('button', { name: 'Cadastrar disciplina' }),
-    ).toBeDisabled()
-    expect(screen.getAllByRole('button', { name: 'Editar' })[0]).toBeDisabled()
-    expect(
-      screen.getAllByRole('button', { name: 'Excluir' })[0],
-    ).toBeDisabled()
-    expect(
-      screen.getByRole('button', { name: 'Voltar ao concurso' }),
-    ).toBeDisabled()
-  })
-
-  it('permite voltar, cadastrar e operar outras disciplinas durante uma exclusão incerta', () => {
-    const mutations = makeMutations({
-      uncertainDeletions: [uncertainDeletion],
-    })
-    const { onBack } = renderPanel({ mutations })
-
-    expect(
-      screen.getByText('Resultado da exclusão ainda não confirmado'),
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole('button', { name: 'Cadastrar disciplina' }),
-    ).toBeEnabled()
-    // Somente a disciplina pendente fica protegida.
-    expect(screen.getAllByRole('button', { name: 'Editar' })[0]).toBeDisabled()
-    expect(screen.getAllByRole('button', { name: 'Excluir' })[0]).toBeDisabled()
-    expect(screen.getAllByRole('button', { name: 'Editar' })[1]).toBeEnabled()
-    expect(screen.getAllByRole('button', { name: 'Excluir' })[1]).toBeEnabled()
-    expect(screen.getAllByRole('button', { name: 'Editar' })[2]).toBeEnabled()
-    expect(screen.getAllByRole('button', { name: 'Excluir' })[2]).toBeEnabled()
-    expect(
-      screen.getByRole('button', {
-        name: 'Consultar novamente a exclusão de Direito Constitucional',
-      }),
-    ).toBeEnabled()
-
-    const backButton = screen.getByRole('button', {
-      name: 'Voltar ao concurso',
-    })
-    expect(backButton).toBeEnabled()
-
-    fireEvent.click(backButton)
-
-    expect(onBack).toHaveBeenCalledTimes(1)
-    expect(mutations.deleteDiscipline).not.toHaveBeenCalled()
-  })
-
-  it('cadastra com o aviso da exclusão visível e mantém o aviso após o sucesso', async () => {
-    const { onRetry, mutations } = renderPanel({
-      mutations: makeMutations({
-        uncertainDeletions: [uncertainDeletion],
-      }),
-    })
-
-    const form = openCreateForm()
-
-    // O aviso permanece visível com o formulário aberto.
-    expect(
-      screen.getByText('Resultado da exclusão ainda não confirmado'),
-    ).toBeInTheDocument()
-
-    fireEvent.change(form.getByLabelText('Nome da disciplina'), {
-      target: { value: 'Direito Administrativo' },
-    })
-
-    fireEvent.click(
-      form.getByRole('button', { name: 'Cadastrar disciplina' }),
-    )
-
-    await waitFor(() => {
-      expect(mutations.createDiscipline).toHaveBeenCalledWith({
-        nome: 'Direito Administrativo',
-        ordem: 3,
-      })
-    })
-
-    await waitFor(() => {
-      expect(
-        screen.queryByRole('form', {
-          name: 'Formulário de cadastro de disciplina',
-        }),
-      ).not.toBeInTheDocument()
-    })
-
-    expect(onRetry).toHaveBeenCalled()
-    expect(
-      screen.getByText('Resultado da exclusão ainda não confirmado'),
-    ).toBeInTheDocument()
-    expect(screen.getAllByRole('button', { name: 'Editar' })[0]).toBeDisabled()
-    expect(screen.getAllByRole('button', { name: 'Excluir' })[0]).toBeDisabled()
-  })
-
-  it('libera o CTA de primeira disciplina durante uma exclusão incerta', () => {
-    renderPanel({
-      listState: makeState({ data: [] }),
-      mutations: makeMutations({
-        uncertainDeletions: [uncertainDeletion],
-      }),
-    })
-
-    const cta = screen.getByRole('button', {
-      name: 'Cadastrar primeira disciplina',
-    })
-    expect(cta).toBeEnabled()
-
-    fireEvent.click(cta)
-
-    expect(
-      screen.getByRole('form', {
-        name: 'Formulário de cadastro de disciplina',
-      }),
-    ).toBeInTheDocument()
-    expect(
-      screen.getByText('Resultado da exclusão ainda não confirmado'),
-    ).toBeInTheDocument()
-  })
-
-  it('exibe cadastro incerto e exclusão incerta como avisos independentes', async () => {
-    const mutations = makeMutations({
-      uncertainDeletions: [uncertainDeletion],
-    })
-    const { onBack, rerender } = renderPanel({ mutations })
-
-    openCreateForm()
-
-    const uncertainCreateMutations = makeMutations({
-      uncertainDeletions: [uncertainDeletion],
-      state: {
-        status: 'uncertain',
-        mode: 'create',
-        message: 'Não foi possível confirmar o resultado do cadastro.',
-      },
-      createDiscipline: mutations.createDiscipline,
-      reconcile: mutations.reconcile,
-      reconcileDelete: mutations.reconcileDelete,
-    })
-
-    mocks.useContestDisciplineMutations.mockReturnValue(
-      uncertainCreateMutations,
-    )
-
-    rerender(<ContestDisciplinesPanel contest={contest} onBack={onBack} />)
-
-    expect(
-      screen.getByText('Resultado da exclusão ainda não confirmado'),
-    ).toBeInTheDocument()
-    expect(
-      screen.getByText('Resultado da operação ainda não confirmado'),
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole('button', { name: 'Voltar ao concurso' }),
-    ).toBeDisabled()
-
-    // Consultar a exclusão não remove a pendência do cadastro.
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: 'Consultar novamente a exclusão de Direito Constitucional',
-      }),
-    )
-
-    await waitFor(() => {
-      expect(mutations.reconcileDelete).toHaveBeenCalledWith(1)
-    })
-
-    expect(
-      screen.getByText('Resultado da operação ainda não confirmado'),
-    ).toBeInTheDocument()
-
-    // Consultar o cadastro não remove a pendência da exclusão.
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: 'Consultar antes de tentar novamente',
-      }),
-    )
-
-    await waitFor(() => {
-      expect(mutations.reconcile).toHaveBeenCalledTimes(1)
-    })
-
-    expect(
-      screen.getByText('Resultado da exclusão ainda não confirmado'),
-    ).toBeInTheDocument()
-    expect(mutations.createDiscipline).not.toHaveBeenCalled()
-    expect(mutations.deleteDiscipline).not.toHaveBeenCalled()
-  })
-
-  it('exibe resultado e Consultando somente no registro de exclusão correspondente', () => {
-    const anotherDeletion = {
-      ...uncertainDeletion,
-      disciplineId: 2,
-      disciplineName: 'Língua Portuguesa',
-      ordem: 1,
+const topicosBtns = () => screen.getAllByRole('button', { name: 'Gerenciar tópicos' }); const heading = (name) => screen.getByRole('heading', { name })
+describe('navegação disciplinas → tópicos', () => {
+  it('navegação disciplinas → tópicos', () => {
+    const { onBack } = mountNav()
+    fireEvent.click(topicosBtns()[1])
+    expect(heading('Tópicos do edital')).toBeInTheDocument(); expect(screen.getByText('Português')).toBeInTheDocument()
+    expect(mocks.useContestTopics).toHaveBeenCalledWith({ concursoId: 10, disciplinaId: 2, active: true })
+    expect(screen.queryByRole('heading', { name: 'Disciplinas do edital' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Voltar às disciplinas' }))
+    expect(heading('Disciplinas do edital')).toBeInTheDocument()
+    expect(screen.getByText('Concurso')).toBeInTheDocument(); expect(onBack).not.toHaveBeenCalled(); cleanup()
+    mountNav({ disciplineMutations: { uncertainDeletions: [
+      { concursoId: 10, disciplineId: 1, disciplineName: 'Constitucional', ordem: 0 }] } })
+    const [a, b] = topicosBtns()
+    expect(a).toBeDisabled(); expect(b).toBeEnabled(); cleanup(); mountNav({ disciplineMutations: { uncertainEdits: [
+      { concursoId: 10, disciplineId: 1, disciplineName: 'Constitucional', requested: { nome: 'Constitucional II', ordem: 0 } }] } })
+    for (const b2 of topicosBtns()) expect(b2).toBeEnabled()
+    for (const props of [ // não abre
+      { disciplineMutations: { state: { status: 'not-found', message: 'Não encontrada.' } } },
+      { listState: { status: 'loading', data: disciplinas, error: null } }]) {
+      cleanup(); mountNav(props)
+      for (const b of topicosBtns()) expect(b).toBeDisabled()
     }
-
-    renderPanel({
-      mutations: makeMutations({
-        uncertainDeletions: [uncertainDeletion, anotherDeletion],
-        deleteReconciliationResults: {
-          1: { status: 'exists', discipline: disciplinas[0] },
-          2: {
-            status: 'unavailable',
-            message: 'Falha ao consultar disciplina',
-          },
-        },
-        isReconciling: true,
-        deleteResolutionInProgress: {
-          disciplineId: 2,
-          action: 'reconcile',
-        },
-      }),
-    })
-
-    expect(
-      screen.getAllByText('Resultado da exclusão ainda não confirmado'),
-    ).toHaveLength(2)
-    expect(
-      screen.getByText(/ela existe no momento da consulta/i),
-    ).toBeInTheDocument()
-    expect(
-      screen.getByText('Falha ao consultar disciplina'),
-    ).toBeInTheDocument()
-    // Nomes acessíveis distinguem os avisos (M1 da revisão).
-    expect(
-      screen.getByRole('button', {
-        name: 'Consultar novamente a exclusão de Direito Constitucional',
-      }),
-    ).toBeDisabled()
-    expect(
-      screen.getByRole('button', {
-        name: 'Consultar novamente a exclusão de Língua Portuguesa',
-      }),
-    ).toHaveTextContent('Consultando...')
-    expect(
-      screen.getByRole('button', {
-        name: 'Consultar novamente a exclusão de Língua Portuguesa',
-      }),
-    ).toBeDisabled()
-    expect(
-      screen.getByRole('button', { name: 'Cadastrar disciplina' }),
-    ).toBeDisabled()
-  })
-
-  it('reconciliar a exclusão com o formulário aberto atualiza a lista sem fechar o formulário', async () => {
-    const mutations = makeMutations({
-      uncertainDeletions: [uncertainDeletion],
-      reconcileDelete: vi.fn().mockResolvedValue({ status: 'deleted' }),
-    })
-    const { onBack, onRetry, rerender } = renderPanel({ mutations })
-
-    openCreateForm()
-
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: 'Consultar novamente a exclusão de Direito Constitucional',
-      }),
-    )
-
-    await waitFor(() => {
-      expect(mutations.reconcileDelete).toHaveBeenCalledWith(1)
-    })
-
-    expect(onRetry).toHaveBeenCalled()
-    expect(
-      screen.getByRole('form', {
-        name: 'Formulário de cadastro de disciplina',
-      }),
-    ).toBeInTheDocument()
-
-    // Com o registro removido pelo hook, o aviso some e o
-    // formulário continua aberto.
-    mocks.useContestDisciplineMutations.mockReturnValue(
-      makeMutations({
-        createDiscipline: mutations.createDiscipline,
-        reconcileDelete: mutations.reconcileDelete,
-      }),
-    )
-
-    rerender(<ContestDisciplinesPanel contest={contest} onBack={onBack} />)
-
-    expect(
-      screen.queryByText('Resultado da exclusão ainda não confirmado'),
-    ).not.toBeInTheDocument()
-    expect(
-      screen.getByRole('form', {
-        name: 'Formulário de cadastro de disciplina',
-      }),
-    ).toBeInTheDocument()
-  })
-
-  it('permite cancelar o cadastro com somente uma exclusão incerta', () => {
-    const { mutations } = renderPanel({
-      mutations: makeMutations({
-        uncertainDeletions: [uncertainDeletion],
-      }),
-    })
-
-    const form = openCreateForm()
-
-    fireEvent.click(form.getByRole('button', { name: 'Cancelar' }))
-
-    expect(
-      screen.queryByRole('form', {
-        name: 'Formulário de cadastro de disciplina',
-      }),
-    ).not.toBeInTheDocument()
-    expect(
-      screen.getByText('Resultado da exclusão ainda não confirmado'),
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole('button', { name: 'Voltar ao concurso' }),
-    ).toBeEnabled()
-    expect(mutations.createDiscipline).not.toHaveBeenCalled()
-  })
-
-  it('edita outra disciplina e preserva o aviso da exclusão incerta', async () => {
-    const { mutations } = renderPanel({
-      mutations: makeMutations({
-        uncertainDeletions: [uncertainDeletion],
-      }),
-    })
-
-    const form = openEditForm(1)
-
-    expect(form.getByLabelText('Nome da disciplina')).toHaveValue(
-      'Língua Portuguesa',
-    )
-
-    fireEvent.change(form.getByLabelText('Nome da disciplina'), {
-      target: { value: 'Língua Portuguesa Atualizada' },
-    })
-    fireEvent.click(form.getByRole('button', { name: 'Salvar alterações' }))
-
-    await waitFor(() => {
-      expect(mutations.updateDiscipline).toHaveBeenCalledWith(
-        2,
-        { nome: 'Língua Portuguesa Atualizada', ordem: 1 },
-        'Língua Portuguesa',
-      )
-    })
-
-    expect(
-      screen.getByText('Resultado da exclusão ainda não confirmado'),
-    ).toBeInTheDocument()
-  })
-
-  it('exclui outra disciplina pelo modal normal e preserva a pendência', async () => {
-    const { mutations } = renderPanel({
-      mutations: makeMutations({
-        uncertainDeletions: [uncertainDeletion],
-      }),
-    })
-
-    fireEvent.click(screen.getAllByRole('button', { name: 'Excluir' })[2])
-
-    const dialog = screen.getByRole('dialog', {
-      name: 'Excluir disciplina',
-    })
-    expect(dialog).toBeInTheDocument()
-    expect(within(dialog).getByText(/Raciocínio Lógico/)).toBeInTheDocument()
-
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Excluir disciplina' }),
-    )
-
-    await waitFor(() => {
-      expect(mutations.deleteDiscipline).toHaveBeenCalledWith(
-        disciplinas[2],
-      )
-    })
-
-    expect(
-      screen.getByText('Resultado da exclusão ainda não confirmado'),
-    ).toBeInTheDocument()
-  })
-
-  it('exibe dados e opções de resolução após consulta que encontra a disciplina', () => {
-    renderPanel({
-      mutations: makeMutations({
-        uncertainDeletions: [uncertainDeletion],
-        deleteReconciliationResults: {
-          1: { status: 'exists', discipline: disciplinas[0] },
-        },
-      }),
-    })
-
-    expect(
-      screen.getByText(/“Direito Constitucional”, ordem 0/),
-    ).toBeInTheDocument()
-    expect(
-      screen.getByText(/não garante que a requisição de exclusão anterior/i),
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole('button', {
-        name: 'Manter disciplina Direito Constitucional e liberar edição',
-      }),
-    ).toBeEnabled()
-    expect(
-      screen.getByRole('button', {
-        name: 'Excluir novamente a disciplina Direito Constitucional',
-      }),
-    ).toBeEnabled()
-  })
-
-  it('pede confirmação explícita para manter a disciplina e atualiza a lista', async () => {
-    const { mutations, onRetry } = renderPanel({
-      mutations: makeMutations({
-        uncertainDeletions: [uncertainDeletion],
-        deleteReconciliationResults: {
-          1: { status: 'exists', discipline: disciplinas[0] },
-        },
-      }),
-    })
-
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: 'Manter disciplina Direito Constitucional e liberar edição',
-      }),
-    )
-
-    const dialog = screen.getByRole('dialog', { name: 'Manter disciplina' })
-    expect(dialog).toBeInTheDocument()
-    expect(
-      within(dialog).getByText(
-        /não garante que a requisição de exclusão anterior/i,
-      ),
-    ).toBeInTheDocument()
-    expect(
-      mutations.keepDisciplineAfterUncertainDelete,
-    ).not.toHaveBeenCalled()
-
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Manter disciplina' }),
-    )
-
-    await waitFor(() => {
-      expect(
-        mutations.keepDisciplineAfterUncertainDelete,
-      ).toHaveBeenCalledWith(1)
-    })
-    expect(onRetry).toHaveBeenCalled()
-  })
-
-  it('pede confirmação no modal antes de excluir novamente', async () => {
-    const { mutations, onRetry } = renderPanel({
-      mutations: makeMutations({
-        uncertainDeletions: [uncertainDeletion],
-        deleteReconciliationResults: {
-          1: { status: 'exists', discipline: disciplinas[0] },
-        },
-      }),
-    })
-
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: 'Excluir novamente a disciplina Direito Constitucional',
-      }),
-    )
-
-    expect(
-      screen.getByRole('dialog', { name: 'Excluir novamente' }),
-    ).toBeInTheDocument()
-    expect(
-      screen.getByText(/nova tentativa manual de exclusão/i),
-    ).toBeInTheDocument()
-    expect(screen.getByText(/tópicos e subtópicos/i)).toBeInTheDocument()
-    expect(mutations.retryDeleteAfterUncertain).not.toHaveBeenCalled()
-
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Excluir novamente' }),
-    )
-
-    await waitFor(() => {
-      expect(mutations.retryDeleteAfterUncertain).toHaveBeenCalledWith(1)
-    })
-    expect(onRetry).toHaveBeenCalled()
-  })
-
-  it('mantém o aviso quando a nova tentativa continua incerta', async () => {
-    const { mutations, onRetry } = renderPanel({
-      mutations: makeMutations({
-        uncertainDeletions: [uncertainDeletion],
-        deleteReconciliationResults: {
-          1: { status: 'exists', discipline: disciplinas[0] },
-        },
-        retryDeleteAfterUncertain: vi.fn().mockResolvedValue({
-          status: 'unavailable',
-          message: 'Não foi possível confirmar.',
-        }),
-      }),
-    })
-
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: 'Excluir novamente a disciplina Direito Constitucional',
-      }),
-    )
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Excluir novamente' }),
-    )
-
-    await waitFor(() => {
-      expect(mutations.retryDeleteAfterUncertain).toHaveBeenCalledWith(1)
-    })
-
-    expect(
-      screen.getByText('Resultado da exclusão ainda não confirmado'),
-    ).toBeInTheDocument()
-    expect(onRetry).not.toHaveBeenCalled()
-  })
-
-  it('resolver uma pendência mantém o aviso da outra', async () => {
-    const anotherDeletion = {
-      ...uncertainDeletion,
-      disciplineId: 2,
-      disciplineName: 'Língua Portuguesa',
-      ordem: 1,
-    }
-    const mutations = makeMutations({
-      uncertainDeletions: [uncertainDeletion, anotherDeletion],
-      deleteReconciliationResults: {
-        1: { status: 'exists', discipline: disciplinas[0] },
-      },
-    })
-    const { onBack, rerender } = renderPanel({ mutations })
-
-    expect(
-      screen.getAllByText('Resultado da exclusão ainda não confirmado'),
-    ).toHaveLength(2)
-
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: 'Manter disciplina Direito Constitucional e liberar edição',
-      }),
-    )
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Manter disciplina' }),
-    )
-
-    await waitFor(() => {
-      expect(
-        mutations.keepDisciplineAfterUncertainDelete,
-      ).toHaveBeenCalledWith(1)
-    })
-
-    // Hook removeu só o registro resolvido.
-    mocks.useContestDisciplineMutations.mockReturnValue(
-      makeMutations({ uncertainDeletions: [anotherDeletion] }),
-    )
-    rerender(<ContestDisciplinesPanel contest={contest} onBack={onBack} />)
-
-    expect(
-      screen.getAllByText('Resultado da exclusão ainda não confirmado'),
-    ).toHaveLength(1)
-    expect(
-      screen.getByText(/Exclusão de “Língua Portuguesa” não confirmada/),
-    ).toBeInTheDocument()
-    expect(screen.getAllByRole('button', { name: 'Editar' })[0]).toBeEnabled()
-    expect(screen.getAllByRole('button', { name: 'Editar' })[1]).toBeDisabled()
-  })
-
-  it('não atualiza a lista pela resolução com sync-failed global ativo', async () => {
-    const { mutations, onRetry } = renderPanel({
-      mutations: makeMutations({
-        state: {
-          status: 'sync-failed',
-          mode: 'create',
-          message: 'A lista não pôde ser atualizada.',
-        },
-        uncertainDeletions: [uncertainDeletion],
-        reconcileDelete: vi
-          .fn()
-          .mockResolvedValue({ status: 'deleted' }),
-      }),
-    })
-
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: 'Consultar novamente a exclusão de Direito Constitucional',
-      }),
-    )
-
-    await waitFor(() => {
-      expect(mutations.reconcileDelete).toHaveBeenCalledWith(1)
-    })
-
-    // A atualização fica para o botão do aviso global (M2).
-    expect(onRetry).not.toHaveBeenCalled()
-    expect(
-      screen.getByText('Operação realizada, mas a lista não foi atualizada'),
-    ).toBeInTheDocument()
-  })
-
-  it('desabilita manter e excluir novamente com cadastro incerto pendente', () => {
-    renderPanel({
-      mutations: makeMutations({
-        state: {
-          status: 'uncertain',
-          mode: 'create',
-          message: 'Não foi possível confirmar o cadastro.',
-        },
-        uncertainDeletions: [uncertainDeletion],
-        deleteReconciliationResults: {
-          1: { status: 'exists', discipline: disciplinas[0] },
-        },
-      }),
-    })
-
-    expect(
-      screen.getByRole('button', {
-        name: 'Manter disciplina Direito Constitucional e liberar edição',
-      }),
-    ).toBeDisabled()
-    expect(
-      screen.getByRole('button', {
-        name: 'Excluir novamente a disciplina Direito Constitucional',
-      }),
-    ).toBeDisabled()
-    // Consultar continua permitido: não interfere no cadastro.
-    expect(
-      screen.getByRole('button', {
-        name: 'Consultar novamente a exclusão de Direito Constitucional',
-      }),
-    ).toBeEnabled()
-  })
-  it.each([
-    [
-      'sync-failed',
-      {
-        status: 'sync-failed',
-        mode: 'create',
-        message: 'A lista não pôde ser atualizada.',
-      },
-    ],
-    [
-      'not-found',
-      { status: 'not-found', message: 'Disciplina não encontrada.' },
-    ],
-  ])(
-    'desabilita manter e excluir novamente com %s global, mantendo consultar liberado',
-    (_status, state) => {
-      renderPanel({
-        mutations: makeMutations({
-          state,
-          uncertainDeletions: [uncertainDeletion],
-          deleteReconciliationResults: {
-            1: { status: 'exists', discipline: disciplinas[0] },
-          },
-        }),
-      })
-
-      expect(
-        screen.getByRole('button', {
-          name: 'Manter disciplina Direito Constitucional e liberar edição',
-        }),
-      ).toBeDisabled()
-      expect(
-        screen.getByRole('button', {
-          name: 'Excluir novamente a disciplina Direito Constitucional',
-        }),
-      ).toBeDisabled()
-      expect(
-        screen.getByRole('button', {
-          name: 'Consultar novamente a exclusão de Direito Constitucional',
-        }),
-      ).toBeEnabled()
-    },
-  )
-
-  it('modal de excluir novamente mostra nome e ordem atuais da consulta', () => {
-    renderPanel({
-      mutations: makeMutations({
-        uncertainDeletions: [uncertainDeletion],
-        deleteReconciliationResults: {
-          1: {
-            status: 'exists',
-            discipline: {
-              ...disciplinas[0],
-              nome: 'Direito Constitucional Renomeado',
-              ordem: 7,
-            },
-          },
-        },
-      }),
-    })
-
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: 'Excluir novamente a disciplina Direito Constitucional',
-      }),
-    )
-
-    const dialog = screen.getByRole('dialog', {
-      name: 'Excluir novamente',
-    })
-    expect(
-      within(dialog).getByText(
-        /Direito Constitucional Renomeado.*ordem 7/,
-      ),
-    ).toBeInTheDocument()
-    expect(
-      within(dialog).getByText(/nova consulta será feita/i),
-    ).toBeInTheDocument()
-  })
-
-})
-
-describe('ContestDisciplinesPanel — edições incertas', () => {
-  it('aviso de edição incerta protege só a disciplina pendente e cadastro segue livre', () => {
-    renderPanel({
-      mutations: makeMutations({ uncertainEdits: [uncertainEdit] }),
-    })
-
-    expect(
-      screen.getByText('Resultado da edição ainda não confirmado'),
-    ).toBeInTheDocument()
-    expect(
-      screen.getByText(/Valores enviados: “Direito Constitucional Atualizado”, ordem 5/),
-    ).toBeInTheDocument()
-    expect(screen.getAllByRole('button', { name: 'Editar' })[0]).toBeDisabled()
-    expect(screen.getAllByRole('button', { name: 'Excluir' })[0]).toBeDisabled()
-    expect(screen.getAllByRole('button', { name: 'Editar' })[1]).toBeEnabled()
-    expect(screen.getAllByRole('button', { name: 'Excluir' })[1]).toBeEnabled()
-    expect(
-      screen.getByRole('button', { name: 'Cadastrar disciplina' }),
-    ).toBeEnabled()
-    expect(
-      screen.getByRole('button', { name: 'Voltar ao concurso' }),
-    ).toBeEnabled()
-    expect(
-      screen.getByRole('button', {
-        name: 'Consultar novamente a edição de Direito Constitucional',
-      }),
-    ).toBeEnabled()
-  })
-
-  it('dados diferentes mostram atuais vs enviados, ressalva e decisões com confirmação', async () => {
-    const { mutations, onRetry } = renderPanel({
-      mutations: makeMutations({
-        uncertainEdits: [uncertainEdit],
-        editReconciliationResults: {
-          1: { status: 'different', discipline: disciplinas[0] },
-        },
-      }),
-    })
-
-    expect(
-      screen.getByText(/valores diferentes dos enviados: “Direito Constitucional”, ordem 0/),
-    ).toBeInTheDocument()
-    expect(
-      screen.getByText(/não garante que a requisição de edição anterior/i),
-    ).toBeInTheDocument()
-
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: 'Usar dados atuais de Direito Constitucional',
-      }),
-    )
-
-    const keepDialog = screen.getByRole('dialog', {
-      name: 'Usar dados atuais',
-    })
-    expect(
-      within(keepDialog).getByText(/não pode ser cancelada retroativamente/i),
-    ).toBeInTheDocument()
-    expect(
-      mutations.keepCurrentDisciplineAfterUncertainEdit,
-    ).not.toHaveBeenCalled()
-
-    fireEvent.click(
-      within(keepDialog).getByRole('button', { name: 'Usar dados atuais' }),
-    )
-
-    await waitFor(() => {
-      expect(
-        mutations.keepCurrentDisciplineAfterUncertainEdit,
-      ).toHaveBeenCalledWith(1)
-    })
-    expect(onRetry).toHaveBeenCalled()
-  })
-
-  it('reaplicar exige confirmação com valores enviados e atuais', async () => {
-    const { mutations, onRetry } = renderPanel({
-      mutations: makeMutations({
-        uncertainEdits: [uncertainEdit],
-        editReconciliationResults: {
-          1: { status: 'different', discipline: disciplinas[0] },
-        },
-      }),
-    })
-
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: 'Reaplicar alterações de Direito Constitucional',
-      }),
-    )
-
-    const dialog = screen.getByRole('dialog', {
-      name: 'Reaplicar alterações',
-    })
-    expect(
-      within(dialog).getByText(/Direito Constitucional Atualizado.*ordem 5/),
-    ).toBeInTheDocument()
-    expect(
-      within(dialog).getByText(/dados atuais: “Direito Constitucional”, ordem 0/),
-    ).toBeInTheDocument()
-    expect(mutations.retryEditAfterUncertainOutcome).not.toHaveBeenCalled()
-
-    fireEvent.click(
-      within(dialog).getByRole('button', { name: 'Reaplicar alterações' }),
-    )
-
-    await waitFor(() => {
-      expect(mutations.retryEditAfterUncertainOutcome).toHaveBeenCalledWith(1)
-    })
-    expect(onRetry).toHaveBeenCalled()
-  })
-
-  it('consultar que resolve atualiza a lista e fecha só o formulário da mesma disciplina', async () => {
-    const mutations = makeMutations({
-      uncertainEdits: [uncertainEdit],
-      reconcileEdit: vi
-        .fn()
-        .mockResolvedValue({ status: 'missing' }),
-    })
-    const { onRetry } = renderPanel({ mutations })
-
-    // Formulário de outra disciplina aberto: não fecha.
-    openEditForm(1)
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: 'Consultar novamente a edição de Direito Constitucional',
-      }),
-    )
-
-    await waitFor(() => {
-      expect(mutations.reconcileEdit).toHaveBeenCalledWith(1)
-    })
-    expect(
-      screen.getByRole('form', { name: 'Formulário de edição de disciplina' }),
-    ).toBeInTheDocument()
-    expect(onRetry).toHaveBeenCalled()
-  })
-
-  it('várias edições incertas têm avisos e indicadores independentes', () => {
-    const anotherEdit = {
-      ...uncertainEdit,
-      disciplineId: 2,
-      disciplineName: 'Língua Portuguesa',
-      requested: { nome: 'Língua Portuguesa Atualizada', ordem: 1 },
-    }
-    renderPanel({
-      mutations: makeMutations({
-        uncertainEdits: [uncertainEdit, anotherEdit],
-        editResolutionInProgress: { disciplineId: 2, action: 'reconcile' },
-        isReconciling: true,
-      }),
-    })
-
-    expect(
-      screen.getAllByText('Resultado da edição ainda não confirmado'),
-    ).toHaveLength(2)
-    expect(
-      screen.getByRole('button', {
-        name: 'Consultar novamente a edição de Direito Constitucional',
-      }),
-    ).toHaveTextContent('Consultar novamente')
-    expect(
-      screen.getByRole('button', {
-        name: 'Consultar novamente a edição de Língua Portuguesa',
-      }),
-    ).toHaveTextContent('Consultando...')
-  })
-
-  it('formulário da disciplina pendente fica protegido, cancelável e voltar libera após cancelar', async () => {
-    const mutations = makeMutations()
-    const { onBack, rerender } = renderPanel({ mutations })
-
-    const form = openEditForm(0)
-    fireEvent.change(form.getByLabelText('Nome da disciplina'), {
-      target: { value: 'Direito Constitucional Atualizado' },
-    })
-
-    // PUT incerto: painel rerenderiza com a pendência persistida e
-    // estado global ocioso.
-    mocks.useContestDisciplineMutations.mockReturnValue(
-      makeMutations({ uncertainEdits: [uncertainEdit] }),
-    )
-    rerender(<ContestDisciplinesPanel contest={contest} onBack={onBack} />)
-
-    const protectedForm = within(
-      screen.getByRole('form', {
-        name: 'Formulário de edição de disciplina',
-      }),
-    )
-    expect(protectedForm.getByLabelText('Nome da disciplina')).toBeDisabled()
-    expect(
-      protectedForm.getByRole('button', { name: 'Salvar alterações' }),
-    ).toBeDisabled()
-    expect(
-      protectedForm.getByRole('button', { name: 'Cancelar' }),
-    ).toBeEnabled()
-    // Aviso da coleção + aviso dentro do formulário protegido.
-    expect(
-      screen.getAllByText('Resultado da edição ainda não confirmado'),
-    ).toHaveLength(2)
-
-    fireEvent.click(
-      protectedForm.getByRole('button', { name: 'Cancelar' }),
-    )
-
-    await waitFor(() => {
-      expect(
-        screen.queryByRole('form', {
-          name: 'Formulário de edição de disciplina',
-        }),
-      ).not.toBeInTheDocument()
-    })
-    // Pendência permanece e voltar ao concurso está liberado.
-    expect(
-      screen.getByText('Resultado da edição ainda não confirmado'),
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole('button', { name: 'Voltar ao concurso' }),
-    ).toBeEnabled()
-  })
-
-  it('decisões de edição esperam sync-failed global, consultar liberado', () => {
-    renderPanel({
-      mutations: makeMutations({
-        state: {
-          status: 'sync-failed',
-          mode: 'create',
-          message: 'A lista não pôde ser atualizada.',
-        },
-        uncertainEdits: [uncertainEdit],
-        editReconciliationResults: {
-          1: { status: 'different', discipline: disciplinas[0] },
-        },
-      }),
-    })
-
-    expect(
-      screen.getByRole('button', {
-        name: 'Usar dados atuais de Direito Constitucional',
-      }),
-    ).toBeDisabled()
-    expect(
-      screen.getByRole('button', {
-        name: 'Reaplicar alterações de Direito Constitucional',
-      }),
-    ).toBeDisabled()
-    expect(
-      screen.getByRole('button', {
-        name: 'Consultar novamente a edição de Direito Constitucional',
-      }),
-    ).toBeEnabled()
   })
 })

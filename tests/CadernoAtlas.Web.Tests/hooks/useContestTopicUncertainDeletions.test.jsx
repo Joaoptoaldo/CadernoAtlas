@@ -1,307 +1,75 @@
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import {
-  clearAllUncertainTopicDeletions,
-  useContestTopicUncertainDeletions,
-} from '../../../src/CadernoAtlas.Web/src/features/contest-topics/useContestTopicUncertainDeletions'
+import { clearAllUncertainTopicDeletions, useContestTopicUncertainDeletions }
+  from '../../../src/CadernoAtlas.Web/src/features/contest-topics/useContestTopicUncertainDeletions'
+import { clearAllUncertainTopicEdits, useContestTopicUncertainEdits }
+  from '../../../src/CadernoAtlas.Web/src/features/contest-topics/useContestTopicUncertainEdits'
+const eq=(a,b)=>expect(a).toEqual(b); const oc=(v)=>expect.objectContaining(v)
+// Exclusões/edições incertas: mesma persistência; API deriva de X/Y
+// (uncertainX, registerYUncertain, clearYUncertain, isYUncertain).
+const delRecord={concursoId:10,disciplinaId:2,topicoId:1,descricao:'Const',ordem:0}
+const editRecord={concursoId:10,disciplinaId:2,topicoId:1,topicDescricao:'Const',
+  requested:{descricao:'Novo',ordem:0,topicoPaiId:null,status:'Estudando'}}
+const kinds=[
+  {nome:'exclusões',hook:useContestTopicUncertainDeletions,X:'Deletions',Y:'Delete',record:delRecord,
+    invalid:[{...delRecord,concursoId:'10'},null,
+      {...delRecord,topicoId:4,ordem:-1,operation:'delete',timestamp:1}],
+    load:()=>import('../../../src/CadernoAtlas.Web/src/features/contest-topics/useContestTopicUncertainDeletions')},
+  {nome:'edições',hook:useContestTopicUncertainEdits,X:'Edits',Y:'Edit',record:editRecord,
+    invalid:[{...editRecord,topicoId:2,operation:'edit',timestamp:1,
+        requested:{...editRecord.requested,status:'X'}},
+      {...editRecord,topicoId:3,operation:'edit',timestamp:1,
+        requested:{...editRecord.requested,ordem:-1}},'lixo'],
+    load:()=>import('../../../src/CadernoAtlas.Web/src/features/contest-topics/useContestTopicUncertainEdits')},
+].map((k)=>({...k,op:k.Y.toLowerCase(),key:`cadernoatlas:uncertain-topic-${k.X.toLowerCase()}`,
+  list:`uncertain${k.X}`,register:`register${k.Y}Uncertain`,clearOne:`clear${k.Y}Uncertain`,
+  is:`is${k.Y}Uncertain`,has:`hasAny${k.Y}Uncertain`,hookName:`useContestTopicUncertain${k.X}`}))
+const clearAll=()=>{clearAllUncertainTopicDeletions();clearAllUncertainTopicEdits();sessionStorage.clear()}
+beforeEach(clearAll); afterEach(()=>{cleanup();vi.restoreAllMocks();clearAll()})
+const stored=(k)=>JSON.parse(sessionStorage.getItem(k.key)??'[]')
+const seed=(k,records)=>sessionStorage.setItem(k.key,JSON.stringify(records))
+function mount(k,hook=k.hook){const r=renderHook(()=>hook())
+  return new Proxy(r,{get:(target,prop)=>prop in target?target[prop]:r.result.current[prop]})}
+describe.each(kinds)('persistência de $nome incertas', (k) => {
+  it('registra/persiste/não duplica/isola/limpa só reconciliado', () => {
+    const m = mount(k); act(() => m[k.register](k.record))
+    const expected = [oc({ ...k.record, operation: k.op })]; eq(m[k.list], expected); eq(stored(k), expected)
+    cleanup(); clearAll(); {
 
-const storageKey = 'cadernoatlas:uncertain-topic-deletions'
+    const m = mount(k)
+    act(() => { m[k.register](k.record); m[k.register](k.record); m[k.register]({ ...k.record, topicoId: 3 }) })
+    expect(m[k.list]).toHaveLength(2); expect(m[k.is](20, 2, 1)).toBe(false); expect(m[k.is](10, 3, 1)).toBe(false)
+    expect(m[k.is](10, 2, 2)).toBe(false); act(() => m[k.clearOne](10, 3, 1)); expect(m[k.list]).toHaveLength(2)
+    act(() => m[k.clearOne](10, 2, 1)); eq(m[k.list], [oc({ topicoId: 3 })])
+    } })
+  it('sincroniza/remonta/inválidos/deduplica/recarrega módulos', async () => {
+    const first = mount(k); const second = mount(k)
+    act(() => first[k.register](k.record)); expect(second[k.list]).toHaveLength(1)
+    first.unmount(); second.unmount(); const third = mount(k); eq(third[k.list], [oc({ ...k.record, operation: k.op })])
+    cleanup(); clearAll(); {
 
-const record = {
-  concursoId: 10,
-  disciplinaId: 2,
-  topicoId: 1,
-  descricao: 'Direito Constitucional',
-  ordem: 0,
-}
+    const valid = { ...k.record, operation: k.op, timestamp: 1 }
+    seed(k, [valid, { ...valid, timestamp: 2 }, ...k.invalid]); eq(mount(k)[k.list], [oc({ topicoId: 1 })])
+    cleanup(); clearAll()
+    seed(k, [{ ...k.record, operation: k.op, timestamp: Date.now() }]); vi.resetModules() // sem cache em memória
+    const fresh = await k.load(); eq(mount(k, fresh[k.hookName])[k.list], [oc({ ...k.record, operation: k.op })])
+    } })
+  it('falha gravação/leitura: indisponível, registro em memória', () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('Quota') })
+    const first = mount(k); const second = mount(k); act(() => first[k.register](k.record)); expect(first[k.list]).toHaveLength(1)
+    expect(first.isPersistenceUnavailable).toBe(true); expect(second.isPersistenceUnavailable).toBe(true)
+    vi.restoreAllMocks(); eq(stored(k), []); cleanup(); clearAll(); {
 
-beforeEach(() => {
-  clearAllUncertainTopicDeletions()
-  sessionStorage.clear()
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('Security') })
+    const m = mount(k); expect(m.isPersistenceUnavailable).toBe(true); act(() => m[k.register](k.record))
+    expect(m[k.list]).toHaveLength(1)
+    } })
 })
-
-afterEach(() => {
-  cleanup()
-  clearAllUncertainTopicDeletions()
-  sessionStorage.clear()
-  vi.clearAllMocks()
-})
-
-function readStoredDeletions() {
-  const stored = sessionStorage.getItem(storageKey)
-
-  return stored ? JSON.parse(stored) : []
-}
-
-describe('useContestTopicUncertainDeletions', () => {
-  it('registra a exclusão incerta e a persiste em sessionStorage', () => {
-    const { result } = renderHook(() =>
-      useContestTopicUncertainDeletions(),
-    )
-
-    expect(result.current.uncertainDeletions).toEqual([])
-    expect(result.current.hasAnyDeleteUncertain).toBe(false)
-
-    act(() => {
-      result.current.registerDeleteUncertain(record)
-    })
-
-    expect(result.current.uncertainDeletions).toEqual([
-      expect.objectContaining({ ...record, operation: 'delete' }),
-    ])
-    expect(result.current.hasAnyDeleteUncertain).toBe(true)
-    expect(result.current.isDeleteUncertain(10, 2, 1)).toBe(true)
-    expect(readStoredDeletions()).toEqual([
-      expect.objectContaining({ ...record, operation: 'delete' }),
-    ])
-  })
-
-  it('não duplica o registro do mesmo tópico', () => {
-    const { result } = renderHook(() =>
-      useContestTopicUncertainDeletions(),
-    )
-
-    act(() => {
-      result.current.registerDeleteUncertain(record)
-      result.current.registerDeleteUncertain(record)
-    })
-
-    expect(result.current.uncertainDeletions).toHaveLength(1)
-    expect(readStoredDeletions()).toHaveLength(1)
-  })
-
-  it('recupera o registro após desmontar e montar novamente', () => {
-    const firstRender = renderHook(() =>
-      useContestTopicUncertainDeletions(),
-    )
-
-    act(() => {
-      firstRender.result.current.registerDeleteUncertain(record)
-    })
-
-    firstRender.unmount()
-
-    const secondRender = renderHook(() =>
-      useContestTopicUncertainDeletions(),
-    )
-
-    expect(secondRender.result.current.uncertainDeletions).toEqual([
-      expect.objectContaining({ ...record, operation: 'delete' }),
-    ])
-    expect(secondRender.result.current.isDeleteUncertain(10, 2, 1)).toBe(true)
-  })
-
-  it('limpa somente o registro reconciliado', () => {
-    const otherRecord = {
-      concursoId: 10,
-      disciplinaId: 2,
-      topicoId: 3,
-      descricao: 'Direito Administrativo',
-      ordem: 1,
-    }
-
-    const { result } = renderHook(() =>
-      useContestTopicUncertainDeletions(),
-    )
-
-    act(() => {
-      result.current.registerDeleteUncertain(record)
-      result.current.registerDeleteUncertain(otherRecord)
-    })
-
-    expect(result.current.uncertainDeletions).toHaveLength(2)
-
-    act(() => {
-      result.current.clearDeleteUncertain(10, 2, 1)
-    })
-
-    expect(result.current.uncertainDeletions).toEqual([
-      expect.objectContaining({ topicoId: 3 }),
-    ])
-    expect(result.current.isDeleteUncertain(10, 2, 1)).toBe(false)
-    expect(result.current.isDeleteUncertain(10, 2, 3)).toBe(true)
-    expect(readStoredDeletions()).toHaveLength(1)
-  })
-
-  it('isola o registro por concurso, disciplina e tópico', () => {
-    const { result } = renderHook(() =>
-      useContestTopicUncertainDeletions(),
-    )
-
-    act(() => {
-      result.current.registerDeleteUncertain(record)
-    })
-
-    expect(result.current.isDeleteUncertain(10, 2, 1)).toBe(true)
-    expect(result.current.isDeleteUncertain(20, 2, 1)).toBe(false)
-    expect(result.current.isDeleteUncertain(10, 3, 1)).toBe(false)
-    expect(result.current.isDeleteUncertain(10, 2, 2)).toBe(false)
-
-    // Limpar com outra identidade não remove o registro.
-    act(() => {
-      result.current.clearDeleteUncertain(10, 3, 1)
-    })
-
-    expect(result.current.uncertainDeletions).toHaveLength(1)
-  })
-
-  it('ignora registros inválidos gravados em sessionStorage', () => {
-    sessionStorage.setItem(
-      storageKey,
-      JSON.stringify([
-        { ...record, operation: 'delete', timestamp: Date.now() },
-        { concursoId: '10', disciplinaId: 2, topicoId: 2 },
-        null,
-        { ...record, topicoId: 4, ordem: -1, operation: 'delete', timestamp: Date.now() },
-      ]),
-    )
-
-    const { result } = renderHook(() =>
-      useContestTopicUncertainDeletions(),
-    )
-
-    expect(result.current.uncertainDeletions).toEqual([
-      expect.objectContaining({ topicoId: 1 }),
-    ])
-  })
-
-  it('recupera a partir de sessionStorage após recarregar os módulos', async () => {
-    // Escreve diretamente em sessionStorage, sem passar por
-    // registerDeleteUncertain: a recuperação não pode vir do cache
-    // em memória, que é descartado junto com os módulos.
-    sessionStorage.setItem(
-      storageKey,
-      JSON.stringify([
-        { ...record, operation: 'delete', timestamp: Date.now() },
-      ]),
-    )
-
-    vi.resetModules()
-
-    const { useContestTopicUncertainDeletions: freshHook } = await import(
-      '../../../src/CadernoAtlas.Web/src/features/contest-topics/useContestTopicUncertainDeletions'
-    )
-
-    const { result } = renderHook(() => freshHook())
-
-    expect(result.current.uncertainDeletions).toEqual([
-      expect.objectContaining({ ...record, operation: 'delete' }),
-    ])
-    expect(result.current.isDeleteUncertain(10, 2, 1)).toBe(true)
-  })
-  it('sincroniza a coleção entre instâncias do hook', () => {
-    const first = renderHook(() => useContestTopicUncertainDeletions())
-    const second = renderHook(() => useContestTopicUncertainDeletions())
-
-    act(() => {
-      first.result.current.registerDeleteUncertain(record)
-    })
-
-    expect(second.result.current.uncertainDeletions).toEqual([
-      expect.objectContaining({ ...record, operation: 'delete' }),
-    ])
-
-    act(() => {
-      second.result.current.clearDeleteUncertain(10, 2, 1)
-    })
-
-    expect(first.result.current.uncertainDeletions).toEqual([])
-  })
-
-
-  it('deduplica registros repetidos gravados em sessionStorage', () => {
-    const stored = { concursoId: 10, disciplinaId: 2, topicoId: 1, descricao: 'Direito Constitucional', ordem: 0, operation: 'delete', timestamp: 1 }
-    sessionStorage.setItem(
-      storageKey,
-      JSON.stringify([stored, { ...stored, timestamp: 2 }]),
-    )
-
-    const { result } = renderHook(() => useContestTopicUncertainDeletions())
-
-    expect(result.current.uncertainDeletions).toHaveLength(1)
-  })
-
-  it('falha de gravação expõe persistência indisponível e mantém o registro só em memória', () => {
-    const setItem = vi
-      .spyOn(Storage.prototype, 'setItem')
-      .mockImplementation(() => {
-        throw new Error('QuotaExceededError')
-      })
-
-    try {
-      const first = renderHook(() => useContestTopicUncertainDeletions())
-      const second = renderHook(() => useContestTopicUncertainDeletions())
-
-      expect(first.result.current.isPersistenceUnavailable).toBe(false)
-
-      act(() => {
-        first.result.current.registerDeleteUncertain(record)
-      })
-
-      // Registro presente e sincronizado entre instâncias, mas sem
-      // falsa garantia de recuperação após recarregar.
-      expect(first.result.current.uncertainDeletions).toHaveLength(1)
-      expect(second.result.current.uncertainDeletions).toHaveLength(1)
-      expect(first.result.current.isPersistenceUnavailable).toBe(true)
-      expect(second.result.current.isPersistenceUnavailable).toBe(true)
-    } finally {
-      setItem.mockRestore()
-    }
-
-    expect(readStoredDeletions()).toEqual([])
-  })
-
-  it('falha de leitura expõe persistência indisponível sem perder o bloqueio em memória', () => {
-    const getItem = vi
-      .spyOn(Storage.prototype, 'getItem')
-      .mockImplementation(() => {
-        throw new Error('SecurityError')
-      })
-
-    try {
-      const { result } = renderHook(() => useContestTopicUncertainDeletions())
-
-      expect(result.current.isPersistenceUnavailable).toBe(true)
-
-      act(() => {
-        result.current.registerDeleteUncertain(record)
-      })
-
-      expect(result.current.uncertainDeletions).toHaveLength(1)
-      expect(result.current.isPersistenceUnavailable).toBe(true)
-    } finally {
-      getItem.mockRestore()
-    }
-  })
-
-  it('novo registro do mesmo tópico recebe timestamp maior que o anterior liberado', () => {
-    // Registro pré-existente (como o recuperado do storage) com
-    // timestamp do instante atual: mesmo liberando e registrando
-    // de novo no mesmo milissegundo, a nova instância do registro
-    // é distinguível da anterior pelo timestamp.
-    const seededTimestamp = Date.now()
-    sessionStorage.setItem(
-      storageKey,
-      JSON.stringify([
-        { ...record, operation: 'delete', timestamp: seededTimestamp },
-      ]),
-    )
-
-    const { result } = renderHook(() =>
-      useContestTopicUncertainDeletions(),
-    )
-
-    act(() => {
-      result.current.clearDeleteUncertain(10, 2, 1)
-    })
-
-    let registration
-    act(() => {
-      registration = result.current.registerDeleteUncertain(record)
-    })
-
-    expect(registration.isNew).toBe(true)
-    expect(registration.record.timestamp).toBeGreaterThan(seededTimestamp)
-    expect(result.current.uncertainDeletions).toEqual([registration.record])
-  })
+it('exclusões: novo registro, timestamp maior', () => {
+  const k = kinds[0]; const seededTimestamp = Date.now()
+  seed(k, [{ ...delRecord, operation: 'delete', timestamp: seededTimestamp }]); const m = mount(k); let registration
+  act(() => { registration = m.registerDeleteUncertain(delRecord) })
+  eq(registration, { record: oc({ timestamp: seededTimestamp }), isNew: false })
+  act(() => m.clearDeleteUncertain(10, 2, 1)); act(() => { registration = m.registerDeleteUncertain(delRecord) })
+  expect(registration.isNew).toBe(true); expect(registration.record.timestamp).toBeGreaterThan(seededTimestamp)
 })

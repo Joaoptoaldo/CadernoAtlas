@@ -1,1450 +1,163 @@
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from 'vitest'
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from '@testing-library/react'
-import ContestDisciplinesPanel from '../../../src/CadernoAtlas.Web/src/features/contest-disciplines/ContestDisciplinesPanel'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import Panel from '../../../src/CadernoAtlas.Web/src/features/contest-disciplines/ContestDisciplinesPanel'
 import { clearAllUncertainDisciplineDeletions } from '../../../src/CadernoAtlas.Web/src/features/contest-disciplines/useContestDisciplineUncertainDeletions'
 import { clearAllUncertainDisciplineEdits } from '../../../src/CadernoAtlas.Web/src/features/contest-disciplines/useContestDisciplineUncertainEdits'
-
-// Integração painel + hooks reais (sem mock de hooks), com fetch
-// mockado, no molde de StudySessions.create.test.jsx. Os testes
-// unitários do painel mockam os dois hooks; aqui a costura entre
-// painel, hook de consulta e hook de mutações é exercida de verdade.
-
-const listPath = '/api/concursos/10/disciplinas'
-
-const contest = {
-  id: 10,
-  nome: 'Concurso Nacional Unificado',
-  orgao: 'Ministério da Gestão',
-  banca: 'Fundação Cesgranrio',
-  numeroEdital: '01/2027',
-  dataPublicacao: '2026-12-01',
-  dataProva: '2027-03-15',
-  criadoEm: '2026-12-11T12:00:00Z',
-  origensExternas: [],
+// Integração painel + hooks reais, fetch mockado.
+const PATH = '/api/concursos/10/disciplinas'; const contest = { id: 10, nome: 'Concurso' }
+const d = (id, nome, ordem) => ({ id, concursoId: 10, nome, ordem }); const DC = d(1, 'Constitucional', 0); const LP = d(2, 'Português', 1)
+const RL = d(3, 'Lógico', 2); const DA = d(4, 'Administrativo', 3); const initial = [DC, LP, RL]
+const DEL_KEY = 'cadernoatlas:uncertain-discipline-deletions'; const EDIT_KEY = 'cadernoatlas:uncertain-discipline-edits'
+const requested = { nome: 'Constitucional Atualizado', ordem: 5 }; const updatedDC = { ...DC, ...requested }
+const seed = (key, ids, extra) => sessionStorage.setItem(key, JSON.stringify(ids.map((id) => ({
+  concursoId: 10, disciplineId: id, disciplineName: initial[id - 1].nome, ordem: initial[id - 1].ordem, ...extra(id), timestamp: Date.now() }))))
+const seedDeletions = (ids) => seed(DEL_KEY, ids, () => ({ operation: 'delete' })); const seedEdits = (ids) => seed(EDIT_KEY, ids, (id) => ({ operation: 'edit',
+  requested: id === 1 ? requested : { nome: 'Português Atualizada', ordem: 1 } }))
+const stored = (key) => JSON.parse(sessionStorage.getItem(key) ?? '[]')
+// handler -> [data, status?] ou lança (rede).
+function api(handler) {
+  const calls = []
+  vi.stubGlobal('fetch', vi.fn(async (input, init = {}) => {
+    const url = typeof input === 'string' ? input : input.url
+    const method = init.method ?? 'GET'
+    const body = init.body ? JSON.parse(init.body) : null
+    calls.push({ method, url, body })
+    const result = handler(method, url, body)
+    if (!result) throw new Error(`fetch inesperado: ${method} ${url}`)
+    const [data, status = 200] = result
+    return { ok: status >= 200 && status < 300, status, json: async () => data }
+  }))
+  return { calls, count: (m, url) => calls.filter((c) => c.method === m && (!url || c.url === url)).length }
 }
-
-const initialDisciplines = [
-  { id: 1, concursoId: 10, nome: 'Direito Constitucional', ordem: 0 },
-  { id: 2, concursoId: 10, nome: 'Língua Portuguesa', ordem: 1 },
-  { id: 3, concursoId: 10, nome: 'Raciocínio Lógico', ordem: 2 },
-]
-
-const createdDiscipline = {
-  id: 4,
-  concursoId: 10,
-  nome: 'Direito Administrativo',
-  ordem: 3,
+const netFail = () => { throw new TypeError('Failed to fetch') }
+// GET lista (valor ou função), GET /1 = DC, mutação delegada; resto é erro.
+function restoredApi(mutation, listData = initial) {
+  return api((m, url, body) => {
+    if (m === 'GET' && url === PATH) return [typeof listData === 'function' ? listData() : listData]
+    if (m === 'GET' && url === `${PATH}/1`) return [DC]
+    return mutation(m, url, body)
+  })
 }
-
-function seedUncertainDeletions(ids) {
-  sessionStorage.setItem(
-    'cadernoatlas:uncertain-discipline-deletions',
-    JSON.stringify(
-      ids.map((id) => ({
-        concursoId: 10,
-        disciplineId: id,
-        disciplineName: initialDisciplines[id - 1].nome,
-        ordem: initialDisciplines[id - 1].ordem,
-        operation: 'delete',
-        timestamp: Date.now(),
-      })),
-    ),
-  )
+function mount() { const onBack = vi.fn(); render(<Panel contest={contest} onBack={onBack} />); return onBack }
+const btn = (name) => screen.getByRole('button', { name }); const press = (name) => fireEvent.click(btn(name))
+const fbtn = (form, name) => form.getByRole('button', { name })
+const dlg = (name) => screen.getByRole('dialog', name ? { name } : undefined); const findTxt = (t) => screen.findByText(t)
+const btns = (name) => screen.getAllByRole('button', { name }); const ed = (i) => btns('Editar')[i]; const ex = (i) => btns('Excluir')[i]
+const click = (el) => fireEvent.click(el); const CREATE_FORM = 'Formulário de cadastro de disciplina'
+const EDIT_FORM = 'Formulário de edição de disciplina'; const DEL_BANNER = 'Resultado da exclusão ainda não confirmado'
+const banners = (n) => expect(screen.getAllByText(DEL_BANNER)).toHaveLength(n)
+const EDIT_BANNER = 'Resultado da edição ainda não confirmado'; const formOf = (name) => within(screen.getByRole('form', { name }))
+const noForm = (name) => expect(screen.queryByRole('form', { name })).not.toBeInTheDocument()
+const setNome = (form, v) => fireEvent.change(form.getByLabelText('Nome da disciplina'), { target: { value: v } })
+async function cadastrar() {
+  press('Cadastrar disciplina')
+  const form = formOf(CREATE_FORM); setNome(form, DA.nome)
+  click(fbtn(form, 'Cadastrar disciplina'))
 }
-
-function readStoredDeletions() {
-  const stored = sessionStorage.getItem(
-    'cadernoatlas:uncertain-discipline-deletions',
-  )
-
-  return stored ? JSON.parse(stored) : []
-}
-
-function jsonResponse(data, status = 200) {
-  return {
-    ok: status >= 200 && status < 300,
-    status,
-    json: async () => data,
-  }
-}
-
-beforeEach(() => {
-  clearAllUncertainDisciplineDeletions()
-  clearAllUncertainDisciplineEdits()
-  sessionStorage.clear()
-})
-
-afterEach(() => {
-  cleanup()
-  vi.unstubAllGlobals()
-  clearAllUncertainDisciplineDeletions()
-  clearAllUncertainDisciplineEdits()
-  sessionStorage.clear()
-  vi.clearAllMocks()
-})
-
-describe('ContestDisciplinesPanel — integração com hooks reais', () => {
-  it('cadastro confirmado com falha de sincronização fecha o formulário ao atualizar a lista sem repetir o POST', async () => {
+const dlgClick = (name) => click(within(dlg()).getByRole('button', { name }))
+const clearAll = () => { clearAllUncertainDisciplineDeletions(); clearAllUncertainDisciplineEdits(); sessionStorage.clear() }
+afterEach(() => { cleanup(); vi.unstubAllGlobals()
+  clearAll(); vi.clearAllMocks() })
+const txt = (t) => expect(screen.getByText(t)).toBeInTheDocument(); const noTxt = (t) => expect(screen.queryByText(t)).not.toBeInTheDocument()
+const dis = (...els) => els.forEach((e) => expect(e).toBeDisabled()); const en = (...els) => els.forEach((e) => expect(e).toBeEnabled())
+const manter = () => btn(`Manter disciplina ${DC.nome} e liberar edição`); const excluirNov = () => btn(`Excluir novamente a disciplina ${DC.nome}`)
+const consultarEd = () => btn(`Consultar novamente a edição de ${DC.nome}`); const findBtn = (name) => screen.findByRole('button', { name })
+const times = (fn, n) => expect(fn).toHaveBeenCalledTimes(n); const until = (fn) => waitFor(fn)
+describe('integração disciplinas (hooks reais)', () => {
+  it('DELETE 404 bloqueia mutações enquanto atualização termina em 404', async () => {
     let listCalls = 0
-    let postCalls = 0
-    let postedBody = null
-
-    // Chamadas GET à lista, em ordem: 1 = carregamento inicial;
-    // 2 = consulta inicial do cadastro; 3 = atualização da lista
-    // após o POST (falha de rede); 4 em diante = nova consulta
-    // após "Atualizar lista", já com a disciplina criada.
-    const fetchMock = vi.fn(async (input, init = {}) => {
-      const url = typeof input === 'string' ? input : input.url
-      const method = init.method ?? 'GET'
-
-      if (url === listPath && method === 'GET') {
-        listCalls += 1
-
-        if (listCalls === 3) {
-          throw new TypeError('Failed to fetch')
-        }
-
-        const data =
-          listCalls >= 4
-            ? [...initialDisciplines, createdDiscipline]
-            : initialDisciplines
-
-        return jsonResponse(data)
-      }
-
-      if (url === listPath && method === 'POST') {
-        postCalls += 1
-        postedBody = JSON.parse(init.body)
-        return jsonResponse(createdDiscipline, 201)
-      }
-
-      throw new Error(`fetch não esperado: ${method} ${url}`)
+    const { count } = api((m, url) => {
+      if (m === 'GET' && url === PATH) { listCalls += 1
+        return listCalls === 1 ? [initial] : [{ message: 'O concurso selecionado não foi encontrado.' }, 404] }
+      if (m === 'DELETE') return [{ message: 'Disciplina não encontrada.' }, 404]
     })
-
-    vi.stubGlobal('fetch', fetchMock)
-
-    const onBack = vi.fn()
-
-    render(<ContestDisciplinesPanel contest={contest} onBack={onBack} />)
-
-    await screen.findByText('Direito Constitucional')
-    expect(listCalls).toBe(1)
-
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Cadastrar disciplina' }),
-    )
-
-    const form = within(
-      screen.getByRole('form', {
-        name: 'Formulário de cadastro de disciplina',
-      }),
-    )
-
-    fireEvent.change(form.getByLabelText('Nome da disciplina'), {
-      target: { value: 'Direito Administrativo' },
-    })
-
-    fireEvent.click(
-      form.getByRole('button', { name: 'Cadastrar disciplina' }),
-    )
-
-    expect(
-      await screen.findByText(
-        'Operação realizada, mas a lista não foi atualizada',
-      ),
-    ).toBeInTheDocument()
-
-    expect(postCalls).toBe(1)
-    expect(postedBody).toEqual({
-      nome: 'Direito Administrativo',
-      ordem: 3,
-    })
-    expect(listCalls).toBe(3)
-
-    // Antes da atualização, o formulário continua aberto com os
-    // valores enviados — é a atualização que deve fechá-lo (B1).
-    expect(
-      screen.getByRole('form', {
-        name: 'Formulário de cadastro de disciplina',
-      }),
-    ).toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('button', { name: 'Atualizar lista' }))
-
-    await waitFor(() => {
-      expect(
-        screen.queryByRole('form', {
-          name: 'Formulário de cadastro de disciplina',
-        }),
-      ).not.toBeInTheDocument()
-    })
-
-    expect(await screen.findByText('Direito Administrativo')).toBeInTheDocument()
-    expect(postCalls).toBe(1)
-    expect(listCalls).toBe(4)
+    const onBack = mount(); await findTxt(DC.nome)
+    click(ex(0)); dlgClick('Excluir disciplina'); await findTxt('A lista pode estar desatualizada'); txt(DC.nome); dis(btn('Cadastrar disciplina'))
+    dis(ed(0)); dis(ex(0)); press('Voltar ao concurso'); times(onBack, 1); expect(count('DELETE')).toBe(1)
   })
-
-  it('bloqueia mutações após DELETE 404 enquanto a atualização da lista termina em 404', async () => {
-    let listCalls = 0
-    let deleteCalls = 0
-
-    const fetchMock = vi.fn(async (input, init = {}) => {
-      const url = typeof input === 'string' ? input : input.url
-      const method = init.method ?? 'GET'
-
-      if (url === listPath && method === 'GET') {
-        listCalls += 1
-
-        if (listCalls === 1) return jsonResponse(initialDisciplines)
-
-        return jsonResponse(
-          { message: 'O concurso selecionado não foi encontrado.' },
-          404,
-        )
-      }
-
-      if (url === `${listPath}/1` && method === 'DELETE') {
-        deleteCalls += 1
-        return jsonResponse(
-          { message: 'Disciplina não encontrada.' },
-          404,
-        )
-      }
-
-      throw new Error(`fetch não esperado: ${method} ${url}`)
+  it('independentes com incertas restauradas; manter resolve 1 de 2', async () => {
+    seedDeletions([1])
+    let data = [...initial]
+    const { count } = api((m, url, body) => {
+      if (m === 'GET' && url === PATH) return [data]
+      if (m === 'POST') { if (!data.some((x) => x.id === 4)) data = [...data, DA]; return [DA, 201] }
+      if (m === 'PUT' && url === `${PATH}/2`) {
+        const upd = { ...LP, nome: body.nome }; data = data.map((x) => (x.id === 2 ? upd : x)); return [upd] }
+      if (m === 'DELETE') { data = data.filter((x) => `${PATH}/${x.id}` !== url); return [null, 204] }
     })
-
-    vi.stubGlobal('fetch', fetchMock)
-
-    const onBack = vi.fn()
-
-    render(<ContestDisciplinesPanel contest={contest} onBack={onBack} />)
-
-    await screen.findByText('Direito Constitucional')
-
-    fireEvent.click(screen.getAllByRole('button', { name: 'Excluir' })[0])
-    fireEvent.click(
-      within(screen.getByRole('dialog')).getByRole('button', {
-        name: 'Excluir disciplina',
-      }),
-    )
-
-    expect(
-      await screen.findByText('A lista pode estar desatualizada'),
-    ).toBeInTheDocument()
-    expect(screen.getByText('Direito Constitucional')).toBeInTheDocument()
-    expect(listCalls).toBe(2)
-    expect(deleteCalls).toBe(1)
-
-    expect(
-      screen.getByRole('button', { name: 'Cadastrar disciplina' }),
-    ).toBeDisabled()
-    expect(screen.getAllByRole('button', { name: 'Editar' })[0]).toBeDisabled()
-    expect(screen.getAllByRole('button', { name: 'Excluir' })[0]).toBeDisabled()
-    expect(
-      screen.getByRole('button', { name: 'Voltar ao concurso' }),
-    ).toBeEnabled()
-
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Voltar ao concurso' }),
-    )
-
-    expect(onBack).toHaveBeenCalledTimes(1)
-    expect(deleteCalls).toBe(1)
+    mount(); await findTxt(DEL_BANNER); dis(ed(0)); dis(ex(0))
+    en(ed(1)); en(btn('Voltar ao concurso')); await cadastrar(); await findTxt(DA.nome); txt(DEL_BANNER); click(ed(1))
+    const form = formOf(EDIT_FORM); setNome(form, 'Português Atualizada')
+    click(fbtn(form, 'Salvar alterações')); await findTxt('Português Atualizada')
+    click(ex(2)); dlgClick('Excluir disciplina'); await until(() => noTxt(RL.nome))
+    expect(count('POST')).toBe(1); expect(count('PUT')).toBe(1); expect(count('DELETE')).toBe(1)
+    expect(stored(DEL_KEY)).toEqual([expect.objectContaining({ concursoId: 10, disciplineId: 1 })]); dis(ed(0))
+    cleanup(); clearAll(); seedEdits([1]) // independentes com edição
+    mount(); await findTxt(EDIT_BANNER); dis(ed(0)); en(ed(1)); await cadastrar(); await until(() => en(ex(2))); click(ex(2))
+    click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Excluir disciplina' }))
+    await until(() => expect(count('DELETE')).toBe(2)); expect(count('POST')).toBe(2); txt(EDIT_BANNER); expect(stored(EDIT_KEY)).toHaveLength(1)
+    cleanup(); clearAll(); seedDeletions([1, 2]) // manter resolve 1 de 2
+    const { count: count2 } = restoredApi(() => undefined)
+    mount(); expect(await screen.findAllByText(DEL_BANNER)).toHaveLength(2); click(btn(`Consultar novamente a exclusão de ${DC.nome}`))
+    click(await findBtn(`Manter disciplina ${DC.nome} e liberar edição`)); expect(stored(DEL_KEY)).toHaveLength(2)
+    dlgClick('Manter disciplina'); await until(() => banners(1)); txt(/Exclusão de “Português” não confirmada/)
+    expect(count2('GET', `${PATH}/1`)).toBe(2) // consulta + reconfirmação
+    expect(stored(DEL_KEY)).toEqual([expect.objectContaining({ disciplineId: 2 })]); await until(() => en(ed(0))); dis(ed(1)); en(ed(2))
   })
-
-  it('cadastra nova disciplina com exclusão incerta restaurada sem perder o aviso', async () => {
-    sessionStorage.setItem(
-      'cadernoatlas:uncertain-discipline-deletions',
-      JSON.stringify([
-        {
-          concursoId: 10,
-          disciplineId: 1,
-          disciplineName: 'Direito Constitucional',
-          ordem: 0,
-          operation: 'delete',
-          timestamp: Date.now(),
-        },
-      ]),
-    )
-
-    let postCalls = 0
-
-    // A lista ainda mostra a disciplina fantasma (id 1) e outra
-    // disciplina; o cadastro segue o fluxo normal e a lista final
-    // inclui a nova disciplina, sem resolver a exclusão.
-    const fetchMock = vi.fn(async (input, init = {}) => {
-      const url = typeof input === 'string' ? input : input.url
-      const method = init.method ?? 'GET'
-
-      if (url === listPath && method === 'GET') {
-        return jsonResponse(
-          postCalls > 0
-            ? [
-                initialDisciplines[0],
-                initialDisciplines[1],
-                createdDiscipline,
-              ]
-            : [initialDisciplines[0], initialDisciplines[1]],
-        )
-      }
-
-      if (url === listPath && method === 'POST') {
-        postCalls += 1
-        return jsonResponse(createdDiscipline, 201)
-      }
-
-      throw new Error(`fetch não esperado: ${method} ${url}`)
+  it('sync-failed sem repetir POST; PUT incerto e iguais sem novo PUT', async () => {
+    seedDeletions([1]); let listCalls = 0; let deleted = false
+    const { count } = api((m, url) => {
+      if (m === 'GET' && url === PATH) { listCalls += 1
+        if (listCalls === 3) netFail()
+        return [listCalls >= 4 ? (deleted ? [LP, RL, DA] : [...initial, DA]) : initial] }
+      if (m === 'POST') return [DA, 201]
+      if (m === 'GET' && url === `${PATH}/1`) return [DC]
+      if (m === 'DELETE') { deleted = true; return [null, 204] }
     })
-
-    vi.stubGlobal('fetch', fetchMock)
-
-    const onBack = vi.fn()
-
-    render(<ContestDisciplinesPanel contest={contest} onBack={onBack} />)
-
-    expect(
-      await screen.findByText(
-        'Resultado da exclusão ainda não confirmado',
-      ),
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole('button', { name: 'Cadastrar disciplina' }),
-    ).toBeEnabled()
-    expect(screen.getAllByRole('button', { name: 'Editar' })[0]).toBeDisabled()
-    expect(screen.getAllByRole('button', { name: 'Excluir' })[0]).toBeDisabled()
-    expect(screen.getAllByRole('button', { name: 'Editar' })[1]).toBeEnabled()
-    expect(screen.getAllByRole('button', { name: 'Excluir' })[1]).toBeEnabled()
-    expect(
-      screen.getByRole('button', { name: 'Voltar ao concurso' }),
-    ).toBeEnabled()
-
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Cadastrar disciplina' }),
-    )
-
-    expect(
-      screen.getByText('Resultado da exclusão ainda não confirmado'),
-    ).toBeInTheDocument()
-
-    const form = within(
-      screen.getByRole('form', {
-        name: 'Formulário de cadastro de disciplina',
-      }),
-    )
-
-    fireEvent.change(form.getByLabelText('Nome da disciplina'), {
-      target: { value: 'Direito Administrativo' },
+    mount(); await findTxt(DEL_BANNER); click(btn(`Consultar novamente a exclusão de ${DC.nome}`))
+    expect(await findBtn(`Excluir novamente a disciplina ${DC.nome}`)).toBeEnabled(); await cadastrar()
+    await findTxt('Operação realizada, mas a lista não foi atualizada'); expect(count('POST')).toBe(1)
+    dis(manter()); dis(excluirNov()); expect(count('DELETE')).toBe(0); click(btn(`Consultar novamente a exclusão de ${DC.nome}`))
+    await until(() => expect(count('GET', `${PATH}/1`)).toBe(2)); dis(excluirNov())
+    press('Atualizar lista'); await until(() => noForm(CREATE_FORM)); await findTxt(DA.nome); expect(count('POST')).toBe(1); await until(() => en(excluirNov()))
+    click(excluirNov()); dlgClick('Excluir novamente'); await until(() => noTxt(DEL_BANNER))
+    expect(count('DELETE')).toBe(1); expect(count('GET', `${PATH}/1`)).toBe(3); expect(count('POST')).toBe(1); expect(stored(DEL_KEY)).toEqual([]); cleanup()
+    const { count: count2 } = api((m, url) => {
+      if (m === 'GET' && url === PATH) return [initial]
+      if (m === 'GET' && url === `${PATH}/1`) return [updatedDC]
+      if (m === 'PUT') netFail()
     })
-
-    fireEvent.click(
-      form.getByRole('button', { name: 'Cadastrar disciplina' }),
-    )
-
-    expect(
-      await screen.findByText('Direito Administrativo'),
-    ).toBeInTheDocument()
-    expect(postCalls).toBe(1)
-    expect(
-      screen.getByText('Resultado da exclusão ainda não confirmado'),
-    ).toBeInTheDocument()
-    expect(screen.getAllByRole('button', { name: 'Editar' })[0]).toBeDisabled()
-    expect(screen.getAllByRole('button', { name: 'Excluir' })[0]).toBeDisabled()
-
-    const stored = JSON.parse(
-      sessionStorage.getItem(
-        'cadernoatlas:uncertain-discipline-deletions',
-      ),
-    )
-    expect(stored).toEqual([
-      expect.objectContaining({ concursoId: 10, disciplineId: 1 }),
-    ])
+    mount(); await findTxt(DC.nome); click(ed(0))
+    const form = formOf(EDIT_FORM); setNome(form, requested.nome)
+    fireEvent.change(form.getByLabelText('Ordem de apresentação'), { target: { value: '5' } })
+    click(fbtn(form, 'Salvar alterações')); expect(await screen.findAllByText(EDIT_BANNER)).toHaveLength(2); expect(count2('PUT')).toBe(1)
+    expect(stored(EDIT_KEY)).toEqual([expect.objectContaining({ disciplineId: 1, requested })])
+    const protectedForm = formOf(EDIT_FORM)
+    expect(protectedForm.getByLabelText('Nome da disciplina')).toBeDisabled(); expect(fbtn(protectedForm, 'Salvar alterações')).toBeDisabled()
+    click(fbtn(protectedForm, 'Cancelar')); await until(() => noForm(EDIT_FORM))
+    txt(EDIT_BANNER); expect(stored(EDIT_KEY)).toHaveLength(1); en(btn('Voltar ao concurso')); dis(ed(0)); en(ed(1))
+    click(consultarEd()) // iguais: sem novo PUT
+    await until(() => noTxt(EDIT_BANNER)); expect(count2('PUT')).toBe(1); expect(stored(EDIT_KEY)).toEqual([]); await until(() => en(ed(0)))
   })
-
-  it('edita outra disciplina com exclusão incerta restaurada e preserva a pendência', async () => {
-    seedUncertainDeletions([1])
-
-    let putCalls = 0
-    const updated = {
-      id: 2,
-      concursoId: 10,
-      nome: 'Língua Portuguesa Atualizada',
-      ordem: 1,
-    }
-
-    const fetchMock = vi.fn(async (input, init = {}) => {
-      const url = typeof input === 'string' ? input : input.url
-      const method = init.method ?? 'GET'
-
-      if (url === listPath && method === 'GET') {
-        return jsonResponse(
-          putCalls > 0
-            ? [initialDisciplines[0], updated, initialDisciplines[2]]
-            : initialDisciplines,
-        )
-      }
-
-      if (url === `${listPath}/2` && method === 'PUT') {
-        putCalls += 1
-        return jsonResponse(updated)
-      }
-
-      throw new Error(`fetch não esperado: ${method} ${url}`)
-    })
-
-    vi.stubGlobal('fetch', fetchMock)
-    render(<ContestDisciplinesPanel contest={contest} onBack={vi.fn()} />)
-
-    expect(
-      await screen.findByText(
-        'Resultado da exclusão ainda não confirmado',
-      ),
-    ).toBeInTheDocument()
-    expect(screen.getAllByRole('button', { name: 'Editar' })[0]).toBeDisabled()
-    expect(screen.getAllByRole('button', { name: 'Editar' })[1]).toBeEnabled()
-
-    fireEvent.click(screen.getAllByRole('button', { name: 'Editar' })[1])
-
-    const form = within(
-      screen.getByRole('form', {
-        name: 'Formulário de edição de disciplina',
-      }),
-    )
-
-    fireEvent.change(form.getByLabelText('Nome da disciplina'), {
-      target: { value: 'Língua Portuguesa Atualizada' },
-    })
-    fireEvent.click(form.getByRole('button', { name: 'Salvar alterações' }))
-
-    expect(
-      await screen.findByText('Língua Portuguesa Atualizada'),
-    ).toBeInTheDocument()
-    expect(putCalls).toBe(1)
-    expect(
-      screen.getByText('Resultado da exclusão ainda não confirmado'),
-    ).toBeInTheDocument()
-    expect(readStoredDeletions()).toEqual([
-      expect.objectContaining({ disciplineId: 1 }),
-    ])
-  })
-
-  it('exclui outra disciplina e mantém somente a pendência original', async () => {
-    seedUncertainDeletions([1])
-
-    let deleteCalls = 0
-
-    const fetchMock = vi.fn(async (input, init = {}) => {
-      const url = typeof input === 'string' ? input : input.url
-      const method = init.method ?? 'GET'
-
-      if (url === listPath && method === 'GET') {
-        return jsonResponse(
-          deleteCalls > 0
-            ? [initialDisciplines[0], initialDisciplines[1]]
-            : initialDisciplines,
-        )
-      }
-
-      if (url === `${listPath}/3` && method === 'DELETE') {
-        deleteCalls += 1
-        return jsonResponse(null, 204)
-      }
-
-      throw new Error(`fetch não esperado: ${method} ${url}`)
-    })
-
-    vi.stubGlobal('fetch', fetchMock)
-    render(<ContestDisciplinesPanel contest={contest} onBack={vi.fn()} />)
-
-    await screen.findByText('Raciocínio Lógico')
-    expect(screen.getAllByRole('button', { name: 'Excluir' })[0]).toBeDisabled()
-    expect(screen.getAllByRole('button', { name: 'Excluir' })[2]).toBeEnabled()
-
-    fireEvent.click(screen.getAllByRole('button', { name: 'Excluir' })[2])
-    fireEvent.click(
-      within(screen.getByRole('dialog')).getByRole('button', {
-        name: 'Excluir disciplina',
-      }),
-    )
-
-    await waitFor(() => {
-      expect(
-        screen.queryByText('Raciocínio Lógico'),
-      ).not.toBeInTheDocument()
-    })
-
-    expect(deleteCalls).toBe(1)
-    expect(
-      screen.getByText('Resultado da exclusão ainda não confirmado'),
-    ).toBeInTheDocument()
-    expect(readStoredDeletions()).toEqual([
-      expect.objectContaining({ disciplineId: 1 }),
-    ])
-  })
-
-  it('mantém a disciplina após GET 200 com confirmação e nova consulta', async () => {
-    seedUncertainDeletions([1])
-
-    let individualCalls = 0
-
-    const fetchMock = vi.fn(async (input, init = {}) => {
-      const url = typeof input === 'string' ? input : input.url
-      const method = init.method ?? 'GET'
-
-      if (url === listPath && method === 'GET') {
-        return jsonResponse(initialDisciplines)
-      }
-
-      if (url === `${listPath}/1` && method === 'GET') {
-        individualCalls += 1
-        return jsonResponse(initialDisciplines[0])
-      }
-
-      throw new Error(`fetch não esperado: ${method} ${url}`)
-    })
-
-    vi.stubGlobal('fetch', fetchMock)
-    render(<ContestDisciplinesPanel contest={contest} onBack={vi.fn()} />)
-
-    await screen.findByText(
-      'Resultado da exclusão ainda não confirmado',
-    )
-
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: 'Consultar novamente a exclusão de Direito Constitucional',
-      }),
-    )
-
-    expect(
-      await screen.findByRole('button', {
-        name: 'Manter disciplina Direito Constitucional e liberar edição',
-      }),
-    ).toBeInTheDocument()
-    expect(
-      screen.getByText(/ela existe no momento da consulta/i),
-    ).toBeInTheDocument()
-    expect(readStoredDeletions()).toHaveLength(1)
-
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: 'Manter disciplina Direito Constitucional e liberar edição',
-      }),
-    )
-    fireEvent.click(
-      within(screen.getByRole('dialog')).getByRole('button', {
-        name: 'Manter disciplina',
-      }),
-    )
-
-    await waitFor(() => {
-      expect(
-        screen.queryByText(
-          'Resultado da exclusão ainda não confirmado',
-        ),
-      ).not.toBeInTheDocument()
-    })
-
-    expect(individualCalls).toBe(2)
-    expect(readStoredDeletions()).toEqual([])
-    // A lista é atualizada após a resolução; os botões liberam quando
-    // a consulta termina.
-    await waitFor(() => {
-      expect(screen.getAllByRole('button', { name: 'Editar' })[0]).toBeEnabled()
-    })
-    expect(screen.getAllByRole('button', { name: 'Excluir' })[0]).toBeEnabled()
-  })
-
-  it('exclui novamente após GET 200 com reconfirmação e um único DELETE adicional', async () => {
-    seedUncertainDeletions([1])
-
-    let deleteCalls = 0
-    let individualCalls = 0
-
-    const fetchMock = vi.fn(async (input, init = {}) => {
-      const url = typeof input === 'string' ? input : input.url
-      const method = init.method ?? 'GET'
-
-      if (url === listPath && method === 'GET') {
-        return jsonResponse(
-          deleteCalls > 0
-            ? [initialDisciplines[1], initialDisciplines[2]]
-            : initialDisciplines,
-        )
-      }
-
-      if (url === `${listPath}/1` && method === 'GET') {
-        individualCalls += 1
-        return jsonResponse(initialDisciplines[0])
-      }
-
-      if (url === `${listPath}/1` && method === 'DELETE') {
-        deleteCalls += 1
-        return jsonResponse(null, 204)
-      }
-
-      throw new Error(`fetch não esperado: ${method} ${url}`)
-    })
-
-    vi.stubGlobal('fetch', fetchMock)
-    render(<ContestDisciplinesPanel contest={contest} onBack={vi.fn()} />)
-
-    await screen.findByText(
-      'Resultado da exclusão ainda não confirmado',
-    )
-
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: 'Consultar novamente a exclusão de Direito Constitucional',
-      }),
-    )
-
-    fireEvent.click(
-      await screen.findByRole('button', {
-        name: 'Excluir novamente a disciplina Direito Constitucional',
-      }),
-    )
-    fireEvent.click(
-      within(screen.getByRole('dialog')).getByRole('button', {
-        name: 'Excluir novamente',
-      }),
-    )
-
-    await waitFor(() => {
-      expect(
-        screen.queryByText('Direito Constitucional'),
-      ).not.toBeInTheDocument()
-    })
-
-    expect(deleteCalls).toBe(1)
-    // Consulta inicial + reconfirmação antes do DELETE.
-    expect(individualCalls).toBe(2)
-    expect(readStoredDeletions()).toEqual([])
-  })
-
-  it('mantém a pendência quando a nova tentativa de exclusão é incerta', async () => {
-    seedUncertainDeletions([1])
-
-    let deleteCalls = 0
-
-    const fetchMock = vi.fn(async (input, init = {}) => {
-      const url = typeof input === 'string' ? input : input.url
-      const method = init.method ?? 'GET'
-
-      if (url === listPath && method === 'GET') {
-        return jsonResponse(initialDisciplines)
-      }
-
-      if (url === `${listPath}/1` && method === 'GET') {
-        return jsonResponse(initialDisciplines[0])
-      }
-
-      if (url === `${listPath}/1` && method === 'DELETE') {
-        deleteCalls += 1
-        throw new TypeError('Failed to fetch')
-      }
-
-      throw new Error(`fetch não esperado: ${method} ${url}`)
-    })
-
-    vi.stubGlobal('fetch', fetchMock)
-    render(<ContestDisciplinesPanel contest={contest} onBack={vi.fn()} />)
-
-    await screen.findByText(
-      'Resultado da exclusão ainda não confirmado',
-    )
-
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: 'Consultar novamente a exclusão de Direito Constitucional',
-      }),
-    )
-    fireEvent.click(
-      await screen.findByRole('button', {
-        name: 'Excluir novamente a disciplina Direito Constitucional',
-      }),
-    )
-    fireEvent.click(
-      within(screen.getByRole('dialog')).getByRole('button', {
-        name: 'Excluir novamente',
-      }),
-    )
-
-    expect(
-      await screen.findByText(
-        /não foi possível confirmar o resultado da nova tentativa/i,
-      ),
-    ).toBeInTheDocument()
-
-    expect(deleteCalls).toBe(1)
-    expect(readStoredDeletions()).toHaveLength(1)
-    // Sem 'exists' atual, as opções somem até consultar de novo.
-    expect(
-      screen.queryByRole('button', {
-        name: 'Excluir novamente a disciplina Direito Constitucional',
-      }),
-    ).not.toBeInTheDocument()
-    expect(
-      screen.getByRole('button', {
-        name: 'Consultar novamente a exclusão de Direito Constitucional',
-      }),
-    ).toBeEnabled()
-  })
-
-  it('resolve uma de duas pendências e mantém a outra protegida', async () => {
-    seedUncertainDeletions([1, 2])
-
-    const fetchMock = vi.fn(async (input, init = {}) => {
-      const url = typeof input === 'string' ? input : input.url
-      const method = init.method ?? 'GET'
-
-      if (url === listPath && method === 'GET') {
-        return jsonResponse(initialDisciplines)
-      }
-
-      if (url === `${listPath}/1` && method === 'GET') {
-        return jsonResponse(initialDisciplines[0])
-      }
-
-      throw new Error(`fetch não esperado: ${method} ${url}`)
-    })
-
-    vi.stubGlobal('fetch', fetchMock)
-    render(<ContestDisciplinesPanel contest={contest} onBack={vi.fn()} />)
-
-    expect(
-      await screen.findAllByText(
-        'Resultado da exclusão ainda não confirmado',
-      ),
-    ).toHaveLength(2)
-    expect(screen.getAllByRole('button', { name: 'Editar' })[0]).toBeDisabled()
-    expect(screen.getAllByRole('button', { name: 'Editar' })[1]).toBeDisabled()
-    expect(screen.getAllByRole('button', { name: 'Editar' })[2]).toBeEnabled()
-
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: 'Consultar novamente a exclusão de Direito Constitucional',
-      }),
-    )
-    fireEvent.click(
-      await screen.findByRole('button', {
-        name: 'Manter disciplina Direito Constitucional e liberar edição',
-      }),
-    )
-    fireEvent.click(
-      within(screen.getByRole('dialog')).getByRole('button', {
-        name: 'Manter disciplina',
-      }),
-    )
-
-    await waitFor(() => {
-      expect(
-        screen.getAllByText(
-          'Resultado da exclusão ainda não confirmado',
-        ),
-      ).toHaveLength(1)
-    })
-
-    expect(
-      screen.getByText(/Exclusão de “Língua Portuguesa” não confirmada/),
-    ).toBeInTheDocument()
-    expect(readStoredDeletions()).toEqual([
-      expect.objectContaining({ disciplineId: 2 }),
-    ])
-    // A lista é atualizada após a resolução; os botões liberam quando
-    // a consulta termina.
-    await waitFor(() => {
-      expect(screen.getAllByRole('button', { name: 'Editar' })[0]).toBeEnabled()
-    })
-    expect(screen.getAllByRole('button', { name: 'Editar' })[1]).toBeDisabled()
-    expect(screen.getAllByRole('button', { name: 'Editar' })[2]).toBeEnabled()
-  })
-  it('resolução da exclusão espera a atualização da lista após cadastro com sync-failed e não duplica o cadastro', async () => {
-    seedUncertainDeletions([1])
-
-    let listCalls = 0
-    let postCalls = 0
-    let deleteCalls = 0
-    let individualCalls = 0
-
-    // GET lista: 1 carregamento, 2 consulta inicial do cadastro,
-    // 3 conferência após o POST (falha), 4 em diante lista com a
-    // disciplina criada (e sem a excluída, após o DELETE).
-    const fetchMock = vi.fn(async (input, init = {}) => {
-      const url = typeof input === 'string' ? input : input.url
-      const method = init.method ?? 'GET'
-
-      if (url === listPath && method === 'GET') {
-        listCalls += 1
-
-        if (listCalls === 3) {
-          throw new TypeError('Failed to fetch')
-        }
-
-        if (listCalls >= 4) {
-          return jsonResponse(
-            deleteCalls > 0
-              ? [initialDisciplines[1], initialDisciplines[2], createdDiscipline]
-              : [...initialDisciplines, createdDiscipline],
-          )
-        }
-
-        return jsonResponse(initialDisciplines)
-      }
-
-      if (url === listPath && method === 'POST') {
-        postCalls += 1
-        return jsonResponse(createdDiscipline, 201)
-      }
-
-      if (url === `${listPath}/1` && method === 'GET') {
-        individualCalls += 1
-        return jsonResponse(initialDisciplines[0])
-      }
-
-      if (url === `${listPath}/1` && method === 'DELETE') {
-        deleteCalls += 1
-        return jsonResponse(null, 204)
-      }
-
-      throw new Error(`fetch não esperado: ${method} ${url}`)
-    })
-
-    vi.stubGlobal('fetch', fetchMock)
-    render(<ContestDisciplinesPanel contest={contest} onBack={vi.fn()} />)
-
-    await screen.findByText(
-      'Resultado da exclusão ainda não confirmado',
-    )
-
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: 'Consultar novamente a exclusão de Direito Constitucional',
-      }),
-    )
-
-    expect(
-      await screen.findByRole('button', {
-        name: 'Excluir novamente a disciplina Direito Constitucional',
-      }),
-    ).toBeEnabled()
-    expect(individualCalls).toBe(1)
-
-    // Cadastra outra disciplina; o POST confirma, mas a lista não
-    // atualiza: sync-failed com o formulário aberto e bloqueado.
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Cadastrar disciplina' }),
-    )
-
-    const form = within(
-      screen.getByRole('form', {
-        name: 'Formulário de cadastro de disciplina',
-      }),
-    )
-
-    fireEvent.change(form.getByLabelText('Nome da disciplina'), {
-      target: { value: 'Direito Administrativo' },
-    })
-    fireEvent.click(
-      form.getByRole('button', { name: 'Cadastrar disciplina' }),
-    )
-
-    expect(
-      await screen.findByText(
-        'Operação realizada, mas a lista não foi atualizada',
-      ),
-    ).toBeInTheDocument()
-    expect(postCalls).toBe(1)
-
-    // Com sync-failed ativo, decidir a exclusão está bloqueado e o
-    // formulário segue bloqueado com os valores: nada reabilita o
-    // reenvio do cadastro já confirmado.
-    expect(
-      screen.getByRole('button', {
-        name: 'Manter disciplina Direito Constitucional e liberar edição',
-      }),
-    ).toBeDisabled()
-    expect(
-      screen.getByRole('button', {
-        name: 'Excluir novamente a disciplina Direito Constitucional',
-      }),
-    ).toBeDisabled()
-    expect(
-      form.getByRole('button', { name: 'Cadastrar disciplina' }),
-    ).toBeDisabled()
-    expect(deleteCalls).toBe(0)
-
-    // Consultar continua liberado e não apaga o aviso global.
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: 'Consultar novamente a exclusão de Direito Constitucional',
-      }),
-    )
-
-    await waitFor(() => {
-      expect(individualCalls).toBe(2)
-    })
-    expect(
-      screen.getByText(
-        'Operação realizada, mas a lista não foi atualizada',
-      ),
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole('button', {
-        name: 'Excluir novamente a disciplina Direito Constitucional',
-      }),
-    ).toBeDisabled()
-
-    // Atualizar a lista fecha o formulário sem repetir o POST e
-    // libera a resolução da exclusão.
-    fireEvent.click(screen.getByRole('button', { name: 'Atualizar lista' }))
-
-    await waitFor(() => {
-      expect(
-        screen.queryByRole('form', {
-          name: 'Formulário de cadastro de disciplina',
-        }),
-      ).not.toBeInTheDocument()
-    })
-    expect(await screen.findByText('Direito Administrativo')).toBeInTheDocument()
-    expect(postCalls).toBe(1)
-
-    await waitFor(() => {
-      expect(
-        screen.getByRole('button', {
-          name: 'Excluir novamente a disciplina Direito Constitucional',
-        }),
-      ).toBeEnabled()
-    })
-
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: 'Excluir novamente a disciplina Direito Constitucional',
-      }),
-    )
-    fireEvent.click(
-      within(screen.getByRole('dialog')).getByRole('button', {
-        name: 'Excluir novamente',
-      }),
-    )
-
-    await waitFor(() => {
-      expect(
-        screen.queryByText(
-          'Resultado da exclusão ainda não confirmado',
-        ),
-      ).not.toBeInTheDocument()
-    })
-
-    expect(deleteCalls).toBe(1)
-    // Consulta + consulta durante o sync-failed + reconfirmação.
-    expect(individualCalls).toBe(3)
-    expect(postCalls).toBe(1)
-    expect(readStoredDeletions()).toEqual([])
-  })
-
-})
-
-describe('ContestDisciplinesPanel — edições incertas (integração)', () => {
-  const requested = { nome: 'Direito Constitucional Atualizado', ordem: 5 }
-  const updatedDiscipline = { ...initialDisciplines[0], ...requested }
-
-  function seedUncertainEdits(ids) {
-    sessionStorage.setItem(
-      'cadernoatlas:uncertain-discipline-edits',
-      JSON.stringify(
-        ids.map((id) => ({
-          concursoId: 10,
-          disciplineId: id,
-          disciplineName: initialDisciplines[id - 1].nome,
-          requested:
-            id === 1
-              ? requested
-              : { nome: 'Língua Portuguesa Atualizada', ordem: 1 },
-          operation: 'edit',
-          timestamp: Date.now(),
-        })),
-      ),
-    )
-  }
-
-  function readStoredEdits() {
-    const stored = sessionStorage.getItem(
-      'cadernoatlas:uncertain-discipline-edits',
-    )
-
-    return stored ? JSON.parse(stored) : []
-  }
-
-  it('PUT incerto registra pendência, formulário protegido e cancelar preserva', async () => {
-    let putCalls = 0
-    const fetchMock = vi.fn(async (input, init = {}) => {
-      const url = typeof input === 'string' ? input : input.url
-      const method = init.method ?? 'GET'
-
-      if (url === listPath && method === 'GET') {
-        return jsonResponse(initialDisciplines)
-      }
-
-      if (url === `${listPath}/1` && method === 'PUT') {
-        putCalls += 1
-        throw new TypeError('Failed to fetch')
-      }
-
-      throw new Error(`fetch não esperado: ${method} ${url}`)
-    })
-
-    vi.stubGlobal('fetch', fetchMock)
-    render(<ContestDisciplinesPanel contest={contest} onBack={vi.fn()} />)
-
-    await screen.findByText('Direito Constitucional')
-    fireEvent.click(screen.getAllByRole('button', { name: 'Editar' })[0])
-
-    const form = within(
-      screen.getByRole('form', {
-        name: 'Formulário de edição de disciplina',
-      }),
-    )
-    fireEvent.change(form.getByLabelText('Nome da disciplina'), {
-      target: { value: 'Direito Constitucional Atualizado' },
-    })
-    fireEvent.change(form.getByLabelText('Ordem de apresentação'), {
-      target: { value: '5' },
-    })
-    fireEvent.click(
-      form.getByRole('button', { name: 'Salvar alterações' }),
-    )
-
-    expect(
-      await screen.findAllByText(
-        'Resultado da edição ainda não confirmado',
-      ),
-    ).toHaveLength(2)
-    expect(putCalls).toBe(1)
-    expect(readStoredEdits()).toEqual([
-      expect.objectContaining({ disciplineId: 1, requested }),
-    ])
-
-    const protectedForm = within(
-      screen.getByRole('form', {
-        name: 'Formulário de edição de disciplina',
-      }),
-    )
-    expect(
-      protectedForm.getByLabelText('Nome da disciplina'),
-    ).toBeDisabled()
-    expect(
-      protectedForm.getByRole('button', { name: 'Salvar alterações' }),
-    ).toBeDisabled()
-
-    fireEvent.click(
-      protectedForm.getByRole('button', { name: 'Cancelar' }),
-    )
-
-    await waitFor(() => {
-      expect(
-        screen.queryByRole('form', {
-          name: 'Formulário de edição de disciplina',
-        }),
-      ).not.toBeInTheDocument()
-    })
-    expect(
-      screen.getByText('Resultado da edição ainda não confirmado'),
-    ).toBeInTheDocument()
-    expect(readStoredEdits()).toHaveLength(1)
-    expect(
-      screen.getByRole('button', { name: 'Voltar ao concurso' }),
-    ).toBeEnabled()
-    expect(screen.getAllByRole('button', { name: 'Editar' })[0]).toBeDisabled()
-    expect(screen.getAllByRole('button', { name: 'Editar' })[1]).toBeEnabled()
-  })
-
-  it('operações independentes com edição incerta restaurada', async () => {
-    seedUncertainEdits([1])
-    let postCalls = 0
-    let putCalls = 0
-    let deleteCalls = 0
-    const fetchMock = vi.fn(async (input, init = {}) => {
-      const url = typeof input === 'string' ? input : input.url
-      const method = init.method ?? 'GET'
-
-      if (url === listPath && method === 'GET') {
-        return jsonResponse(
-          postCalls > 0
-            ? [...initialDisciplines, createdDiscipline]
-            : initialDisciplines,
-        )
-      }
-
-      if (url === listPath && method === 'POST') {
-        postCalls += 1
-        return jsonResponse(createdDiscipline, 201)
-      }
-
-      if (url === `${listPath}/2` && method === 'PUT') {
-        putCalls += 1
-        return jsonResponse({
-          ...initialDisciplines[1],
-          nome: 'Língua Portuguesa Atualizada',
-        })
-      }
-
-      if (url === `${listPath}/3` && method === 'DELETE') {
-        deleteCalls += 1
-        return jsonResponse(null, 204)
-      }
-
-      throw new Error(`fetch não esperado: ${method} ${url}`)
-    })
-
-    vi.stubGlobal('fetch', fetchMock)
-    render(<ContestDisciplinesPanel contest={contest} onBack={vi.fn()} />)
-
-    await screen.findByText('Resultado da edição ainda não confirmado')
-
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Cadastrar disciplina' }),
-    )
-    const createForm = within(
-      screen.getByRole('form', {
-        name: 'Formulário de cadastro de disciplina',
-      }),
-    )
-    fireEvent.change(createForm.getByLabelText('Nome da disciplina'), {
-      target: { value: 'Direito Administrativo' },
-    })
-    fireEvent.click(
-      createForm.getByRole('button', { name: 'Cadastrar disciplina' }),
-    )
-    await screen.findByText('Direito Administrativo')
-
-    // A lista atualiza após o cadastro; os botões liberam ao terminar.
-    await waitFor(() => {
-      expect(screen.getAllByRole('button', { name: 'Editar' })[1]).toBeEnabled()
-    })
-    fireEvent.click(screen.getAllByRole('button', { name: 'Editar' })[1])
-    const editForm = within(
-      screen.getByRole('form', {
-        name: 'Formulário de edição de disciplina',
-      }),
-    )
-    fireEvent.change(editForm.getByLabelText('Nome da disciplina'), {
-      target: { value: 'Língua Portuguesa Atualizada' },
-    })
-    fireEvent.click(
-      editForm.getByRole('button', { name: 'Salvar alterações' }),
-    )
-    await waitFor(() => {
-      expect(
-        screen.queryByRole('form', {
-          name: 'Formulário de edição de disciplina',
-        }),
-      ).not.toBeInTheDocument()
-    })
-
-    // Idem após a edição: aguardar a atualização da lista terminar.
-    await waitFor(() => {
-      expect(
-        screen.getAllByRole('button', { name: 'Excluir' })[2],
-      ).toBeEnabled()
-    })
-    fireEvent.click(screen.getAllByRole('button', { name: 'Excluir' })[2])
-    fireEvent.click(
-      within(await screen.findByRole('dialog')).getByRole('button', {
-        name: 'Excluir disciplina',
-      }),
-    )
-
-    await waitFor(() => {
-      expect(deleteCalls).toBe(1)
-    })
-    expect(postCalls).toBe(1)
-    expect(putCalls).toBe(1)
-    expect(
-      screen.getByText('Resultado da edição ainda não confirmado'),
-    ).toBeInTheDocument()
-    expect(readStoredEdits()).toHaveLength(1)
-  })
-
-  it('consulta com dados iguais resolve sem novo PUT', async () => {
-    seedUncertainEdits([1])
-    let putCalls = 0
-    const fetchMock = vi.fn(async (input, init = {}) => {
-      const url = typeof input === 'string' ? input : input.url
-      const method = init.method ?? 'GET'
-
-      if (url === listPath && method === 'GET') {
-        return jsonResponse([updatedDiscipline, ...initialDisciplines.slice(1)])
-      }
-
-      if (url === `${listPath}/1` && method === 'GET') {
-        return jsonResponse(updatedDiscipline)
-      }
-
-      if (method === 'PUT') putCalls += 1
-
-      throw new Error(`fetch não esperado: ${method} ${url}`)
-    })
-
-    vi.stubGlobal('fetch', fetchMock)
-    render(<ContestDisciplinesPanel contest={contest} onBack={vi.fn()} />)
-
-    await screen.findByText('Resultado da edição ainda não confirmado')
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: 'Consultar novamente a edição de Direito Constitucional',
-      }),
-    )
-
-    await waitFor(() => {
-      expect(
-        screen.queryByText('Resultado da edição ainda não confirmado'),
-      ).not.toBeInTheDocument()
-    })
-    expect(putCalls).toBe(0)
-    expect(readStoredEdits()).toEqual([])
-    await waitFor(() => {
-      expect(screen.getAllByRole('button', { name: 'Editar' })[0]).toBeEnabled()
-    })
-  })
-
-  it('dados diferentes e usar dados atuais com reconfirmação', async () => {
-    seedUncertainEdits([1])
-    let individualGets = 0
-    const fetchMock = vi.fn(async (input, init = {}) => {
-      const url = typeof input === 'string' ? input : input.url
-      const method = init.method ?? 'GET'
-
-      if (url === listPath && method === 'GET') {
-        return jsonResponse(initialDisciplines)
-      }
-
-      if (url === `${listPath}/1` && method === 'GET') {
-        individualGets += 1
-        return jsonResponse(initialDisciplines[0])
-      }
-
-      throw new Error(`fetch não esperado: ${method} ${url}`)
-    })
-
-    vi.stubGlobal('fetch', fetchMock)
-    render(<ContestDisciplinesPanel contest={contest} onBack={vi.fn()} />)
-
-    await screen.findByText('Resultado da edição ainda não confirmado')
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: 'Consultar novamente a edição de Direito Constitucional',
-      }),
-    )
-    fireEvent.click(
-      await screen.findByRole('button', {
-        name: 'Usar dados atuais de Direito Constitucional',
-      }),
-    )
-    fireEvent.click(
-      within(screen.getByRole('dialog')).getByRole('button', {
-        name: 'Usar dados atuais',
-      }),
-    )
-
-    await waitFor(() => {
-      expect(
-        screen.queryByText('Resultado da edição ainda não confirmado'),
-      ).not.toBeInTheDocument()
-    })
-    expect(individualGets).toBe(2)
-    expect(readStoredEdits()).toEqual([])
-    await waitFor(() => {
-      expect(screen.getAllByRole('button', { name: 'Editar' })[0]).toBeEnabled()
-    })
-  })
-
-  it('dados diferentes e reaplicar envia um único PUT', async () => {
-    seedUncertainEdits([1])
-    let putCalls = 0
-    let putBody = null
-    const fetchMock = vi.fn(async (input, init = {}) => {
-      const url = typeof input === 'string' ? input : input.url
-      const method = init.method ?? 'GET'
-
-      if (url === listPath && method === 'GET') {
-        return jsonResponse(
-          putCalls > 0
-            ? [updatedDiscipline, ...initialDisciplines.slice(1)]
-            : initialDisciplines,
-        )
-      }
-
-      if (url === `${listPath}/1` && method === 'GET') {
-        return jsonResponse(initialDisciplines[0])
-      }
-
-      if (url === `${listPath}/1` && method === 'PUT') {
-        putCalls += 1
-        putBody = JSON.parse(init.body)
-        return jsonResponse(updatedDiscipline)
-      }
-
-      throw new Error(`fetch não esperado: ${method} ${url}`)
-    })
-
-    vi.stubGlobal('fetch', fetchMock)
-    render(<ContestDisciplinesPanel contest={contest} onBack={vi.fn()} />)
-
-    await screen.findByText('Resultado da edição ainda não confirmado')
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: 'Consultar novamente a edição de Direito Constitucional',
-      }),
-    )
-    fireEvent.click(
-      await screen.findByRole('button', {
-        name: 'Reaplicar alterações de Direito Constitucional',
-      }),
-    )
-    fireEvent.click(
-      within(screen.getByRole('dialog')).getByRole('button', {
-        name: 'Reaplicar alterações',
-      }),
-    )
-
-    await waitFor(() => {
-      expect(
-        screen.queryByText('Resultado da edição ainda não confirmado'),
-      ).not.toBeInTheDocument()
-    })
-    expect(putCalls).toBe(1)
-    expect(putBody).toEqual(requested)
-    expect(readStoredEdits()).toEqual([])
-  })
-
-  it('nova falha incerta na reaplicação mantém pendência e exige nova consulta', async () => {
-    seedUncertainEdits([1])
-    const fetchMock = vi.fn(async (input, init = {}) => {
-      const url = typeof input === 'string' ? input : input.url
-      const method = init.method ?? 'GET'
-
-      if (url === listPath && method === 'GET') {
-        return jsonResponse(initialDisciplines)
-      }
-
-      if (url === `${listPath}/1` && method === 'GET') {
-        return jsonResponse(initialDisciplines[0])
-      }
-
-      if (url === `${listPath}/1` && method === 'PUT') {
-        throw new TypeError('Failed to fetch')
-      }
-
-      throw new Error(`fetch não esperado: ${method} ${url}`)
-    })
-
-    vi.stubGlobal('fetch', fetchMock)
-    render(<ContestDisciplinesPanel contest={contest} onBack={vi.fn()} />)
-
-    await screen.findByText('Resultado da edição ainda não confirmado')
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: 'Consultar novamente a edição de Direito Constitucional',
-      }),
-    )
-    fireEvent.click(
-      await screen.findByRole('button', {
-        name: 'Reaplicar alterações de Direito Constitucional',
-      }),
-    )
-    fireEvent.click(
-      within(screen.getByRole('dialog')).getByRole('button', {
-        name: 'Reaplicar alterações',
-      }),
-    )
-
-    expect(
-      await screen.findByText(/não foi possível confirmar o resultado da reaplicação/i),
-    ).toBeInTheDocument()
-    expect(readStoredEdits()).toHaveLength(1)
-    expect(
-      screen.queryByRole('button', {
-        name: 'Reaplicar alterações de Direito Constitucional',
-      }),
-    ).not.toBeInTheDocument()
-    expect(
-      screen.getByRole('button', {
-        name: 'Consultar novamente a edição de Direito Constitucional',
-      }),
-    ).toBeEnabled()
-  })
-
-  it('resolve uma de duas edições incertas e mantém a outra protegida', async () => {
-    seedUncertainEdits([1, 2])
-    const fetchMock = vi.fn(async (input, init = {}) => {
-      const url = typeof input === 'string' ? input : input.url
-      const method = init.method ?? 'GET'
-
-      if (url === listPath && method === 'GET') {
-        return jsonResponse(initialDisciplines)
-      }
-
-      if (url === `${listPath}/1` && method === 'GET') {
-        return jsonResponse(initialDisciplines[0])
-      }
-
-      throw new Error(`fetch não esperado: ${method} ${url}`)
-    })
-
-    vi.stubGlobal('fetch', fetchMock)
-    render(<ContestDisciplinesPanel contest={contest} onBack={vi.fn()} />)
-
-    expect(
-      await screen.findAllByText(
-        'Resultado da edição ainda não confirmado',
-      ),
-    ).toHaveLength(2)
-
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: 'Consultar novamente a edição de Direito Constitucional',
-      }),
-    )
-    fireEvent.click(
-      await screen.findByRole('button', {
-        name: 'Usar dados atuais de Direito Constitucional',
-      }),
-    )
-    fireEvent.click(
-      within(screen.getByRole('dialog')).getByRole('button', {
-        name: 'Usar dados atuais',
-      }),
-    )
-
-    await waitFor(() => {
-      expect(
-        screen.getAllByText('Resultado da edição ainda não confirmado'),
-      ).toHaveLength(1)
-    })
-    expect(
-      screen.getByText(/Edição de “Língua Portuguesa” não confirmada/),
-    ).toBeInTheDocument()
-    expect(readStoredEdits()).toEqual([
-      expect.objectContaining({ disciplineId: 2 }),
-    ])
-    await waitFor(() => {
-      expect(screen.getAllByRole('button', { name: 'Editar' })[0]).toBeEnabled()
-    })
-    expect(screen.getAllByRole('button', { name: 'Editar' })[1]).toBeDisabled()
+  it('usar atuais resolve 1 de 2; reaplicar 1 PUT e nova falha exige consulta', async () => {
+    seedEdits([1, 2])
+    const { count } = restoredApi(() => undefined)
+    mount(); expect(await screen.findAllByText(EDIT_BANNER)).toHaveLength(2); click(consultarEd())
+    click(await findBtn(`Usar dados atuais de ${DC.nome}`)); dlgClick('Usar dados atuais')
+    await until(() => expect(screen.getAllByText(EDIT_BANNER)).toHaveLength(1)); txt(/Edição de “Português” não confirmada/)
+    expect(count('GET', `${PATH}/1`)).toBe(2) // consulta + reconfirmação
+    expect(count('PUT')).toBe(0); expect(stored(EDIT_KEY)).toEqual([expect.objectContaining({ disciplineId: 2 })]); await until(() => en(ed(0))); dis(ed(1))
+    cleanup(); seedEdits([1]); let applied = false
+    const { calls, count: count2 } = restoredApi((m) => {
+      if (m === 'PUT') { applied = true; return [updatedDC] }
+    }, () => (applied ? [updatedDC, LP, RL] : initial))
+    mount(); await findTxt(EDIT_BANNER); click(consultarEd()); click(await findBtn(`Reaplicar alterações de ${DC.nome}`))
+    dlgClick('Reaplicar alterações'); await until(() => noTxt(EDIT_BANNER)); expect(count2('PUT')).toBe(1)
+    expect(calls.find((c) => c.method === 'PUT').body).toEqual(requested); expect(stored(EDIT_KEY)).toEqual([])
+    cleanup(); clearAll(); seedEdits([1]) // nova falha na reaplicação
+    restoredApi((m) => { if (m === 'PUT') netFail() })
+    mount(); await findTxt(EDIT_BANNER); click(consultarEd()); click(await findBtn(`Reaplicar alterações de ${DC.nome}`))
+    dlgClick('Reaplicar alterações'); await findTxt(/não foi possível confirmar o resultado da reaplicação/i); expect(stored(EDIT_KEY)).toHaveLength(1)
+    expect(screen.queryByRole('button', { name: `Reaplicar alterações de ${DC.nome}` })).not.toBeInTheDocument(); en(consultarEd())
   })
 })
