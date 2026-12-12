@@ -1132,6 +1132,10 @@ describe('ContestDisciplinesPanel — edições incertas (integração)', () => 
     )
     await screen.findByText('Direito Administrativo')
 
+    // A lista atualiza após o cadastro; os botões liberam ao terminar.
+    await waitFor(() => {
+      expect(screen.getAllByRole('button', { name: 'Editar' })[1]).toBeEnabled()
+    })
     fireEvent.click(screen.getAllByRole('button', { name: 'Editar' })[1])
     const editForm = within(
       screen.getByRole('form', {
@@ -1152,9 +1156,15 @@ describe('ContestDisciplinesPanel — edições incertas (integração)', () => 
       ).not.toBeInTheDocument()
     })
 
+    // Idem após a edição: aguardar a atualização da lista terminar.
+    await waitFor(() => {
+      expect(
+        screen.getAllByRole('button', { name: 'Excluir' })[2],
+      ).toBeEnabled()
+    })
     fireEvent.click(screen.getAllByRole('button', { name: 'Excluir' })[2])
     fireEvent.click(
-      within(screen.getByRole('dialog')).getByRole('button', {
+      within(await screen.findByRole('dialog')).getByRole('button', {
         name: 'Excluir disciplina',
       }),
     )
