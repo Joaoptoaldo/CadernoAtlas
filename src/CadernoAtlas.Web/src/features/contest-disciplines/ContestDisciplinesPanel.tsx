@@ -11,6 +11,7 @@ import type {
 } from './contestDisciplineTypes'
 import { useContestDisciplines } from './useContestDisciplines'
 import { useContestDisciplineMutations } from './useContestDisciplineMutations'
+import type { UncertainDisciplineDeletion } from './useContestDisciplineUncertainDeletions'
 
 const MAX_INT32 = 2_147_483_647
 
@@ -40,6 +41,10 @@ export default function ContestDisciplinesPanel({
     useState<ConcursoDisciplina | null>(null)
   const [deleteTarget, setDeleteTarget] =
     useState<ConcursoDisciplina | null>(null)
+  const [keepTarget, setKeepTarget] =
+    useState<UncertainDisciplineDeletion | null>(null)
+  const [retryDeleteTarget, setRetryDeleteTarget] =
+    useState<UncertainDisciplineDeletion | null>(null)
 
   const mutationState = mutations.state
   // Cadastro/edição incertos vivem no estado global e continuam
@@ -47,19 +52,30 @@ export default function ContestDisciplinesPanel({
   // são persistidas em sessionStorage, restauradas ao reabrir esta
   // sub-visão e acompanhadas pela coleção própria do hook.
   const outcomeUnknown = mutationState.status === 'uncertain'
-  const hasUncertainDeletions = mutations.uncertainDeletions.length > 0
   const syncFailed = mutationState.status === 'sync-failed'
+  const notFound = mutationState.status === 'not-found'
   const listNotReady = state.status !== 'success'
-  // Bloqueios separados por tipo de operação: uma exclusão incerta
-  // persistida, isoladamente, não bloqueia um novo cadastro, mas
-  // continua bloqueando edição e exclusão neste concurso.
-  const createBlocked =
+  // Bloqueio global: somente o que realmente impede qualquer
+  // operação. Uma exclusão incerta persistida protege apenas a
+  // própria disciplina (hasUncertainDelete), sem bloquear cadastro
+  // nem edição/exclusão das demais.
+  const globalBlocked =
     listNotReady ||
     mutations.isSubmitting ||
     mutations.isReconciling ||
     outcomeUnknown ||
     syncFailed
-  const editDeleteBlocked = createBlocked || hasUncertainDeletions
+  const createBlocked = globalBlocked
+
+  function hasUncertainDelete(disciplineId: number): boolean {
+    return mutations.uncertainDeletions.some(
+      (deletion) => deletion.disciplineId === disciplineId,
+    )
+  }
+
+  function editDeleteBlockedFor(disciplineId: number): boolean {
+    return globalBlocked || hasUncertainDelete(disciplineId)
+  }
 
   // Ordem inicial sugerida para um novo cadastro: maior ordem
   // existente + 1 (0 quando a lista está vazia). É conveniência de
@@ -86,7 +102,7 @@ export default function ContestDisciplinesPanel({
   function startEdit(discipline: ConcursoDisciplina): void {
     if (
       state.status !== 'success' ||
-      editDeleteBlocked ||
+      editDeleteBlockedFor(discipline.id) ||
       formMode !== null
     ) {
       return
@@ -102,7 +118,13 @@ export default function ContestDisciplinesPanel({
   ): Promise<void> {
     if (listNotReady) return
     if (formMode === 'create' && createBlocked) return
-    if (formMode === 'edit' && editDeleteBlocked) return
+    if (
+      formMode === 'edit' &&
+      editingDiscipline &&
+      editDeleteBlockedFor(editingDiscipline.id)
+    ) {
+      return
+    }
 
     try {
       if (formMode === 'create') {
@@ -141,19 +163,68 @@ export default function ContestDisciplinesPanel({
     }
   }
 
+  // Atualiza a lista após resolver uma exclusão, sem fechar
+  // formulário de outra disciplina nem tocar outras pendências.
+  // Com sync-failed/not-found global ativo, a atualização fica para
+  // o botão do aviso global, para ele não afirmar algo já resolvido.
+  function refreshAfterDeleteResolution(): void {
+    if (syncFailed || notFound) return
+
+    retry()
+  }
+
   async function handleReconcileDelete(
     disciplineId: number,
   ): Promise<void> {
     try {
-      const resolved = await mutations.reconcileDelete(disciplineId)
+      const result = await mutations.reconcileDelete(disciplineId)
 
-      // Somente atualiza a lista: não fecha o formulário nem limpa
-      // formMode/deleteTarget, para a reconciliação da exclusão não
-      // interferir em um cadastro em andamento ou incerto.
-      if (resolved) retry()
+      if (result.status === 'deleted') {
+        refreshAfterDeleteResolution()
+      }
     } catch {
       // Pré-condição não atendida (operação em andamento ou registro
-      // inexistente); falhas de consulta ficam na mensagem do aviso.
+      // inexistente); falhas de consulta ficam no resultado do aviso.
+    }
+  }
+
+  async function handleConfirmKeep(): Promise<void> {
+    if (!keepTarget) return
+
+    try {
+      const result =
+        await mutations.keepDisciplineAfterUncertainDelete(
+          keepTarget.disciplineId,
+        )
+
+      setKeepTarget(null)
+
+      if (result.status !== 'unavailable') {
+        refreshAfterDeleteResolution()
+      }
+    } catch {
+      // Pré-condição não atendida; a pendência e o aviso permanecem.
+      setKeepTarget(null)
+    }
+  }
+
+  async function handleConfirmRetryDelete(): Promise<void> {
+    if (!retryDeleteTarget) return
+
+    try {
+      const result = await mutations.retryDeleteAfterUncertain(
+        retryDeleteTarget.disciplineId,
+      )
+
+      setRetryDeleteTarget(null)
+
+      if (result.status === 'deleted') {
+        refreshAfterDeleteResolution()
+      }
+    } catch {
+      // MutationSyncError já está no aviso global de sincronização;
+      // pré-condição não atendida mantém pendência e aviso.
+      setRetryDeleteTarget(null)
     }
   }
 
@@ -181,7 +252,7 @@ export default function ContestDisciplinesPanel({
   async function handleConfirmDelete(): Promise<void> {
     if (!deleteTarget) return
 
-    if (listNotReady || editDeleteBlocked) {
+    if (listNotReady || editDeleteBlockedFor(deleteTarget.id)) {
       setDeleteTarget(null)
       return
     }
@@ -218,6 +289,16 @@ export default function ContestDisciplinesPanel({
     retry()
     mutations.reset()
   }
+
+  // Dados atuais da última consulta, para o modal de excluir
+  // novamente não mostrar nome/ordem antigos do registro.
+  const retryDeleteResult = retryDeleteTarget
+    ? mutations.deleteReconciliationResults[retryDeleteTarget.disciplineId]
+    : undefined
+  const retryDeleteCurrent =
+    retryDeleteResult?.status === 'exists'
+      ? retryDeleteResult.discipline
+      : null
 
   return (
     <section
@@ -314,56 +395,101 @@ export default function ContestDisciplinesPanel({
           </div>
         )}
 
-      {mutations.uncertainDeletions.map((deletion) => (
-        <div
-          className="contest-management-uncertain"
-          role="alert"
-          key={deletion.disciplineId}
-        >
-          <strong>Resultado da exclusão ainda não confirmado</strong>
-          <p>
-            Exclusão de “{deletion.disciplineName}” não confirmada.
-          </p>
-          <p>
-            A exclusão desta disciplina não foi confirmada. Consulte a
-            disciplina antes de decidir o próximo passo.
-          </p>
+      {mutations.uncertainDeletions.map((deletion) => {
+        const result =
+          mutations.deleteReconciliationResults[deletion.disciplineId]
+        const resolution =
+          mutations.deleteResolutionInProgress?.disciplineId ===
+          deletion.disciplineId
+            ? mutations.deleteResolutionInProgress.action
+            : null
+        const resolutionBlocked =
+          mutations.isSubmitting || mutations.isReconciling
+        // Decidir (manter/excluir novamente) também espera a
+        // atualização da lista com sync-failed/not-found global:
+        // resolver nesse estado sobrescreveria o aviso e poderia
+        // reabilitar um formulário já confirmado. Consultar
+        // continua liberado.
+        const resolutionDecisionBlocked =
+          resolutionBlocked || outcomeUnknown || syncFailed || notFound
 
-          {mutations.deleteReconciliationMessages[
-            deletion.disciplineId
-          ] && (
-            <p>
-              {
-                mutations.deleteReconciliationMessages[
-                  deletion.disciplineId
-                ]
-              }
-            </p>
-          )}
-
-          <button
-            className="button button-primary"
-            type="button"
-            disabled={mutations.isSubmitting || mutations.isReconciling}
-            onClick={() =>
-              void handleReconcileDelete(deletion.disciplineId)
-            }
+        return (
+          <div
+            className="contest-management-uncertain"
+            role="alert"
+            key={deletion.disciplineId}
           >
-            {mutations.reconcilingDeleteId === deletion.disciplineId
-              ? 'Consultando...'
-              : 'Consultar novamente'}
-          </button>
+            <strong>Resultado da exclusão ainda não confirmado</strong>
+            <p>
+              Exclusão de “{deletion.disciplineName}” não confirmada.
+              Somente esta disciplina está protegida: as demais podem
+              ser cadastradas, editadas e excluídas normalmente.
+            </p>
 
-          <p className="contest-management-form-note">
-            A exclusão permanece pendente nesta aba enquanto não for
-            reconciliada, inclusive se a página for recarregada. Não
-            repita a exclusão automaticamente: ela pode já ter sido
-            aplicada no servidor. Você pode cadastrar novas
-            disciplinas, mas edição e exclusão continuam bloqueadas
-            até a reconciliação.
-          </p>
-        </div>
-      ))}
+            {result?.status === 'unavailable' && <p>{result.message}</p>}
+
+            {result?.status === 'exists' && (
+              <>
+                <p>
+                  A consulta encontrou a disciplina: “
+                  {result.discipline.nome}”, ordem{' '}
+                  {result.discipline.ordem}. Ela existe no momento da
+                  consulta; isso não garante que a requisição de
+                  exclusão anterior não possa ser concluída depois.
+                  Decida explicitamente como resolver.
+                </p>
+
+                {result.message && <p>{result.message}</p>}
+
+                <button
+                  className="button button-primary"
+                  type="button"
+                  disabled={resolutionDecisionBlocked}
+                  aria-label={`Manter disciplina ${deletion.disciplineName} e liberar edição`}
+                  onClick={() => setKeepTarget(deletion)}
+                >
+                  {resolution === 'keep'
+                    ? 'Mantendo...'
+                    : 'Manter disciplina e liberar edição'}
+                </button>
+
+                <button
+                  className="button button-danger"
+                  type="button"
+                  disabled={resolutionDecisionBlocked}
+                  aria-label={`Excluir novamente a disciplina ${deletion.disciplineName}`}
+                  onClick={() => setRetryDeleteTarget(deletion)}
+                >
+                  {resolution === 'retry'
+                    ? 'Excluindo novamente...'
+                    : 'Excluir novamente'}
+                </button>
+              </>
+            )}
+
+            <button
+              className="button button-primary"
+              type="button"
+              disabled={resolutionBlocked}
+              aria-label={`Consultar novamente a exclusão de ${deletion.disciplineName}`}
+              onClick={() =>
+                void handleReconcileDelete(deletion.disciplineId)
+              }
+            >
+              {resolution === 'reconcile'
+                ? 'Consultando...'
+                : 'Consultar novamente'}
+            </button>
+
+            <p className="contest-management-form-note">
+              A exclusão permanece pendente nesta aba enquanto não for
+              resolvida, inclusive se a página for recarregada. Não
+              repita a exclusão automaticamente: ela pode já ter sido
+              aplicada no servidor.
+            </p>
+          </div>
+        )
+      })}
 
       {formMode !== null && (
         <ContestDisciplineForm
@@ -464,7 +590,10 @@ export default function ContestDisciplinesPanel({
                     className="button button-secondary button-small"
                     type="button"
                     onClick={() => startEdit(discipline)}
-                    disabled={editDeleteBlocked || formMode !== null}
+                    disabled={
+                      editDeleteBlockedFor(discipline.id) ||
+                      formMode !== null
+                    }
                   >
                     Editar
                   </button>
@@ -473,7 +602,10 @@ export default function ContestDisciplinesPanel({
                     className="button button-danger button-small"
                     type="button"
                     onClick={() => setDeleteTarget(discipline)}
-                    disabled={editDeleteBlocked || formMode !== null}
+                    disabled={
+                      editDeleteBlockedFor(discipline.id) ||
+                      formMode !== null
+                    }
                   >
                     Excluir
                   </button>
@@ -483,6 +615,40 @@ export default function ContestDisciplinesPanel({
           )}
         </section>
       )}
+
+      <ConfirmActionModal
+        open={keepTarget !== null}
+        title="Manter disciplina"
+        message={
+          keepTarget
+            ? `Manter “${keepTarget.disciplineName}” e liberar a edição e a exclusão normais? A consulta mostrou que ela existe agora, mas isso não garante que a requisição de exclusão anterior não possa ser concluída depois. Uma nova consulta será feita antes de remover a pendência.`
+            : ''
+        }
+        confirmLabel="Manter disciplina"
+        confirmVariant="primary"
+        onConfirm={() => void handleConfirmKeep()}
+        onCancel={() => {
+          if (!mutations.isReconciling) setKeepTarget(null)
+        }}
+        busy={mutations.isReconciling}
+      />
+
+      <ConfirmActionModal
+        open={retryDeleteTarget !== null}
+        title="Excluir novamente"
+        message={
+          retryDeleteTarget
+            ? `Excluir novamente “${retryDeleteCurrent?.nome ?? retryDeleteTarget.disciplineName}”${retryDeleteCurrent ? `, ordem ${retryDeleteCurrent.ordem}` : ''}? Esta é uma nova tentativa manual de exclusão, irreversível pela interface. Uma nova consulta será feita antes de enviar a exclusão. Todos os tópicos e subtópicos associados a esta disciplina também serão excluídos.`
+            : ''
+        }
+        confirmLabel="Excluir novamente"
+        confirmVariant="danger"
+        onConfirm={() => void handleConfirmRetryDelete()}
+        onCancel={() => {
+          if (!mutations.isSubmitting) setRetryDeleteTarget(null)
+        }}
+        busy={mutations.isSubmitting}
+      />
 
       <ConfirmActionModal
         open={deleteTarget !== null}
