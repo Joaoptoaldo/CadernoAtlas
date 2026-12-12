@@ -114,6 +114,8 @@ export default function ContestDisciplineForm({
     isReconciling ||
     outcomeUnknown ||
     syncFailed
+  const navigationDisabled =
+    isSubmitting || isReconciling || outcomeUnknown
 
   async function handleReconcile(): Promise<void> {
     if (!outcomeUnknown || isReconciling) return
@@ -369,7 +371,7 @@ export default function ContestDisciplineForm({
             className="button button-secondary"
             type="button"
             onClick={onCancel}
-            disabled={controlsDisabled}
+            disabled={navigationDisabled}
           >
             Cancelar
           </button>

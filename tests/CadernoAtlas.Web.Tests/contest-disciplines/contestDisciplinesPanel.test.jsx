@@ -91,9 +91,11 @@ function renderPanel({ listState = makeState(), mutations = makeMutations() } = 
 
   mocks.useContestDisciplineMutations.mockReturnValue(mutations)
 
-  render(<ContestDisciplinesPanel contest={contest} onBack={onBack} />)
+  const view = render(
+    <ContestDisciplinesPanel contest={contest} onBack={onBack} />,
+  )
 
-  return { onRetry, onBack, mutations }
+  return { onRetry, onBack, mutations, rerender: view.rerender }
 }
 
 function openCreateForm() {
@@ -251,6 +253,57 @@ describe('ContestDisciplinesPanel', () => {
     fireEvent.click(
       screen.getByRole('button', { name: 'Voltar ao concurso' }),
     )
+
+    expect(onBack).toHaveBeenCalledTimes(1)
+  })
+
+  it('permite cancelar o formulário e voltar ao concurso durante falha da atualização', () => {
+    const { onBack, mutations, rerender } = renderPanel()
+
+    const form = openCreateForm()
+    fireEvent.change(form.getByLabelText('Nome da disciplina'), {
+      target: { value: 'Direito Administrativo' },
+    })
+
+    mocks.useContestDisciplines.mockReturnValue({
+      state: makeState({
+        status: 'error',
+        error: 'Falha ao atualizar disciplinas.',
+      }),
+      retry: vi.fn(),
+    })
+
+    rerender(
+      <ContestDisciplinesPanel contest={contest} onBack={onBack} />,
+    )
+
+    const formAfterRefresh = within(
+      screen.getByRole('form', {
+        name: 'Formulário de cadastro de disciplina',
+      }),
+    )
+    expect(formAfterRefresh.getByLabelText('Nome da disciplina')).toBeDisabled()
+    expect(
+      formAfterRefresh.getByRole('button', { name: 'Cadastrar disciplina' }),
+    ).toBeDisabled()
+    expect(formAfterRefresh.getByRole('button', { name: 'Cancelar' })).toBeEnabled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
+
+    expect(
+      screen.queryByRole('form', {
+        name: 'Formulário de cadastro de disciplina',
+      }),
+    ).not.toBeInTheDocument()
+    expect(mutations.createDiscipline).not.toHaveBeenCalled()
+    expect(mutations.updateDiscipline).not.toHaveBeenCalled()
+    expect(mutations.deleteDiscipline).not.toHaveBeenCalled()
+
+    const backButton = screen.getByRole('button', {
+      name: 'Voltar ao concurso',
+    })
+    expect(backButton).toBeEnabled()
+    fireEvent.click(backButton)
 
     expect(onBack).toHaveBeenCalledTimes(1)
   })

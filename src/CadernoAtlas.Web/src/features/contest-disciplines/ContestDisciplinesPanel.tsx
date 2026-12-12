@@ -224,8 +224,7 @@ export default function ContestDisciplinesPanel({
               formMode !== null ||
               mutations.isSubmitting ||
               mutations.isReconciling ||
-              outcomeUnknown ||
-              syncFailed
+              outcomeUnknown
             }
           >
             Voltar ao concurso
