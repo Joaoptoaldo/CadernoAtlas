@@ -20,6 +20,20 @@ vi.mock(
   }),
 )
 
+vi.mock(
+  '../../../src/CadernoAtlas.Web/src/features/contest-disciplines/ContestDisciplinesPanel',
+  () => ({
+    default: ({ contest, onBack }) => (
+      <section aria-label={`Disciplinas de ${contest.nome}`}>
+        <h2>Disciplinas de {contest.nome}</h2>
+        <button type="button" onClick={onBack}>
+          Voltar ao concurso
+        </button>
+      </section>
+    ),
+  }),
+)
+
 import ContestManagementPage from '../../../src/CadernoAtlas.Web/src/pages/ContestManagementPage'
 
 afterEach(() => {
@@ -184,6 +198,49 @@ describe('ContestManagementPage', () => {
     expect(
       within(details).getByText('Este concurso foi cadastrado manualmente.'),
     ).toBeInTheDocument()
+  })
+
+  it('mantém o contexto do concurso ao abrir disciplinas e voltar aos detalhes', () => {
+    renderPage()
+
+    fireEvent.click(
+      screen.getAllByRole('button', { name: 'Ver detalhes' })[0],
+    )
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Gerenciar disciplinas' }),
+    )
+
+    expect(
+      screen.getByRole('region', {
+        name: `Disciplinas de ${contests[0].nome}`,
+      }),
+    ).toBeInTheDocument()
+
+    const otherContestSelection = screen.getByRole('button', {
+      name: 'Ver detalhes',
+    })
+    expect(otherContestSelection).toBeDisabled()
+    fireEvent.click(otherContestSelection)
+
+    expect(
+      screen.getByRole('region', {
+        name: `Disciplinas de ${contests[0].nome}`,
+      }),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('region', {
+        name: `Disciplinas de ${contests[1].nome}`,
+      }),
+    ).not.toBeInTheDocument()
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Voltar ao concurso' }),
+    )
+
+    expect(screen.getByRole('button', { name: 'Editar concurso' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Gerenciar disciplinas' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Ver detalhes' })).toBeEnabled()
   })
 
   it('mostra a proveniência e os links de um concurso importado', () => {

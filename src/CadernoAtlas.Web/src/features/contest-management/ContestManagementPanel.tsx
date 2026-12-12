@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import EmptyState from '../../components/ui/EmptyState'
 import StatusMessage from '../../components/ui/StatusMessage'
 import ContestForm from './ContestForm'
+import ContestDisciplinesPanel from '../contest-disciplines/ContestDisciplinesPanel'
 import type { LoadState } from '../shared/loadState'
 import type {
   ConcursoGerenciado,
@@ -174,10 +175,14 @@ function ContestDetails({
   contest,
   onEdit,
   isEditDisabled,
+  onManageDisciplines,
+  isManageDisciplinesDisabled,
 }: {
   contest: ConcursoGerenciado
   onEdit: () => void
   isEditDisabled: boolean
+  onManageDisciplines: () => void
+  isManageDisciplinesDisabled: boolean
 }) {
   const hasExternalOrigins = contest.origensExternas.length > 0
 
@@ -269,6 +274,14 @@ function ContestDetails({
         >
           Editar concurso
         </button>
+        <button
+          className="button button-secondary"
+          type="button"
+          onClick={onManageDisciplines}
+          disabled={isManageDisciplinesDisabled}
+        >
+          Gerenciar disciplinas
+        </button>
       </div>
     </section>
   )
@@ -292,6 +305,7 @@ export default function ContestManagementPanel({
 }: ContestManagementPanelProps) {
   const [searchTerm, setSearchTerm] = useState('')
   const [selectedContestId, setSelectedContestId] = useState<number | null>(null)
+  const [disciplinesContestId, setDisciplinesContestId] = useState<number | null>(null)
 
   const filteredContests = useMemo(() => {
     const contests = state.data ?? []
@@ -313,6 +327,42 @@ export default function ContestManagementPanel({
   const selectedContest = filteredContests.find(
     (contest) => contest.id === selectedContestId,
   ) ?? null
+
+  // Concurso cuja sub-visão de disciplinas está aberta. É resolvido
+  // a partir da lista completa (state.data), não da lista filtrada
+  // pela busca, para que o concurso não se perca enquanto a
+  // sub-visão está aberta.
+  const disciplinesContest =
+    disciplinesContestId === null
+      ? null
+      : (state.data ?? []).find(
+          (contest) => contest.id === disciplinesContestId,
+        ) ?? null
+
+  function handleOpenDisciplines(contest: ConcursoGerenciado): void {
+    setSelectedContestId(contest.id)
+    setDisciplinesContestId(contest.id)
+  }
+
+  function handleSelectContest(contestId: number): void {
+    if (disciplinesContestId !== null) return
+
+    setSelectedContestId(contestId)
+  }
+
+  function handleBackFromDisciplines(): void {
+    setDisciplinesContestId(null)
+
+    // Se a busca atual filtra o concurso selecionado, os detalhes
+    // dele não reapareceriam ao voltar. Nesse caso, limpa a busca
+    // para restaurar o contexto do concurso.
+    if (
+      selectedContestId !== null &&
+      !filteredContests.some((contest) => contest.id === selectedContestId)
+    ) {
+      setSearchTerm('')
+    }
+  }
 
   function handleAcceptPossibleMatch(): void {
     const contest = onAcceptPossibleMatch()
@@ -347,6 +397,7 @@ export default function ContestManagementPanel({
               state.status !== 'success' ||
               state.data === null ||
               formMode !== null ||
+              disciplinesContestId !== null ||
               isSubmitting ||
               isReconciling
             }
@@ -478,7 +529,8 @@ export default function ContestManagementPanel({
                       className="button button-secondary contest-management-detail-button"
                       type="button"
                       aria-pressed={selected}
-                      onClick={() => setSelectedContestId(contest.id)}
+                      onClick={() => handleSelectContest(contest.id)}
+                      disabled={disciplinesContestId !== null}
                     >
                       {selected ? 'Selecionado' : 'Ver detalhes'}
                     </button>
@@ -489,7 +541,14 @@ export default function ContestManagementPanel({
           </section>
 
           <div className="contest-management-details-column">
-            {formMode === 'create' && (
+            {disciplinesContest && (
+              <ContestDisciplinesPanel
+                contest={disciplinesContest}
+                onBack={handleBackFromDisciplines}
+              />
+            )}
+
+            {disciplinesContest === null && formMode === 'create' && (
               <ContestForm
                 mode="create"
                 mutationState={mutationState}
@@ -502,7 +561,7 @@ export default function ContestManagementPanel({
               />
             )}
 
-            {formMode === 'edit' && editingContest && (
+            {disciplinesContest === null && formMode === 'edit' && editingContest && (
               <ContestForm
                 key={`edit-${editingContest.id}`}
                 mode="edit"
@@ -517,15 +576,17 @@ export default function ContestManagementPanel({
               />
             )}
 
-            {formMode === null && selectedContest && (
+            {disciplinesContest === null && formMode === null && selectedContest && (
               <ContestDetails
                 contest={selectedContest}
                 onEdit={() => onStartEdit(selectedContest)}
                 isEditDisabled={state.status !== 'success'}
+                onManageDisciplines={() => handleOpenDisciplines(selectedContest)}
+                isManageDisciplinesDisabled={state.status !== 'success'}
               />
             )}
 
-            {formMode === null && !selectedContest && (
+            {disciplinesContest === null && formMode === null && !selectedContest && (
               <div className="contest-management-detail-placeholder" role="status">
                 <span className="eyebrow">CONSULTA</span>
                 <strong>Selecione um concurso</strong>
