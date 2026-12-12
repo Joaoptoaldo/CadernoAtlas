@@ -97,8 +97,8 @@ o usuário pode tentar reconciliar o resultado ou encerrar explicitamente o
 acompanhamento local. O encerramento não cancela nem desfaz a operação no
 servidor; a interface alerta que a mutação pode ter sido aplicada e que uma
 nova tentativa pode gerar duplicidade ou sobrescrever dados. A interface
-ainda não oferece exclusão de concursos ou gerenciamento de tópicos dos
-editais. A integração foi concluída pela PR #30, mesclada em 2026-12-11.
+ainda não oferece exclusão de concursos. A integração foi concluída pela
+PR #30, mesclada em 2026-12-11.
 
 **Parcial — qualidade de interface:** o código possui navegação entre
 planejamento, demandas, sessões e descoberta de concursos, link para pular ao
@@ -161,8 +161,8 @@ endpoints. Os contratos detalhados devem ser consultados em
 | Planejamento semanal: prévia e confirmação | **Implementada** na primeira fatia local | Validar ponta a ponta com API real e concluir revisão de UX, acessibilidade e estados raros | Prévia não persiste; confirmação usa a proposta original; conflito ou erro não reapresenta sucesso nem reenvia payload obsoleto | Demandas, disponibilidades, sessões existentes e decisões do ADR |
 | Descoberta externa de concursos | **Implementada e integrada à `main` pelas PRs #28 e #29**: consulta, filtros, paginação, proveniência, revisão humana, importação explícita e identificação de origens já importadas | Validar os estados contra a API real e revisar a experiência em navegador real | Consulta não cria cadastros automaticamente; o usuário revisa e confirma; duplicidade é identificada; resultado incerto exige reconciliação antes de nova tentativa | GET `/api/concursos/descobertas`; GET `/api/concursos` para identificação/reconciliação; POST `/api/concursos/descobertas/{identificadorExterno}/importar`; backend e proveniência integrados pelas PRs #26 e #27 |
 | Gestão de concursos cadastrados internamente | **Implementada e integrada à `main` (PR #30)**: consulta, pesquisa, detalhes, cadastro e edição, com preservação da proveniência | Validar ponta a ponta contra a API real e revisar a experiência em navegador real; avaliar futuramente a exclusão pela interface | Usuário consulta, pesquisa, cadastra e edita concursos; resultados incertos podem ser reconciliados ou ter o acompanhamento encerrado explicitamente, mediante aviso de risco; referências externas são preservadas | GET `/api/concursos`, GET `/api/concursos/{id}`, POST `/api/concursos` e PUT `/api/concursos/{id}` |
-| Disciplinas de edital | **Implementada nesta branch — gestão de disciplinas do edital** | Validar ponta a ponta contra a API real e revisar a experiência em navegador real | Disciplinas são gerenciáveis dentro de um concurso quando incluídas | Concursos; contratos de disciplinas |
-| Tópicos e subtópicos de edital | **Não iniciada** | Avaliar árvore, ordenação, status, vínculo de disciplina e exclusão em cascata na UX | Usuário consegue consultar e alterar a árvore sem violar as validações da API | Disciplinas; contratos de tópicos; enum textual específico do contrato |
+| Disciplinas de edital | **Implementada e integrada à `main`** (PRs #31, #32 e #34): consulta, cadastro, edição e exclusão, com cadastro liberado durante exclusão/edição incerta de outra disciplina e resolução explícita por disciplina | Validar ponta a ponta contra a API real e revisar a experiência em navegador real | Disciplinas são gerenciáveis dentro de um concurso quando incluídas | Concursos; contratos de disciplinas |
+| Tópicos e subtópicos de edital | **Implementada nesta branch — gestão de tópicos do edital**: árvore hierárquica a partir da lista plana da API, cadastro de tópicos/subtópicos, edição com mudança de hierarquia, exclusão em cascata com aviso, reconciliação de resultados incertos e `MutationSyncError` sem reenvio; ainda não integrada à `main` | Validar ponta a ponta contra a API real, revisar a experiência em navegador real e evoluir a resolução de resultados incertos para o padrão por registro já adotado em disciplinas | Usuário consegue consultar e alterar a árvore sem violar as validações da API | Disciplinas; contratos de tópicos; enum textual específico do contrato |
 | Cadernos de estudo | **Não iniciada** | Decidir se cadernos terão uma tela no frontend atual e implementar o conjunto escolhido | Operações incluídas são acessíveis e seus estados são verificáveis | Decisão de escopo; endpoints de cadernos |
 | Endpoints de desenvolvimento e suporte, como `/_dev/database-check` | **Adiada deliberadamente** | Não expor infraestrutura na interface de usuário; documentar qualquer uso operacional separadamente | Nenhuma tela de produto depende de endpoint de suporte ou revela detalhes de infraestrutura | Ambiente de desenvolvimento e operação da API |
 
@@ -271,9 +271,10 @@ cadernos, somente nas operações aprovadas na Fase 0. Consulta, revisão humana
 e importação explícita de descobertas externas estão integradas à `main` pelas
 PRs #28 e #29. Consulta, pesquisa, cadastro e edição de concursos internos
 estão integrados à `main` pela PR #30. Consulta, cadastro, edição e exclusão
-de disciplinas do edital estão implementados nesta branch. Exclusão de
-concursos e tópicos permanecem pendentes; sincronização automática é evolução
-futura.
+de disciplinas do edital estão integrados à `main` (PRs #31, #32 e #34).
+Consulta, cadastro, edição e exclusão de tópicos e subtópicos estão
+implementados nesta branch, ainda não integrados à `main`. Exclusão de
+concursos permanece pendente; sincronização automática é evolução futura.
 
 **Pré-requisitos:** Fase 0; decisões de navegação; dependências entre
 concurso, disciplina e tópico; definição de como cadernos se relacionam com
