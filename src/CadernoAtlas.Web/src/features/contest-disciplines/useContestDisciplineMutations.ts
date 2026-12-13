@@ -177,6 +177,12 @@ interface UseContestDisciplineMutationsReturn {
   // última consulta de cada uma e resolução em andamento, no mesmo
   // padrão das exclusões incertas.
   uncertainEdits: UncertainDisciplineEdit[]
+  // Indisponibilidade do armazenamento da aba em cada mecanismo:
+  // com ela ativa, o acompanhamento existe só em memória nesta
+  // montagem, sem garantia de recuperação após recarregar. Os
+  // registros conhecidos continuam protegendo suas disciplinas.
+  isDeletePersistenceUnavailable: boolean
+  isEditPersistenceUnavailable: boolean
   editReconciliationResults: Record<number, EditReconciliationState>
   editResolutionInProgress: {
     disciplineId: number
@@ -282,6 +288,7 @@ export function useContestDisciplineMutations({
     registerDeleteUncertain,
     clearDeleteUncertain,
     isDeleteUncertain,
+    isPersistenceUnavailable: isDeletePersistenceUnavailable,
   } = useContestDisciplineUncertainDeletions()
 
   const {
@@ -289,6 +296,7 @@ export function useContestDisciplineMutations({
     registerEditUncertain,
     clearEditUncertain,
     isEditUncertain,
+    isPersistenceUnavailable: isEditPersistenceUnavailable,
   } = useContestDisciplineUncertainEdits()
 
   // Exclusões incertas persistidas deste concurso. São a fonte do
@@ -1817,6 +1825,8 @@ export function useContestDisciplineMutations({
     deleteReconciliationResults,
     deleteResolutionInProgress,
     uncertainEdits: uncertainEditsForContest,
+    isDeletePersistenceUnavailable,
+    isEditPersistenceUnavailable,
     editReconciliationResults,
     editResolutionInProgress,
     createDiscipline,

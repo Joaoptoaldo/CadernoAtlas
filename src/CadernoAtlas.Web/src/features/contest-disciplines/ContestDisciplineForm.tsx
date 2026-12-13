@@ -19,6 +19,11 @@ interface ContestDisciplineFormProps {
   // e Salvar desabilitados, mas Cancelar liberado — a pendência
   // continua registrada no aviso do painel.
   isEditOutcomeUnknown?: boolean
+  // Aviso de persistência indisponível ainda não reconhecido:
+  // campos e Salvar desabilitados (o envio já era bloqueado no
+  // painel, mas sem retorno junto ao formulário), Cancelar
+  // liberado e valores preservados para enviar após reconhecer.
+  isPersistenceWarningPending?: boolean
   isReconciling: boolean
   isListReady: boolean
   onSubmit: (request: ConcursoDisciplinaRequest) => Promise<void>
@@ -94,6 +99,7 @@ export default function ContestDisciplineForm({
   initialValue,
   mutationState,
   isEditOutcomeUnknown = false,
+  isPersistenceWarningPending = false,
   isReconciling,
   isListReady,
   onSubmit,
@@ -119,6 +125,7 @@ export default function ContestDisciplineForm({
     isReconciling ||
     outcomeUnknown ||
     isEditOutcomeUnknown ||
+    isPersistenceWarningPending ||
     syncFailed
   const navigationDisabled =
     isSubmitting || isReconciling || outcomeUnknown

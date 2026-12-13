@@ -16,9 +16,11 @@ const disciplinas = [d(1, 'Constitucional', 0), d(2, 'Português', 1), d(3, 'Ló
 const ok = (v) => vi.fn().mockResolvedValue(v); const list = (over = {}) => ({ status: 'success', data: disciplinas, error: null, ...over })
 function muts(over = {}) {
   return { state: { status: 'idle' }, uncertainDeletions: [], deleteReconciliationResults: {},
-    uncertainEdits: [], editReconciliationResults: {}, createDiscipline: ok(), updateDiscipline: ok(), deleteDiscipline: ok(),
+    uncertainEdits: [], editReconciliationResults: {}, isDeletePersistenceUnavailable: false, isEditPersistenceUnavailable: false,
+    createDiscipline: ok(), updateDiscipline: ok(), deleteDiscipline: ok(),
     reconcile: ok(null), reconcileDelete: ok({ status: 'unavailable', message: 'Falha.' }),
-    retryDeleteAfterUncertain: ok({ status: 'deleted' }), reconcileEdit: ok({ status: 'unavailable', message: 'Falha.' }),
+    retryDeleteAfterUncertain: ok({ status: 'deleted' }), keepDisciplineAfterUncertainDelete: ok({ status: 'kept', discipline: DC }),
+    reconcileEdit: ok({ status: 'unavailable', message: 'Falha.' }),
     keepCurrentDisciplineAfterUncertainEdit: ok({ status: 'kept', discipline: DC }),
     retryEditAfterUncertainOutcome: ok({ status: 'updated', discipline: DC }), reset: vi.fn(), ...over }
 }
@@ -258,11 +260,71 @@ describe('painel de disciplinas', () => {
     notCalled(m4.keepCurrentDisciplineAfterUncertainEdit); click(within(dialog).getByRole('button', { name: 'Usar dados atuais' }))
     await until(() => called(m4.keepCurrentDisciplineAfterUncertainEdit, 1)); wasCalled(onRetry3)
   })
+  it('persistência indisponível: aviso global, bloqueio até reconhecer, consulta e voltar livres', async () => {
+    const AVISO = 'Armazenamento da aba indisponível'
+    // Só exclusões, com pendência conhecida e decisão disponível.
+    const { onBack, m } = mount({ m: muts({ isDeletePersistenceUnavailable: true, uncertainDeletions: [del1], ...exists1 }) })
+    txt(AVISO); txt(/acompanhamento está apenas em memória/); txt(/pendência pode reaparecer ao recarregar/)
+    txt(/acompanhamento desta exclusão está apenas em memória/); txt(DEL_BANNER)
+    dis(btn('Cadastrar disciplina')); dis(ed(1)); dis(ex(1)); dis(manter()); dis(excluirNov()); dis(ed(0))
+    en(consultarDel()); en(btn('Voltar ao concurso')); click(consultarDel()); await until(() => called(m.reconcileDelete, 1))
+    press('Entendi, continuar'); txt(AVISO); noTxt('Entendi, continuar') // aviso permanece
+    en(btn('Cadastrar disciplina')); en(ed(1)); en(ex(1)); en(manter()); en(excluirNov()); dis(ed(0)); dis(ex(0)) // pendente protegida
+    press('Voltar ao concurso'); times(onBack, 1); cleanup()
+    // Só edições, sem pendência conhecida: aviso mesmo assim.
+    mount({ m: muts({ isEditPersistenceUnavailable: true }) })
+    txt(AVISO); noTxt(DEL_BANNER); noTxt(EDIT_BANNER)
+    dis(btn('Cadastrar disciplina')); dis(ed(0)); dis(ex(0)); en(btn('Voltar ao concurso'))
+    press('Entendi, continuar'); txt(AVISO); en(btn('Cadastrar disciplina')); en(ed(0)); cleanup()
+    // Ambos, com edição pendente: um aviso só, decisões esperam.
+    mount({ m: muts({ isDeletePersistenceUnavailable: true, isEditPersistenceUnavailable: true, uncertainEdits: [edit1], ...diff1 }) })
+    expect(screen.getAllByText(AVISO)).toHaveLength(1); txt(/acompanhamento desta edição está apenas em memória/)
+    dis(usarAtuais()); dis(reaplicar()); en(consultarEd()); dis(btn('Cadastrar disciplina'))
+    press('Entendi, continuar'); en(usarAtuais()); en(reaplicar()); dis(ed(0)); en(ed(1)); cleanup()
+    // Modal já aberto quando a indisponibilidade surge: não decide.
+    const p = mount({ m: muts({ uncertainDeletions: [del1], ...exists1 }) })
+    click(manter()); dlg('Manter disciplina')
+    const m2 = muts({ isDeletePersistenceUnavailable: true, uncertainDeletions: [del1], ...exists1 }); p.swap(m2)
+    click(within(dlg('Manter disciplina')).getByRole('button', { name: 'Manter disciplina' }))
+    notCalled(m2.keepDisciplineAfterUncertainDelete); expect(screen.queryByRole('dialog')).not.toBeInTheDocument(); txt(AVISO)
+    press('Entendi, continuar'); click(manter())
+    click(within(dlg('Manter disciplina')).getByRole('button', { name: 'Manter disciplina' }))
+    await until(() => called(m2.keepDisciplineAfterUncertainDelete, 1)); cleanup()
+    const p2 = mount({ m: muts({ uncertainEdits: [edit1], ...diff1 }) })
+    click(reaplicar()); dlg('Reaplicar alterações')
+    const m3 = muts({ isEditPersistenceUnavailable: true, uncertainEdits: [edit1], ...diff1 }); p2.swap(m3)
+    click(within(dlg('Reaplicar alterações')).getByRole('button', { name: 'Reaplicar alterações' }))
+    notCalled(m3.retryEditAfterUncertainOutcome); expect(screen.queryByRole('dialog')).not.toBeInTheDocument(); txt(AVISO); cleanup()
+    // Guarda de modal também em excluir novamente e usar atuais.
+    const p3 = mount({ m: muts({ uncertainDeletions: [del1], ...exists1 }) })
+    click(excluirNov()); dlg('Excluir novamente')
+    const m4 = muts({ isDeletePersistenceUnavailable: true, uncertainDeletions: [del1], ...exists1 }); p3.swap(m4)
+    click(within(dlg('Excluir novamente')).getByRole('button', { name: 'Excluir novamente' }))
+    notCalled(m4.retryDeleteAfterUncertain); expect(screen.queryByRole('dialog')).not.toBeInTheDocument(); txt(AVISO); cleanup()
+    const p4 = mount({ m: muts({ uncertainEdits: [edit1], ...diff1 }) })
+    click(usarAtuais()); dlg('Usar dados atuais')
+    const m5 = muts({ isEditPersistenceUnavailable: true, uncertainEdits: [edit1], ...diff1 }); p4.swap(m5)
+    click(within(dlg('Usar dados atuais')).getByRole('button', { name: 'Usar dados atuais' }))
+    notCalled(m5.keepCurrentDisciplineAfterUncertainEdit); expect(screen.queryByRole('dialog')).not.toBeInTheDocument(); txt(AVISO); cleanup()
+    // Formulário aberto quando a falha surge: Salvar desabilitado
+    // sem envio, valores preservados; reconhecer libera e envia.
+    const p5 = mount()
+    const form = openCreate(); setNome(form, 'Penal')
+    const m6 = muts({ isDeletePersistenceUnavailable: true }); p5.swap(m6)
+    const form2 = within(formEl(CREATE_FORM))
+    dis(fbtn(form2, 'Cadastrar disciplina')); en(fbtn(form2, 'Cancelar'))
+    expect(form2.getByLabelText('Nome da disciplina')).toHaveValue('Penal')
+    click(fbtn(form2, 'Cadastrar disciplina')); notCalled(m6.createDiscipline)
+    press('Entendi, continuar'); en(fbtn(form2, 'Cadastrar disciplina'))
+    click(fbtn(form2, 'Cadastrar disciplina'))
+    await until(() => called(m6.createDiscipline, { nome: 'Penal', ordem: 3 }))
+  })
 })
 const fn = () => vi.fn().mockResolvedValue(undefined)
 function idle(over = {}) {
   return { state: { status: 'idle' }, uncertainDeletions: [], deleteReconciliationResults: {},
     unverifiedDeletionIds: [], uncertainEdits: [], editReconciliationResults: {}, reset: vi.fn(),
+    isDeletePersistenceUnavailable: false, isEditPersistenceUnavailable: false,
     reconcile: fn(), acceptPossibleMatch: vi.fn().mockReturnValue(null), ...over }
 }
 function mountNav({ listState, disciplineMutations } = {}) {
