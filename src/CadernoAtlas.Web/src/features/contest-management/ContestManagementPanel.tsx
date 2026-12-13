@@ -1,5 +1,6 @@
 import './contest-management.css'
 import { useMemo, useState } from 'react'
+import ConfirmActionModal from '../../components/ui/ConfirmActionModal'
 import EmptyState from '../../components/ui/EmptyState'
 import StatusMessage from '../../components/ui/StatusMessage'
 import ContestForm from './ContestForm'
@@ -9,7 +10,10 @@ import type {
   ConcursoGerenciado,
   ConcursoGerenciadoRequest,
 } from './contestManagementTypes'
-import type { ContestMutationState } from './useContestManagementMutations'
+import {
+  contestUncertainReloadWarning,
+  type ContestMutationState,
+} from './useContestManagementMutations'
 
 type ContestFormMode = 'create' | 'edit' | null
 
@@ -23,6 +27,10 @@ interface ContestManagementPanelProps {
   isReconciling: boolean
   onStartCreate: () => void
   onStartEdit: (contest: ConcursoGerenciado) => void
+  onDelete: (contest: ConcursoGerenciado) => Promise<void>
+  onDeleteDecision: (
+    decision: 'keep' | 'delete-again',
+  ) => Promise<void>
   onSubmit: (request: ConcursoGerenciadoRequest) => Promise<void>
   onCancelForm: () => void
   onReconcile: () => Promise<void>
@@ -178,12 +186,16 @@ function ContestDetails({
   isEditDisabled,
   onManageDisciplines,
   isManageDisciplinesDisabled,
+  onDelete,
+  isDeleteDisabled,
 }: {
   contest: ConcursoGerenciado
   onEdit: () => void
   isEditDisabled: boolean
   onManageDisciplines: () => void
   isManageDisciplinesDisabled: boolean
+  onDelete: () => void
+  isDeleteDisabled: boolean
 }) {
   const hasExternalOrigins = contest.origensExternas.length > 0
 
@@ -283,6 +295,14 @@ function ContestDetails({
         >
           Gerenciar disciplinas
         </button>
+        <button
+          className="button button-danger"
+          type="button"
+          onClick={onDelete}
+          disabled={isDeleteDisabled}
+        >
+          Excluir concurso
+        </button>
       </div>
     </section>
   )
@@ -298,6 +318,8 @@ export default function ContestManagementPanel({
   isReconciling,
   onStartCreate,
   onStartEdit,
+  onDelete,
+  onDeleteDecision,
   onSubmit,
   onCancelForm,
   onReconcile,
@@ -307,6 +329,12 @@ export default function ContestManagementPanel({
   const [searchTerm, setSearchTerm] = useState('')
   const [selectedContestId, setSelectedContestId] = useState<number | null>(null)
   const [disciplinesContestId, setDisciplinesContestId] = useState<number | null>(null)
+  const [deleteTarget, setDeleteTarget] =
+    useState<ConcursoGerenciado | null>(null)
+  const [deleteDecision, setDeleteDecision] =
+    useState<'keep' | 'delete-again' | null>(null)
+  const [clearedDeleteId, setClearedDeleteId] =
+    useState<number | null>(null)
 
   const filteredContests = useMemo(() => {
     const contests = state.data ?? []
@@ -340,6 +368,44 @@ export default function ContestManagementPanel({
           (contest) => contest.id === disciplinesContestId,
         ) ?? null
 
+  // Exclusão resolvida (inclusive com falha de sincronização da
+  // lista): a seleção e qualquer sub-visão do concurso deixam de
+  // ser exibidas, para os detalhes não mostrarem um registro
+  // excluído mesmo antes de a lista ser atualizada.
+  const resolvedDeleteId =
+    mutationState.status === 'deleted'
+      ? mutationState.contestId
+      : mutationState.status === 'sync-failed' &&
+          mutationState.mode === 'delete'
+        ? (mutationState.contestId ?? null)
+        : null
+
+  // Limpa de fato a seleção e a sub-visão ao resolver a exclusão
+  // (ajuste de estado durante a renderização, padrão do React para
+  // reagir a uma mudança de prop/estado derivado sem efeito).
+  if (resolvedDeleteId !== null && clearedDeleteId !== resolvedDeleteId) {
+    setClearedDeleteId(resolvedDeleteId)
+
+    if (selectedContestId === resolvedDeleteId) {
+      setSelectedContestId(null)
+    }
+
+    if (disciplinesContestId === resolvedDeleteId) {
+      setDisciplinesContestId(null)
+    }
+  }
+
+  const effectiveSelectedContest =
+    selectedContest !== null && selectedContest.id === resolvedDeleteId
+      ? null
+      : selectedContest
+
+  const effectiveDisciplinesContest =
+    disciplinesContest !== null &&
+    disciplinesContest.id === resolvedDeleteId
+      ? null
+      : disciplinesContest
+
   function handleOpenDisciplines(contest: ConcursoGerenciado): void {
     setSelectedContestId(contest.id)
     setDisciplinesContestId(contest.id)
@@ -347,6 +413,7 @@ export default function ContestManagementPanel({
 
   function handleSelectContest(contestId: number): void {
     if (disciplinesContestId !== null) return
+    if (contestId === resolvedDeleteId) return
 
     setSelectedContestId(contestId)
   }
@@ -371,6 +438,42 @@ export default function ContestManagementPanel({
     if (contest) {
       setSelectedContestId(contest.id)
     }
+  }
+
+  const uncertainDelete =
+    mutationState.status === 'uncertain' &&
+    mutationState.mode === 'delete'
+      ? mutationState
+      : null
+
+  const mutationBlocksNewOperation =
+    isSubmitting ||
+    isReconciling ||
+    (mutationState.status === 'uncertain' &&
+      mutationState.mode === 'delete')
+
+  async function handleConfirmDelete(): Promise<void> {
+    if (!deleteTarget) return
+
+    const target = deleteTarget
+    setDeleteTarget(null)
+    await onDelete(target)
+  }
+
+  async function handleReconcileDelete(): Promise<void> {
+    try {
+      await onReconcile()
+    } catch {
+      // O hook preserva a pendência e apresenta o erro da consulta.
+    }
+  }
+
+  async function handleConfirmDeleteDecision(): Promise<void> {
+    if (!deleteDecision) return
+
+    const decision = deleteDecision
+    setDeleteDecision(null)
+    await onDeleteDecision(decision)
   }
 
   return (
@@ -399,8 +502,7 @@ export default function ContestManagementPanel({
               state.data === null ||
               formMode !== null ||
               disciplinesContestId !== null ||
-              isSubmitting ||
-              isReconciling
+              mutationBlocksNewOperation
             }
           >
             Cadastrar concurso
@@ -458,7 +560,11 @@ export default function ContestManagementPanel({
         </p>
       )}
 
-      {state.status === 'error' && state.data && (
+      {state.status === 'error' && state.data &&
+        !(
+          mutationState.status === 'sync-failed' &&
+          mutationState.mode === 'delete'
+        ) && (
         <StatusMessage
           title="A lista pode estar desatualizada"
           description={state.error}
@@ -466,6 +572,103 @@ export default function ContestManagementPanel({
           compact
           variant="warning"
         />
+      )}
+
+      {mutationState.status === 'deleted' && (
+        <div className="alert alert-success" role="status">
+          {mutationState.message}
+        </div>
+      )}
+
+      {mutationState.status === 'reconciled' && (
+        <div className="alert alert-success" role="status">
+          {mutationState.message}
+        </div>
+      )}
+
+      {mutationState.status === 'sync-failed' &&
+        mutationState.mode === 'delete' && (
+          <StatusMessage
+            title="Exclusão confirmada, lista desatualizada"
+            description={mutationState.message}
+            onRetry={onRetry}
+            compact
+            variant="warning"
+          />
+        )}
+
+      {mutationState.status === 'error' &&
+        mutationState.mode === 'delete' && (
+          <StatusMessage
+            title="Não foi possível excluir o concurso"
+            description={mutationState.message}
+            compact
+            variant="danger"
+          />
+        )}
+
+      {uncertainDelete && (
+        <div
+          className="contest-management-uncertain contest-management-delete-uncertain"
+          role="alert"
+        >
+          <strong>Resultado da exclusão ainda não confirmado.</strong>
+          <p>
+            Concurso “{uncertainDelete.contestNome}” (ID{' '}
+            {uncertainDelete.contestId}). {uncertainDelete.message}
+          </p>
+          <p>{contestUncertainReloadWarning}</p>
+
+          {uncertainDelete.reconciliationError && (
+            <p>{uncertainDelete.reconciliationError}</p>
+          )}
+
+          {uncertainDelete.current && (
+            <div className="contest-management-possible-match">
+              <strong>Dados atuais do concurso</strong>
+              <p>
+                {uncertainDelete.current.nome}
+                {' — '}
+                {uncertainDelete.current.orgao}
+              </p>
+              <p>ID do cadastro: {uncertainDelete.current.id}</p>
+              <p>
+                A requisição original de exclusão ainda pode ser
+                concluída depois pelo servidor, mesmo após esta
+                consulta.
+              </p>
+              <div className="contest-management-delete-decisions">
+                <button
+                  className="button button-secondary"
+                  type="button"
+                  disabled={isReconciling || isSubmitting}
+                  onClick={() => setDeleteDecision('keep')}
+                >
+                  Manter concurso
+                </button>
+                <button
+                  className="button button-danger"
+                  type="button"
+                  disabled={isReconciling || isSubmitting}
+                  onClick={() => setDeleteDecision('delete-again')}
+                >
+                  Excluir novamente
+                </button>
+              </div>
+            </div>
+          )}
+
+          <button
+            className="button button-primary"
+            type="button"
+            disabled={isReconciling || isSubmitting}
+            onClick={() => void handleReconcileDelete()}
+          >
+            {isReconciling
+              ? 'Consultando...'
+              : 'Consultar antes de decidir'}
+          </button>
+        </div>
       )}
 
       {state.data && (
@@ -490,7 +693,9 @@ export default function ContestManagementPanel({
               />
             ) : (
               filteredContests.map((contest) => {
-                const selected = selectedContestId === contest.id
+                const selected =
+                  selectedContestId === contest.id &&
+                  contest.id !== resolvedDeleteId
                 const imported = contest.origensExternas.length > 0
 
                 return (
@@ -542,14 +747,14 @@ export default function ContestManagementPanel({
           </section>
 
           <div className="contest-management-details-column">
-            {disciplinesContest && (
+            {effectiveDisciplinesContest && (
               <ContestDisciplinesPanel
-                contest={disciplinesContest}
+                contest={effectiveDisciplinesContest}
                 onBack={handleBackFromDisciplines}
               />
             )}
 
-            {disciplinesContest === null && formMode === 'create' && (
+            {effectiveDisciplinesContest === null && formMode === 'create' && (
               <ContestForm
                 mode="create"
                 mutationState={mutationState}
@@ -562,7 +767,7 @@ export default function ContestManagementPanel({
               />
             )}
 
-            {disciplinesContest === null && formMode === 'edit' && editingContest && (
+            {effectiveDisciplinesContest === null && formMode === 'edit' && editingContest && (
               <ContestForm
                 key={`edit-${editingContest.id}`}
                 mode="edit"
@@ -577,17 +782,25 @@ export default function ContestManagementPanel({
               />
             )}
 
-            {disciplinesContest === null && formMode === null && selectedContest && (
+            {effectiveDisciplinesContest === null && formMode === null && effectiveSelectedContest && (
               <ContestDetails
-                contest={selectedContest}
-                onEdit={() => onStartEdit(selectedContest)}
-                isEditDisabled={state.status !== 'success'}
-                onManageDisciplines={() => handleOpenDisciplines(selectedContest)}
-                isManageDisciplinesDisabled={state.status !== 'success'}
+                contest={effectiveSelectedContest}
+                onEdit={() => onStartEdit(effectiveSelectedContest)}
+                isEditDisabled={
+                  state.status !== 'success' || mutationBlocksNewOperation
+                }
+                onManageDisciplines={() => handleOpenDisciplines(effectiveSelectedContest)}
+                isManageDisciplinesDisabled={
+                  state.status !== 'success' || mutationBlocksNewOperation
+                }
+                onDelete={() => setDeleteTarget(effectiveSelectedContest)}
+                isDeleteDisabled={
+                  state.status !== 'success' || mutationBlocksNewOperation
+                }
               />
             )}
 
-            {disciplinesContest === null && formMode === null && !selectedContest && (
+            {effectiveDisciplinesContest === null && formMode === null && !effectiveSelectedContest && (
               <div className="contest-management-detail-placeholder" role="status">
                 <span className="eyebrow">CONSULTA</span>
                 <strong>Selecione um concurso</strong>
@@ -599,6 +812,46 @@ export default function ContestManagementPanel({
           </div>
         </div>
       )}
+
+      <ConfirmActionModal
+        open={deleteTarget !== null}
+        title="Excluir concurso"
+        message={
+          deleteTarget
+            ? `Excluir o concurso “${deleteTarget.nome}” (ID ${deleteTarget.id})?\n\nEsta ação removerá permanentemente o cadastro local, todas as disciplinas e seus tópicos e subtópicos, além dos metadados de proveniência associados.\n\nSe o concurso foi importado, o registro do catálogo externo não será excluído. Somente o cadastro e os dados relacionados armazenados no CadernoAtlas serão removidos.\n\nEsta operação não pode ser desfeita pela interface.`
+            : ''
+        }
+        confirmLabel="Excluir concurso"
+        confirmVariant="danger"
+        busy={isSubmitting}
+        onConfirm={() => void handleConfirmDelete()}
+        onCancel={() => setDeleteTarget(null)}
+      />
+
+      <ConfirmActionModal
+        open={deleteDecision !== null && uncertainDelete !== null}
+        title={
+          deleteDecision === 'keep'
+            ? 'Manter concurso'
+            : 'Excluir novamente'
+        }
+        message={
+          uncertainDelete
+            ? deleteDecision === 'keep'
+              ? `Manter o concurso “${uncertainDelete.contestNome}” (ID ${uncertainDelete.contestId}) e encerrar o acompanhamento da exclusão?\n\nAntes de resolver, o concurso será consultado novamente e nenhuma nova exclusão será enviada. A requisição original ainda pode ser concluída depois pelo servidor.`
+              : `Excluir novamente o concurso “${uncertainDelete.contestNome}” (ID ${uncertainDelete.contestId})?\n\nAntes de excluir, o concurso será consultado novamente; se ele já não existir, nenhum novo DELETE será enviado. Se continuar existindo, exatamente uma nova tentativa de exclusão será enviada, removendo também disciplinas, tópicos, subtópicos e metadados de proveniência associados. O registro do catálogo externo, se houver, não será excluído.\n\nA requisição original ainda pode ser concluída depois pelo servidor. Esta operação não pode ser desfeita pela interface.`
+            : ''
+        }
+        confirmLabel={
+          deleteDecision === 'keep'
+            ? 'Manter concurso'
+            : 'Excluir novamente'
+        }
+        confirmVariant={deleteDecision === 'keep' ? 'primary' : 'danger'}
+        busy={isReconciling}
+        onConfirm={() => void handleConfirmDeleteDecision()}
+        onCancel={() => setDeleteDecision(null)}
+      />
     </section>
   )
 }

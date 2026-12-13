@@ -306,3 +306,29 @@
   gap: 0.75rem;
   margin-top: 1rem;
 }
+
+.contest-management-detail-actions {
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.contest-management-delete-uncertain {
+  padding: 14px;
+  background: #fff8e6;
+  border: 1px solid #ecd9a0;
+  border-radius: 12px;
+}
+
+.contest-management-delete-uncertain p {
+  margin: 0;
+  color: #5c5136;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.contest-management-delete-decisions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}

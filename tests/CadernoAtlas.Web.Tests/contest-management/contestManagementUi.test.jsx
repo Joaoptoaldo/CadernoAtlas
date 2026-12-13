@@ -2,7 +2,9 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, describe, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({ list: vi.fn(), mutations: vi.fn() }))
 vi.mock('../../../src/CadernoAtlas.Web/src/features/contest-management/useContestManagement', () => ({ useContestManagement: mocks.list }))
-vi.mock('../../../src/CadernoAtlas.Web/src/features/contest-management/useContestManagementMutations', () => ({ useContestManagementMutations: mocks.mutations }))
+vi.mock('../../../src/CadernoAtlas.Web/src/features/contest-management/useContestManagementMutations',
+  async (importOriginal) => ({ ...(await importOriginal()),
+    useContestManagementMutations: mocks.mutations }))
 vi.mock('../../../src/CadernoAtlas.Web/src/features/contest-disciplines/ContestDisciplinesPanel', () => ({
   default: ({ contest, onBack }) => (<section aria-label={`Disciplinas de ${contest.nome}`}>
     <button type="button" onClick={onBack}>Voltar ao concurso</button></section>) }))
@@ -69,6 +71,9 @@ describe('ContestManagementPage', () => {
     cleanup()
     const onRetry = vi.fn()
     const allMutations = { state: { status: 'idle' }, reconcile: mockResolvedValue(contests[0]),
+      deleteContest: mockResolvedValue(undefined),
+      keepAfterUncertainDelete: mockResolvedValue(true),
+      deleteAgainAfterUncertain: mockResolvedValue(true),
       stopTrackingUncertainMutation: vi.fn().mockReturnValue(true), reset: vi.fn(), ...mutations }
     mocks.list.mockReturnValue({ state: { status: 'success', data: contests, error: null, ...state },
       retry: onRetry })
@@ -138,4 +143,76 @@ describe('ContestManagementPage', () => {
       else { expect(form()).toBeInTheDocument(); expectNotCalled(stopped.onRetry) }
     }
   })
+  it('exclusão só nos detalhes: modal explica cascata, cancelar não chama e confirmar atualiza', async () => {
+    const page = renderPage()
+    expect(queryRole('button', 'Excluir concurso')).not.toBeInTheDocument()
+    openDetails(0)
+    click('Excluir concurso')
+    const dialog = role('dialog', 'Excluir concurso')
+    expect(dialog).toHaveTextContent('Concurso Nacional')
+    expect(dialog).toHaveTextContent('ID 1')
+    expect(dialog).toHaveTextContent(/disciplinas e seus tópicos e subtópicos/)
+    expect(dialog).toHaveTextContent(/metadados de proveniência/)
+    expect(dialog).toHaveTextContent(/catálogo externo não será excluído/)
+    expect(dialog).toHaveTextContent(/não pode ser desfeita/)
+    fireEvent.click(role('button', 'Cancelar', dialog))
+    expectNotCalled(page.mutations.deleteContest)
+    click('Excluir concurso')
+    fireEvent.click(role('button', 'Excluir concurso', role('dialog', 'Excluir concurso')))
+    await waitCalledWith(page.mutations.deleteContest, contests[0])
+    expectCalledOnce(page.onRetry)
+    expect(queryRole('dialog', 'Excluir concurso')).not.toBeInTheDocument()
+  })
+  it('exclusão resolvida limpa detalhes e mostra sucesso; sync-failed só oferece atualizar', () => {
+    renderPage({}, { state: { status: 'deleted', contestId: 1,
+      contestNome: contests[0].nome, message: 'Concurso excluído.' } })
+    openDetails(0)
+    expectText('Concurso excluído.')
+    expectNoRole('region', contests[0].nome)
+    expect(queryRole('button', 'Selecionado')).not.toBeInTheDocument()
+    const sync = renderPage({}, { state: { status: 'sync-failed', mode: 'delete', contestId: 1,
+      contestNome: contests[0].nome,
+      message: 'O concurso foi excluído, mas a lista não pôde ser atualizada.' } })
+    openDetails(0)
+    expectText(/Exclusão confirmada, lista desatualizada/)
+    expectNoRole('region', contests[0].nome)
+    click('Tentar novamente')
+    expectCalledOnce(sync.onRetry)
+    expectNotCalled(sync.mutations.deleteContest)
+  })
+  it('incerta bloqueia mutações, consulta antes de decidir e decisões passam por modal', async () => {
+    const uncertain = { status: 'uncertain', mode: 'delete', contestId: 1,
+      contestNome: contests[0].nome, message: 'Não confirmado.' }
+    const page = renderPage({}, { state: uncertain, reconcile: mockResolvedValue(null) })
+    expectText('Resultado da exclusão ainda não confirmado.')
+    expectText(/Recarregar a página encerra este acompanhamento/)
+    expectBtnDisabled('Cadastrar concurso')
+    openDetails(0)
+    expectBtnDisabled('Editar concurso')
+    expectBtnDisabled('Gerenciar disciplinas')
+    expectBtnDisabled('Excluir concurso')
+    click('Consultar antes de decidir')
+    await waitFor(() => expectCalledOnce(page.mutations.reconcile))
+    expectCalledOnce(page.onRetry)
+    const comAtual = renderPage({}, { state: { ...uncertain, current: contests[0] } })
+    expectText(/Dados atuais do concurso/)
+    expectText(/requisição original de exclusão ainda pode ser concluída depois/)
+    click('Manter concurso')
+    const keepDialog = role('dialog', 'Manter concurso')
+    expect(keepDialog).toHaveTextContent(/consultado novamente/)
+    fireEvent.click(role('button', 'Cancelar', keepDialog))
+    expectNotCalled(comAtual.mutations.keepAfterUncertainDelete)
+    click('Manter concurso')
+    fireEvent.click(role('button', 'Manter concurso', role('dialog', 'Manter concurso')))
+    await waitFor(() => expectCalledOnce(comAtual.mutations.keepAfterUncertainDelete))
+    expectCalledOnce(comAtual.onRetry)
+    const excluir = renderPage({}, { state: { ...uncertain, current: contests[0] } })
+    click('Excluir novamente')
+    const againDialog = role('dialog', 'Excluir novamente')
+    expect(againDialog).toHaveTextContent(/exatamente uma nova tentativa/)
+    fireEvent.click(role('button', 'Excluir novamente', againDialog))
+    await waitFor(() => expectCalledOnce(excluir.mutations.deleteAgainAfterUncertain))
+    expectCalledOnce(excluir.onRetry)
+  })
+
 })
