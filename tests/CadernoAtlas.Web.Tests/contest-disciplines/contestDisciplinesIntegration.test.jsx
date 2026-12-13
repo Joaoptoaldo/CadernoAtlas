@@ -56,7 +56,7 @@ async function cadastrar() {
 }
 const dlgClick = (name) => click(within(dlg()).getByRole('button', { name }))
 const clearAll = () => { clearAllUncertainDisciplineDeletions(); clearAllUncertainDisciplineEdits(); sessionStorage.clear() }
-afterEach(() => { cleanup(); vi.unstubAllGlobals()
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks()
   clearAll(); vi.clearAllMocks() })
 const txt = (t) => expect(screen.getByText(t)).toBeInTheDocument(); const noTxt = (t) => expect(screen.queryByText(t)).not.toBeInTheDocument()
 const dis = (...els) => els.forEach((e) => expect(e).toBeDisabled()); const en = (...els) => els.forEach((e) => expect(e).toBeEnabled())
@@ -159,5 +159,52 @@ describe('integração disciplinas (hooks reais)', () => {
     mount(); await findTxt(EDIT_BANNER); click(consultarEd()); click(await findBtn(`Reaplicar alterações de ${DC.nome}`))
     dlgClick('Reaplicar alterações'); await findTxt(/não foi possível confirmar o resultado da reaplicação/i); expect(stored(EDIT_KEY)).toHaveLength(1)
     expect(screen.queryByRole('button', { name: `Reaplicar alterações de ${DC.nome}` })).not.toBeInTheDocument(); en(consultarEd())
+  })
+  it('persistência indisponível: edição e exclusão em memória, aviso, bloqueio e liberação', async () => {
+    const AVISO = 'Armazenamento da aba indisponível'
+    const failSet = () => vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('QuotaExceededError') })
+    // Edição incerta com gravação falhando.
+    let setItem = failSet(); let data = [...initial]
+    const { count } = api((m, url) => {
+      if (m === 'GET' && url === PATH) return [data]
+      if (m === 'GET' && url === `${PATH}/1`) return [DC]
+      if (m === 'PUT') netFail()
+      if (m === 'POST') { data = [...data, DA]; return [DA, 201] }
+    })
+    mount(); await findTxt(DC.nome); click(ed(0))
+    const form = formOf(EDIT_FORM); setNome(form, requested.nome)
+    fireEvent.change(form.getByLabelText('Ordem de apresentação'), { target: { value: '5' } })
+    click(fbtn(form, 'Salvar alterações')); await findTxt(AVISO); expect(screen.getAllByText(EDIT_BANNER)).toHaveLength(2) // formulário + painel
+    txt(/acompanhamento desta edição está apenas em memória/); expect(count('PUT')).toBe(1)
+    expect(sessionStorage.getItem(EDIT_KEY)).toBeNull() // nada gravado
+    dis(btn('Cadastrar disciplina')); dis(ed(1)); dis(ex(1)); en(consultarEd())
+    click(fbtn(formOf(EDIT_FORM), 'Cancelar')); await until(() => noForm(EDIT_FORM)); txt(EDIT_BANNER); en(btn('Voltar ao concurso'))
+    press('Entendi, continuar'); txt(AVISO); en(btn('Cadastrar disciplina')); dis(ed(0)); dis(ex(0)); en(ed(1))
+    await cadastrar(); await findTxt(DA.nome); expect(count('POST')).toBe(1); txt(EDIT_BANNER); dis(ed(0))
+    click(consultarEd()); click(await findBtn(`Usar dados atuais de ${DC.nome}`)); dlgClick('Usar dados atuais')
+    await until(() => noTxt(EDIT_BANNER)); expect(count('PUT')).toBe(1); await until(() => en(ed(0)))
+    setItem.mockRestore(); cleanup(); clearAll()
+    // Exclusão incerta com gravação falhando.
+    setItem = failSet()
+    const { count: count2 } = api((m, url) => {
+      if (m === 'GET' && url === PATH) return [initial]
+      if (m === 'GET' && url === `${PATH}/1`) return [DC]
+      if (m === 'DELETE') netFail()
+    })
+    mount(); await findTxt(DC.nome); click(ex(0)); dlgClick('Excluir disciplina')
+    await findTxt(AVISO); txt(DEL_BANNER); txt(/acompanhamento desta exclusão está apenas em memória/)
+    expect(count2('DELETE')).toBe(1); expect(sessionStorage.getItem(DEL_KEY)).toBeNull()
+    dis(btn('Cadastrar disciplina')); dis(ed(1)); dis(ex(1)); en(btn(`Consultar novamente a exclusão de ${DC.nome}`))
+    press('Entendi, continuar'); txt(AVISO); en(btn('Cadastrar disciplina')); en(ed(1)); dis(ed(0)); dis(ex(0))
+    click(btn(`Consultar novamente a exclusão de ${DC.nome}`)); click(await findBtn(`Manter disciplina ${DC.nome} e liberar edição`))
+    dlgClick('Manter disciplina'); await until(() => noTxt(DEL_BANNER)); expect(count2('DELETE')).toBe(1); await until(() => en(ed(0)))
+    setItem.mockRestore(); cleanup(); clearAll()
+    // Leitura falhando: aviso mesmo sem recuperar a pendência gravada.
+    seedDeletions([1])
+    const getItem = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('SecurityError') })
+    restoredApi(() => undefined); mount(); await findTxt(AVISO); await findTxt(DC.nome)
+    noTxt(DEL_BANNER); dis(btn('Cadastrar disciplina')); en(btn('Voltar ao concurso'))
+    press('Entendi, continuar'); txt(AVISO); en(btn('Cadastrar disciplina'))
+    getItem.mockRestore()
   })
 })

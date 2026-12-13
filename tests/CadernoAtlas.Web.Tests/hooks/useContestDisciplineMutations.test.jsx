@@ -70,7 +70,7 @@ const blocked = async (r, decisions, error) => {
 }
 const resetStorage = () => { clearDel(); clearEdit(); sessionStorage.clear() }
 beforeEach(resetStorage)
-afterEach(() => { cleanup(); resetStorage(); vi.clearAllMocks() })
+afterEach(() => { cleanup(); vi.restoreAllMocks(); resetStorage(); vi.clearAllMocks() })
 describe('cadastro', () => {
   it('confirmado/prévia/404: payload, 1 POST, refresh, 2ª bloqueada, prévia sem POST', async () => {
     const pending = deferred(); const get = seq(D, D); const post = vi.fn(() => pending.promise); const r = setup({ get, post }); let first
@@ -311,5 +311,33 @@ describe('independência e persistência', () => {
     const fresh = renderHook(() => freshHook({ concursoId: 10, apiGet: seq(nf()) })).result
     expect(fresh.current.uncertainDeletions).toEqual([expect.objectContaining({ disciplineId: 1 })])
     await ok(recDel(fresh, 1), deleted); expectDel([]); expectEdit([2])
+  })
+  it('persistência indisponível: indicadores, memória protegida, independentes', async () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('QuotaExceededError') })
+    const put = seq(net()); const del = seq(net()); const post = seq(created)
+    const get = seq(d1, D, D); const r = setup({ get, post, put, del })
+    expect(r.current.isDeletePersistenceUnavailable).toBe(false); expect(r.current.isEditPersistenceUnavailable).toBe(false)
+    await fails(update(r, 1, requested, d1.nome), NET) // edição incerta só em memória
+    expect(r.current.uncertainEdits).toEqual([expect.objectContaining({ disciplineId: 1, requested })])
+    expect(r.current.isEditPersistenceUnavailable).toBe(true); expect(r.current.isDeletePersistenceUnavailable).toBe(false)
+    await fails(remove(r, d2), NET) // exclusão incerta só em memória
+    expect(r.current.uncertainDeletions).toEqual([expect.objectContaining({ disciplineId: 2 })])
+    expect(r.current.isDeletePersistenceUnavailable).toBe(true)
+    // Proteção cruzada continua valendo para os registros em memória.
+    await fails(update(r, 2, req), /exclusão não reconciliada/i)
+    await fails(remove(r, d1), /edição não reconciliada/i); times(put, 1); times(del, 1)
+    // Consulta da pendência continua disponível; latch não some.
+    vi.restoreAllMocks(); await ok(recEdit(r, 1), different(d1)); expect(r.current.isEditPersistenceUnavailable).toBe(true)
+    expect(r.current.uncertainEdits).toHaveLength(1)
+    // Outra disciplina segue as regras normais no hook (o bloqueio
+    // até reconhecer o aviso é do painel).
+    await ok(create(r, req), created); times(post, 1)
+    cleanup(); resetStorage()
+    // Leitura falha: os dois indicadores nascem verdadeiros, sem
+    // presumir coleção vazia confiável.
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('SecurityError') })
+    const r2 = setup({})
+    expect(r2.current.isDeletePersistenceUnavailable).toBe(true); expect(r2.current.isEditPersistenceUnavailable).toBe(true)
+    expect(r2.current.uncertainDeletions).toEqual([]); expect(r2.current.uncertainEdits).toEqual([]); idle(r2)
   })
 })

@@ -54,6 +54,15 @@ export default function ContestDisciplinesPanel({
   const [topicsDisciplineId, setTopicsDisciplineId] = useState<
     number | null
   >(null)
+  // Persistência indisponível reconhecida pelo usuário nesta
+  // montagem: até reconhecer, as alterações ficam bloqueadas
+  // (pendências podem existir sem recuperação/proteção
+  // conhecida); o aviso global continua visível depois do
+  // reconhecimento, enquanto a indisponibilidade durar.
+  const [
+    persistenceWarningAcknowledged,
+    setPersistenceWarningAcknowledged,
+  ] = useState(false)
 
   const mutationState = mutations.state
   // O cadastro incerto vive no estado global e continua exigindo
@@ -65,16 +74,24 @@ export default function ContestDisciplinesPanel({
   const syncFailed = mutationState.status === 'sync-failed'
   const notFound = mutationState.status === 'not-found'
   const listNotReady = state.status !== 'success'
+  const persistenceUnavailable =
+    mutations.isDeletePersistenceUnavailable ||
+    mutations.isEditPersistenceUnavailable
+  const persistenceWarningPending =
+    persistenceUnavailable && !persistenceWarningAcknowledged
   // Bloqueio global: somente o que realmente impede qualquer
   // operação. Uma exclusão incerta persistida protege apenas a
   // própria disciplina (hasUncertainDelete), sem bloquear cadastro
-  // nem edição/exclusão das demais.
+  // nem edição/exclusão das demais. O aviso de persistência não
+  // reconhecido bloqueia as alterações, mas não a consulta das
+  // pendências nem a navegação de retorno.
   const globalBlocked =
     listNotReady ||
     mutations.isSubmitting ||
     mutations.isReconciling ||
     outcomeUnknown ||
-    syncFailed
+    syncFailed ||
+    persistenceWarningPending
   const createBlocked = globalBlocked
 
   function hasUncertainDelete(disciplineId: number): boolean {
@@ -255,6 +272,14 @@ export default function ContestDisciplinesPanel({
   async function handleConfirmKeep(): Promise<void> {
     if (!keepTarget) return
 
+    // A persistência pode ter se tornado indisponível com o modal
+    // aberto: sem o reconhecimento do aviso, a decisão não é
+    // executada e o modal fecha para o aviso ficar visível.
+    if (persistenceWarningPending) {
+      setKeepTarget(null)
+      return
+    }
+
     try {
       const result =
         await mutations.keepDisciplineAfterUncertainDelete(
@@ -274,6 +299,14 @@ export default function ContestDisciplinesPanel({
 
   async function handleConfirmRetryDelete(): Promise<void> {
     if (!retryDeleteTarget) return
+
+    // A persistência pode ter se tornado indisponível com o modal
+    // aberto: sem o reconhecimento do aviso, a decisão não é
+    // executada e o modal fecha para o aviso ficar visível.
+    if (persistenceWarningPending) {
+      setRetryDeleteTarget(null)
+      return
+    }
 
     try {
       const result = await mutations.retryDeleteAfterUncertain(
@@ -325,6 +358,14 @@ export default function ContestDisciplinesPanel({
   async function handleConfirmKeepCurrent(): Promise<void> {
     if (!keepCurrentTarget) return
 
+    // A persistência pode ter se tornado indisponível com o modal
+    // aberto: sem o reconhecimento do aviso, a decisão não é
+    // executada e o modal fecha para o aviso ficar visível.
+    if (persistenceWarningPending) {
+      setKeepCurrentTarget(null)
+      return
+    }
+
     try {
       const result =
         await mutations.keepCurrentDisciplineAfterUncertainEdit(
@@ -343,6 +384,14 @@ export default function ContestDisciplinesPanel({
 
   async function handleConfirmRetryEdit(): Promise<void> {
     if (!retryEditTarget) return
+
+    // A persistência pode ter se tornado indisponível com o modal
+    // aberto: sem o reconhecimento do aviso, a decisão não é
+    // executada e o modal fecha para o aviso ficar visível.
+    if (persistenceWarningPending) {
+      setRetryEditTarget(null)
+      return
+    }
 
     try {
       const result = await mutations.retryEditAfterUncertainOutcome(
@@ -499,6 +548,38 @@ export default function ContestDisciplinesPanel({
         </div>
       </div>
 
+      {persistenceUnavailable && (
+        <div className="contest-management-uncertain" role="alert">
+          <strong>Armazenamento da aba indisponível</strong>
+          <p>
+            Não foi possível recuperar as pendências desta aba: o
+            armazenamento está indisponível e o acompanhamento está
+            apenas em memória, sem garantia de recuperação se a
+            página for recarregada. Pendências podem existir sem
+            proteção conhecida, e uma remoção ou atualização pode
+            não ter sido gravada — nesse caso, a pendência pode
+            reaparecer ao recarregar. As proteções conhecidas
+            continuam valendo nesta tela.
+          </p>
+          {persistenceWarningPending && (
+            <>
+              <p>
+                As alterações ficam bloqueadas até você confirmar que
+                entendeu este aviso. Consultar as pendências e voltar
+                ao concurso continuam disponíveis.
+              </p>
+              <button
+                className="button button-secondary"
+                type="button"
+                onClick={() => setPersistenceWarningAcknowledged(true)}
+              >
+                Entendi, continuar
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
       {mutationState.status === 'not-found' && (
         <div className="contest-management-uncertain" role="alert">
           <strong>Não encontrado</strong>
@@ -562,7 +643,11 @@ export default function ContestDisciplinesPanel({
         // reabilitar um formulário já confirmado. Consultar
         // continua liberado.
         const resolutionDecisionBlocked =
-          resolutionBlocked || outcomeUnknown || syncFailed || notFound
+          resolutionBlocked ||
+          outcomeUnknown ||
+          syncFailed ||
+          notFound ||
+          persistenceWarningPending
 
         return (
           <div
@@ -633,10 +718,9 @@ export default function ContestDisciplinesPanel({
             </button>
 
             <p className="contest-management-form-note">
-              A exclusão permanece pendente nesta aba enquanto não for
-              resolvida, inclusive se a página for recarregada. Não
-              repita a exclusão automaticamente: ela pode já ter sido
-              aplicada no servidor.
+              {mutations.isDeletePersistenceUnavailable
+                ? 'O acompanhamento desta exclusão está apenas em memória: o armazenamento da aba está indisponível, então a pendência pode não ser recuperada se a página for recarregada. A proteção continua valendo nesta tela. Não repita a exclusão automaticamente: ela pode já ter sido aplicada no servidor.'
+                : 'A exclusão permanece pendente nesta aba enquanto não for resolvida, inclusive se a página for recarregada. Não repita a exclusão automaticamente: ela pode já ter sido aplicada no servidor.'}
             </p>
           </div>
         )
@@ -655,7 +739,11 @@ export default function ContestDisciplinesPanel({
         // Decidir espera sync-failed/not-found/cadastro incerto,
         // como na exclusão; consultar continua liberado.
         const resolutionDecisionBlocked =
-          resolutionBlocked || outcomeUnknown || syncFailed || notFound
+          resolutionBlocked ||
+          outcomeUnknown ||
+          syncFailed ||
+          notFound ||
+          persistenceWarningPending
 
         return (
           <div
@@ -729,10 +817,9 @@ export default function ContestDisciplinesPanel({
             </button>
 
             <p className="contest-management-form-note">
-              A edição permanece pendente nesta aba enquanto não for
-              resolvida, inclusive se a página for recarregada. Não
-              repita a edição automaticamente: ela pode já ter sido
-              aplicada no servidor.
+              {mutations.isEditPersistenceUnavailable
+                ? 'O acompanhamento desta edição está apenas em memória: o armazenamento da aba está indisponível, então a pendência pode não ser recuperada se a página for recarregada. A proteção continua valendo nesta tela. Não repita a edição automaticamente: ela pode já ter sido aplicada no servidor.'
+                : 'A edição permanece pendente nesta aba enquanto não for resolvida, inclusive se a página for recarregada. Não repita a edição automaticamente: ela pode já ter sido aplicada no servidor.'}
             </p>
           </div>
         )
@@ -761,6 +848,7 @@ export default function ContestDisciplinesPanel({
             hasUncertainEdit(editingDiscipline.id)
           }
           isReconciling={mutations.isReconciling}
+          isPersistenceWarningPending={persistenceWarningPending}
           isListReady={!listNotReady}
           onSubmit={handleSubmit}
           onCancel={handleCancelForm}
