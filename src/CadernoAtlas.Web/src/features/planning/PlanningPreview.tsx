@@ -1,5 +1,3 @@
-import './planning.css'
-
 import {
   formatClockEnd,
   formatMinutes,

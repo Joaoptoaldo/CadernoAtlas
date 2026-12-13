@@ -1,3 +1,4 @@
+import '../features/planning/planning.css'
 import type { ComponentProps } from 'react'
 import PlanningPreview from '../features/planning/PlanningPreview'
 import Icon from '../components/ui/Icon'
