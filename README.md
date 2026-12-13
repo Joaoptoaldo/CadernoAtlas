@@ -1,222 +1,290 @@
 # CadernoAtlas
 
-O **CadernoAtlas** é uma API REST desenvolvida em C# e .NET 10 voltada à organização de estudos e ao planejamento acadêmico adaptativo. O projeto centraliza demandas acadêmicas (provas, trabalhos, atividades práticas e projetos), organiza tarefas executáveis e fornece priorização determinística e explicável com base em prazos, importância e situação atual do estudante.
+O **CadernoAtlas** é uma plataforma de organização e planejamento acadêmico
+adaptativo, composta por uma API REST em ASP.NET Core e uma interface Web em
+React. O sistema centraliza demandas acadêmicas, tarefas, disponibilidades e
+sessões de estudo, e transforma essas informações em um planejamento semanal
+determinístico e explicável, sem presumir disponibilidade ilimitada do
+estudante.
 
-Além da gestão de demandas acadêmicas, o sistema contempla a vertical de organização de editais de concursos públicos, permitindo estruturar disciplinas e tópicos hierárquicos de estudo.
+Além do planejamento acadêmico, a plataforma contempla a organização de
+concursos públicos: descoberta em catálogo externo, importação explícita de
+dados revisados com proveniência preservada, gestão de concursos e estruturação
+do edital em disciplinas e tópicos hierárquicos.
 
----
+O projeto está em desenvolvimento e também serve como estudo contínuo de
+engenharia de software: modelagem relacional, contratos HTTP, regras de ciclo
+de vida, testes automatizados e tratamento cuidadoso de operações com
+resultado incerto na interface.
 
-## Funcionalidades Implementadas
+## O que a plataforma faz hoje
 
-### Demandas Acadêmicas
-- **Cadastro e gerenciamento de demandas:** registro com título, descrição opcional, tipo (`Prova`, `Trabalho`, `APG`, `TCC`, `Outro`), prazo, nível de importância (`Baixa`, `Media`, `Alta`), esforço estimado em minutos e situação (`Pendente`, `EmAndamento`, `Concluida`, `Cancelada`).
-- **Filtros avançados de consulta:** listagem com filtros combináveis por situação, tipo, importância e teto de prazo (`prazoAte` em formato `yyyy-MM-dd`).
-- **Consistência e integridade:** validação que impede marcar uma demanda como `Concluida` caso ainda existam tarefas pendentes ou em andamento.
-- **Preservação de histórico:** não disponibiliza exclusão física de demandas, mantendo o histórico acadêmico por meio de situações (ex.: cancelamento).
+### Planejamento acadêmico
 
-### Priorização Determinística e Explicável
-- **Cálculo de urgência por fuso horário:** conversão do instante atual para o fuso configurado (`America/Sao_Paulo` por padrão) para determinar a data civil de referência de forma independente da máquina servidora.
-- **Ordenação multicritério:** demandas pendentes e em andamento são priorizadas sequencialmente por:
-  1. Faixa de urgência (`Atrasada`, `Vence hoje`, `Até 3 dias`, `Até 7 dias`, `Até 14 dias`, `Prazo distante`, `Sem prazo definido`);
-  2. Prazo mais próximo;
-  3. Grau de importância (`Alta` > `Média` > `Baixa`);
-  4. Situação (`EmAndamento` tem precedência sobre `Pendente`);
-  5. Título alfabético e identificador (desempate estável).
-- **Justificativa em linguagem natural:** cada item priorizado acompanha um texto legível explicando o motivo de sua posição (ex.: *"Prazo em 2 dias; importância alta; situação em andamento."*).
+- **Demandas acadêmicas** (provas, trabalhos, APG, TCC e outros tipos) com
+  prazo, importância, esforço estimado opcional e situação. Demandas não são
+  excluídas fisicamente: o histórico é preservado por meio das situações,
+  incluindo o cancelamento.
+- **Tarefas de demanda**, que dividem uma demanda em ações menores ordenadas,
+  com regras de ciclo de vida que impedem concluir uma demanda com tarefas
+  ainda abertas e bloqueiam alterações em tarefas de demandas finalizadas.
+- **Priorização determinística e explicável** das demandas ativas, ordenadas
+  por faixa de urgência, prazo, importância e situação, sempre acompanhadas de
+  uma justificativa legível. A data de referência é calculada no fuso horário
+  configurado na API (`America/Sao_Paulo` por padrão).
+- **Disponibilidades de estudo**: janelas de tempo por data, com validação de
+  horário e prevenção de sobreposição.
+- **Sessões de estudo** com ciclo de vida próprio (`Planejada`,
+  `EmAndamento`, `Concluida`, `Cancelada`), cálculo da duração real ao
+  concluir ou cancelar uma sessão iniciada e vínculo opcional e exclusivo a
+  uma demanda ou a uma tarefa. Sessões ativas não podem se sobrepor; essa
+  garantia é reforçada por uma restrição no PostgreSQL.
+- **Planejamento semanal** em duas etapas: uma prévia calculada pela API, sem
+  persistência, que informa atividades alocadas e não alocadas com os motivos;
+  e a confirmação explícita, que revalida a proposta e cria as sessões
+  planejadas de forma transacional. A interface não recalcula prioridades nem
+  alocações: o servidor é a fonte de verdade do planejamento.
 
-### Tarefas de Demandas
-- **Divisão em ações menores:** cada demanda pode conter múltiplas tarefas vinculadas, com título, descrição, ordem e situação (`Pendente`, `EmAndamento`, `Concluida`).
-- **Sequenciamento automático:** novas tarefas recebem automaticamente a próxima ordem disponível dentro da demanda.
-- **Controle de integridade de ciclo de vida:** impede o cadastro de novas tarefas ou a reabertura de tarefas existentes caso a demanda principal já esteja concluída.
+### Concursos públicos
 
-### Sessões de Estudo
-- **Planejamento de blocos de estudo:** registro de sessões com título, data planejada (`DateOnly`), horário de início (`TimeOnly`), duração planejada em minutos (1 a 1440 min) e observações opcionais.
-- **Ciclo de vida e rastreamento temporal:** transições formais de estado entre `Planejada`, `EmAndamento`, `Concluida` e `Cancelada`, com registro de carimbos UTC de início real, conclusão e cancelamento.
-- **Cálculo automático de duração real:** ao concluir ou cancelar uma sessão iniciada (`EmAndamento`), o sistema calcula e persiste a duração real em minutos com base no tempo decorrido.
-- **Vínculos flexíveis e exclusivos:** suporte a vinculação opcional a uma demanda acadêmica ou a uma tarefa de demanda, com garantia de exclusividade mútua (não permite vincular ambos simultaneamente) ou execução avulsa sem vínculo.
-- **Preservação e integridade do histórico:** apenas sessões no estado `Planejada` podem ser editadas ou excluídas fisicamente; sessões iniciadas, concluídas ou canceladas têm seus dados preservados contra exclusão.
+- **Descoberta de concursos externos** em catálogo de terceiros, com filtros
+  por termo, UF, banca e escolaridade, paginação e metadados da fonte
+  (licença, atribuição e datas de referência). A integração é **desabilitada
+  por padrão** e precisa ser ativada por configuração; enquanto desabilitada,
+  os endpoints de descoberta e importação respondem `503`.
+- **Importação explícita e revisada**: nenhum concurso é importado
+  automaticamente. O usuário revisa os dados antes de importar, e a origem
+  externa fica registrada como proveniência do concurso. A importação cria o
+  concurso e sua origem; ela não importa disciplinas nem tópicos do edital.
+- **Gestão de concursos**, com cadastro manual, edição e consulta de
+  proveniência (cadastros manuais têm lista de origens vazia, e a edição
+  preserva as origens existentes).
+- **Disciplinas do edital** vinculadas a cada concurso, com ordenação.
+- **Tópicos e subtópicos hierárquicos** do edital, com status de estudo
+  (`Pendente`, `Estudando`, `Estudado`, `Revisar`), validação contra ciclos e
+  garantia de que o tópico pai pertence à mesma disciplina.
 
-### Disponibilidades de Estudo
-- **Registro de horários disponíveis:** cadastro de janelas de tempo dedicáveis ao estudo com data (`DateOnly`), horário inicial (`TimeOnly`) e horário final (`TimeOnly`).
-- **Validação temporal:** exigência de que o horário de término seja estritamente posterior ao de início, tanto na camada de aplicação quanto por restrição de integridade no banco de dados (`CHECK constraint`).
-- **Prevenção de sobreposição:** rejeição com código `409 Conflict` caso o novo intervalo colida com uma disponibilidade já cadastrada na mesma data (intervalos consecutivos são permitidos).
-- **Consulta filtrada e ordenação:** listagem com filtros opcionais por período (`dataDe` e `dataAte`) e ordenação cronológica por data, horário de início e identificador.
+### Somente na API, por enquanto
 
-### Planejamento Semanal
-- **Prévia stateless:** `GET /api/planejamento-semanal/previa` recebe uma segunda-feira e devolve alocações calculadas sem persistir sessões.
-- **Confirmação transacional:** `POST /api/planejamento-semanal/confirmar` revalida a proposta e persiste as alocações válidas como sessões planejadas.
-- **Alocação determinística:** atividades elegíveis são ordenadas por prioridade e alocadas em estratégia first-fit, usando disponibilidades da semana, sem dividir uma atividade entre intervalos.
-- **Motivos explícitos:** toda atividade elegível é retornada como alocada ou não alocada, com motivo e descrição quando não houver espaço, estimativa válida ou disponibilidade compatível.
-- **Integridade temporal:** sessões `Planejada` e `EmAndamento` reservam horário no cálculo e possuem constraint global de não sobreposição no PostgreSQL; sessões concluídas ou canceladas não bloqueiam novos horários.
-- **Estado de verificação:** a migration `20261017182658_ImpedirSobreposicaoSessoesAtivas` foi aplicada ao banco local `cadernoatlas` via script SQL, conforme confirmação recebida. O tratamento do erro PostgreSQL `40001` está implementado na confirmação, mas não há evidência de reprodução de uma falha real de serialização concorrente nesse endpoint. Para validar a constraint e os cenários PostgreSQL, use o banco dedicado `cadernoatlas_test` (consulte `docs/testes-postgresql.md`).
+- **Cadernos de estudo** têm CRUD completo na API, mas ainda não possuem
+  interface na Web.
 
-### Editais de Concursos e Cadernos de Estudo
-- **Concursos:** cadastro e gerenciamento completo (CRUD) de concursos, incluindo órgão, banca, número do edital, datas de publicação e de prova.
-- **Disciplinas do edital:** gerenciamento das disciplinas vinculadas a cada concurso, com suporte a ordenação.
-- **Tópicos e subtópicos hierárquicos:** árvore de tópicos do edital com status de estudo (`NaoIniciado`, `EmEstudo`, `Revisado`, `Concluido`), com validação contra ciclos e garantia de que ancestrais pertençam à mesma disciplina.
-- **Cadernos de estudo:** gerenciamento de cadernos temáticos para consolidação de anotações e conteúdos.
+## Arquitetura
 
----
+```text
+┌────────────────────────────┐        ┌─────────────────────────────┐
+│  CadernoAtlas.Web          │        │  CadernoAtlas.Api           │
+│  React + TypeScript + Vite │  /api  │  ASP.NET Core (controllers) │
+│                            ├───────►│  serviços de domínio        │
+│  páginas, features, hooks  │  proxy │  Entity Framework Core      │
+└────────────────────────────┘  Vite  └──────────────┬──────────────┘
+                                                     │ Npgsql
+                                          ┌──────────▼──────────┐
+                                          │     PostgreSQL      │
+                                          └─────────────────────┘
 
-## Tecnologias Utilizadas
+        Integração opcional (desabilitada por padrão):
+        API ──► catálogo externo de concursos (Vagalix)
+```
 
-- **Plataforma:** .NET 10 (C# 13)
-- **Framework Web:** ASP.NET Core Web API (Controllers)
-- **Acesso a Dados:** Entity Framework Core 10
-- **Banco de Dados Principal:** PostgreSQL (via provedor `Npgsql.EntityFrameworkCore.PostgreSQL`)
-- **Documentação de API:** OpenAPI nativo do ASP.NET Core (`Microsoft.AspNetCore.OpenApi`)
-- **Testes Automatizados:** xUnit, `Microsoft.AspNetCore.Mvc.Testing`, SQLite em memória (`Microsoft.EntityFrameworkCore.Sqlite`) e testes específicos para PostgreSQL
+- A **API** concentra as regras de negócio e é a fonte de verdade dos dados e
+  do planejamento. Os controllers cuidam do HTTP, da validação de entrada e
+  da coordenação; regras determinísticas (priorização, alocação semanal,
+  assinatura da proposta) vivem em serviços.
+- A **Web** consome a API por caminhos relativos `/api/...`. Em
+  desenvolvimento, o Vite faz proxy dessas chamadas para a API local, então o
+  backend precisa estar iniciado para a interface funcionar.
+- O **PostgreSQL** é o banco principal, acessado via Entity Framework Core e
+  provedor Npgsql. Parte das garantias de integridade (como a não
+  sobreposição de sessões ativas) é imposta também no banco.
+- A **integração com o catálogo externo** é isolada atrás de um provedor
+  próprio e só é acionada nos endpoints de descoberta e importação.
 
----
+## Tecnologias
 
-## Arquitetura e Organização do Código
+| Componente | Tecnologias |
+|---|---|
+| API (`src/CadernoAtlas.Api`) | .NET 10, ASP.NET Core Web API (controllers), Entity Framework Core 10, Npgsql, OpenAPI nativo, Problem Details (RFC 7807), health checks |
+| Web (`src/CadernoAtlas.Web`) | React 19, TypeScript, Vite 8, Bootstrap 5.3 (CSS), oxlint |
+| Banco de dados | PostgreSQL (o CI provisiona a versão 16) |
+| Testes da API | xUnit, `Microsoft.AspNetCore.Mvc.Testing`, SQLite em memória e categoria específica para PostgreSQL real |
+| Testes da Web | Vitest, Testing Library (React, user-event e jest-dom) e jsdom |
+| Integração contínua | GitHub Actions: workflows separados para .NET e para o frontend |
 
-O projeto adota uma arquitetura direta em ASP.NET Core, priorizando clareza, simplicidade e baixo acoplamento sem abstrações desnecessárias:
+As versões exatas das dependências ficam nos arquivos de projeto
+(`CadernoAtlas.Api.csproj`, `CadernoAtlas.Api.Tests.csproj` e
+`src/CadernoAtlas.Web/package.json`); este README resume apenas as principais.
+
+## Estrutura do repositório
 
 ```text
 CadernoAtlas/
-├── CadernoAtlas.slnx             # Arquivo de solução moderno em formato XML
+├── CadernoAtlas.slnx               # Solução .NET (API + testes da API)
 ├── src/
-│   └── CadernoAtlas.Api/
-│       ├── Contracts/            # DTOs de requisição e resposta organizados por entidade
-│       │   ├── Cadernos/
-│       │   ├── Concursos/
-│       │   ├── DemandasAcademicas/
-│       │   ├── DisciplinasEdital/
-│       │   ├── DisponibilidadesEstudo/
-│       │   ├── SessoesEstudo/
-│       │   ├── TarefasDemanda/
-│       │   └── TopicosEdital/
-│       ├── Controllers/          # Endpoints HTTP e coordenação de entrada/saída
-│       ├── Data/
-│       │   ├── AppDbContext.cs   # Contexto do EF Core com mapeamentos e restrições
-│       │   └── Migrations/       # Migrações versionadas do banco de dados
-│       ├── Models/               # Entidades de domínio e enums
-│       ├── Services/             # Regras de negócio puras (ex.: priorizador e conversão de fuso)
-│       ├── Program.cs            # Configuração do host, injeção de dependências e pipeline HTTP
-│       └── appsettings.json      # Configurações não sensíveis da aplicação
-└── tests/
-    └── CadernoAtlas.Api.Tests/   # Suíte de testes automatizados com WebApplicationFactory
+│   ├── CadernoAtlas.Api/           # Backend ASP.NET Core
+│   │   └── README.md               # Guia específico da API
+│   └── CadernoAtlas.Web/           # Frontend React + Vite
+│       └── README.md               # Guia específico da Web
+├── tests/
+│   ├── CadernoAtlas.Api.Tests/     # Testes da API (xUnit)
+│   └── CadernoAtlas.Web.Tests/     # Testes da Web (Vitest)
+├── docs/                           # Documentação complementar
+│   └── README.md                   # Índice oficial da documentação
+├── AGENTS.md                       # Instruções para agentes de IA
+└── LICENSE                         # Licença MIT
 ```
 
-- **Controllers:** focados no protocolo HTTP, validação de parâmetros, orquestração e retorno de códigos de status semânticos (200, 201, 204, 400, 404, 409).
-- **Services:** lógicas determinísticas isoladas e livres de efeitos colaterais de I/O, facilitando testes unitários e raciocínio técnico.
-- **Data (EF Core):** mapeamento fluente com índices compostos, restrições de integridade no banco (`CHECK constraints`) e conversão de enums para string legível.
+A solução `CadernoAtlas.slnx` contém apenas os projetos .NET. O frontend é um
+projeto Node independente, com seus próprios comandos e workflow de CI, e os
+testes da Web ficam fora da pasta do frontend, em
+`tests/CadernoAtlas.Web.Tests`.
 
----
+## Como executar localmente
 
-## Pré-requisitos
-
-Para compilar e executar o projeto localmente, são necessários:
+### Pré-requisitos
 
 - [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
-- [PostgreSQL](https://www.postgresql.org/) (versão 14 ou superior) em execução local ou via container
-- [EF Core CLI Tools](https://learn.microsoft.com/ef/core/cli/dotnet) (opcional, para gerenciamento manual de migrações):
-  ```bash
-  dotnet tool install --global dotnet-ef
-  ```
+- Node.js e npm (o CI do frontend usa Node.js 24.x; o `package.json` não
+  declara uma faixa de versões suportadas)
+- PostgreSQL acessível localmente ou por rede, com um banco para a aplicação
+- EF Core CLI Tools (opcional, para gerar scripts de migrations):
+  `dotnet tool install --global dotnet-ef`
 
----
+### 1. Configurar a API
 
-## Configuração do Banco de Dados e Segredos
+A API não sobe sem duas configurações, que não têm valor padrão versionado:
 
-Em ambiente `Development`, [Program.cs](src/CadernoAtlas.Api/Program.cs) carrega um arquivo `.env` local sem sobrescrever variáveis já existentes. O arquivo é ignorado pelo Git, conforme `.gitignore`, e não deve ser versionado. A API obtém a conexão pela chave `ConnectionStrings:DefaultConnection`; em variáveis de ambiente, essa chave é escrita como `ConnectionStrings__DefaultConnection`.
+- `ConnectionStrings:DefaultConnection` — a string de conexão do PostgreSQL;
+- `PlanejamentoSemanal:ChaveHmac` — segredo em Base64 de pelo menos 32 bytes,
+  usado para assinar as propostas de planejamento semanal.
 
-Não registre senhas, URLs privadas ou strings de conexão em arquivos versionados, logs, exemplos ou documentação. O arquivo `.env` deve conter apenas valores locais e permanecer fora do controle de versão.
+Em ambiente `Development`, a API carrega um arquivo `.env` local (ignorado
+pelo Git) sem sobrescrever variáveis já definidas no processo. Um `.env` na
+raiz do repositório, apenas com valores locais, tem esta forma:
 
-O fluxo completo de configuração do ambiente, geração e aplicação revisada de migrations está documentado em [docs/ambiente-postgresql.md](docs/ambiente-postgresql.md). Ele também diferencia a conexão da API, a conexão direta usada por `psql` para scripts e a conexão exclusiva dos testes PostgreSQL.
+```text
+ConnectionStrings__DefaultConnection=<string-de-conexao-local>
+PlanejamentoSemanal__ChaveHmac=<segredo-base64-de-pelo-menos-32-bytes>
+```
 
----
+Nunca versione senhas, strings de conexão ou a chave HMAC. O fuso horário já
+tem padrão em `appsettings.json` (`America/Sao_Paulo`), e a descoberta de
+concursos externos vem desabilitada; para ativá-la localmente, defina
+`Integracoes__Concursos__Enabled=true` no ambiente do processo.
 
-## Como Executar Localmente
+A API **não aplica migrations automaticamente** ao iniciar: o esquema do
+banco precisa estar aplicado antes do uso. O procedimento completo de
+configuração do ambiente, geração, revisão e aplicação controlada de
+migrations está em [docs/ambiente-postgresql.md](docs/ambiente-postgresql.md),
+e os detalhes de configuração da API estão no
+[guia da API](src/CadernoAtlas.Api/README.md).
 
-1. Restaure as dependências e compile a solução:
-   ```bash
-   dotnet build .\CadernoAtlas.slnx
-   ```
+### 2. Iniciar a API
 
-2. Inicie a API:
-   ```bash
-   dotnet run --project src/CadernoAtlas.Api
-   ```
+Na raiz do repositório:
 
-A API estará disponível por padrão nas seguintes URLs (configuradas em `launchSettings.json`):
-- **HTTP:** `http://localhost:5233`
-- **HTTPS:** `https://localhost:7130`
+```powershell
+dotnet build .\CadernoAtlas.slnx
+dotnet run --project .\src\CadernoAtlas.Api
+```
 
-### Verificação de Saúde em Desenvolvimento
-Em ambiente de desenvolvimento (`Development`), há um endpoint utilitário para checar a conectividade com o banco:
-- `GET /_dev/database-check`
+Sem `--launch-profile`, o comando usa o perfil `http`, e a API responde em
+`http://localhost:5233`. Existe também o perfil `https`
+(`https://localhost:7130`); ele é opcional para o desenvolvimento da Web,
+cujo proxy aponta para a porta 5233.
 
-### Documentação OpenAPI
-Com a aplicação em execução no ambiente de desenvolvimento, a especificação OpenAPI pode ser consultada em:
-- `http://localhost:5233/openapi/v1.json`
+Verificações rápidas, com a API em execução:
 
----
+- `GET http://localhost:5233/health/live` — o processo está respondendo;
+- `GET http://localhost:5233/health/ready` — a API consegue conectar ao banco;
+- em `Development`, `GET http://localhost:5233/_dev/database-check` e a
+  especificação OpenAPI em `http://localhost:5233/openapi/v1.json`.
 
-## Visão Geral da API
+### 3. Iniciar a Web
 
-A API é estruturada em torno de controladores RESTful que atendem às duas vertentes do projeto: o planejamento acadêmico e a organização de editais de concursos.
+Com a API já em execução, em outro terminal:
 
-### Principais Áreas Funcionais
+```powershell
+cd .\src\CadernoAtlas.Web
+npm ci
+npm run dev
+```
 
-- **Demandas Acadêmicas (`/api/demandas-academicas`):** cadastro, atualização e consulta filtrada de compromissos acadêmicos (provas, trabalhos, APG, TCC).
-- **Priorização Adaptativa (`/api/demandas-academicas/priorizadas`):** ordenação determinística de demandas ativas com base em urgência, prazo, importância e situação, acompanhada de justificativa explicável e cálculo temporal pelo fuso horário configurado.
-- **Tarefas de Demandas (`/api/demandas-academicas/{demandaId}/tarefas`):** subdivisão de demandas em ações menores com sequenciamento automático e regras estritas de ciclo de vida.
-- **Sessões de Estudo (`/api/sessoes-estudo`):** planejamento, execução e controle de ciclo de vida de blocos de estudo, com cálculo de tempo real, suporte a cancelamento e vinculação exclusiva a demandas ou tarefas.
-- **Disponibilidades de Estudo (`/api/disponibilidades-estudo`):** cadastro e consulta filtrada de janelas livres de estudo por período, com validação de horários e prevenção de sobreposição.
-- **Concursos Públicos (`/api/concursos`):** gerenciamento de concursos, órgãos, bancas e datas de publicação/prova.
-- **Disciplinas do Edital (`/api/concursos/{concursoId}/disciplinas`):** matérias vinculadas a concursos públicos.
-- **Tópicos e Subtópicos (`/api/concursos/{concursoId}/disciplinas/{disciplinaId}/topicos`):** árvore hierárquica de conteúdos programáticos com acompanhamento de status de estudo e validação contra ciclos.
-- **Cadernos de Estudo (`/api/cadernos`):** cadernos temáticos para consolidação de resumos e anotações.
-- **Diagnóstico local (`/_dev/database-check`):** em ambiente `Development`, verifica se a API consegue conectar ao banco configurado e retorna `200` ou `503`.
+Abra o endereço exibido pelo Vite no terminal. As chamadas da interface usam
+caminhos relativos `/api/...`, e o servidor de desenvolvimento do Vite faz
+proxy para `http://localhost:5233`; se a API não estiver iniciada, as telas
+não conseguem carregar nem salvar dados. Detalhes de comandos, organização e
+testes do frontend estão no [guia da Web](src/CadernoAtlas.Web/README.md).
 
-Para consultar a documentação completa com todas as rotas, parâmetros, exemplos de requisição/resposta, códigos de status e regras de integridade:
+## Testes
 
-**[Consultar documentação dos endpoints](docs/endpoints.md)**
+### API
 
----
-
-## Testes Automatizados
-
-A solução possui uma suíte de testes de integração e testes unitários cobrindo fluxos felizes, casos de borda, validações de entrada e regras de integridade.
-
-Os testes de integração HTTP utilizam `CustomWebApplicationFactory`, substituindo a conexão PostgreSQL por um banco SQLite em memória (`Data Source=:memory:`). A categoria PostgreSQL é separada porque SQLite não implementa a constraint de exclusão GiST usada para impedir sobreposição de sessões ativas.
-
-### Executando os testes
-
-```bash
+```powershell
 dotnet test .\CadernoAtlas.slnx
 ```
 
-Os testes PostgreSQL exigem a variável `CADERNOATLAS_POSTGRES_TEST_CONNECTION_STRING` apontando para o banco descartável dedicado `cadernoatlas_test`. A fixture mantém a proteção que rejeita bancos cujo nome não termina em `_test`. Consulte [docs/testes-postgresql.md](docs/testes-postgresql.md) antes de executar essa categoria. A execução dessa categoria e a reprodução de uma falha real de serialização `40001` devem ser verificadas separadamente; os testes SQLite não substituem essa validação.
+Os testes gerais usam SQLite em memória. A suíte também inclui uma categoria
+específica que exige PostgreSQL real em um banco descartável dedicado cujo
+nome termina em `_test`, configurado pela variável
+`CADERNOATLAS_POSTGRES_TEST_CONNECTION_STRING`; sem essa configuração, essa
+categoria não pode ser executada. Antes de rodá-la, leia
+[docs/testes-postgresql.md](docs/testes-postgresql.md). O workflow de CI do
+.NET provisiona esse banco e executa a solução completa.
 
----
+### Web
 
-## Estado Atual e Próximos Passos
+Em `src/CadernoAtlas.Web`:
 
-### Concluído no MVP
-- [x] CRUD completo de Concursos, Disciplinas e Tópicos hierárquicos com validação anti-ciclos.
-- [x] CRUD completo de Cadernos de Estudo.
-- [x] CRUD e filtros de Demandas Acadêmicas.
-- [x] Sub-recurso de Tarefas com controle estrito de ciclo de vida e integridade.
-- [x] Algoritmo determinístico de priorização com justificativas legíveis.
-- [x] Gestão de fuso horário configurável na inicialização (`America/Sao_Paulo`).
-- [x] Sessões de Estudo com ciclo de vida (`Planejada`, `EmAndamento`, `Concluida`, `Cancelada`), cálculo de duração real e vínculos exclusivos.
-- [x] Disponibilidades de Estudo com validação de período, ordenação cronológica e prevenção de sobreposição.
-- [x] Prévia de planejamento semanal com alocação determinística, motivos de não alocação e sem persistência.
-- [x] Confirmação semanal com revalidação da proposta, fingerprint, assinatura HMAC, transação serializável e criação atômica de sessões planejadas.
-- [x] Constraint PostgreSQL para impedir sobreposição entre sessões `Planejada` e `EmAndamento`; a migration foi aplicada ao banco local `cadernoatlas` via script SQL, conforme confirmação recebida. Uma execução anterior observou 8 testes PostgreSQL aprovados, mas esse resultado não é uma nova execução desta tarefa nem comprova a reprodução de uma falha real de serialização `40001`.
+```powershell
+npm run test:run
+npm run lint
+npm run typecheck
+npm run build
+```
 
-### Planejado para Evoluções Futuras
-- [ ] Suporte a atividades recorrentes e replanejamento com redistribuição de carga horária.
-- [ ] Autenticação e autorização multiusuário (contas e isolamento de dados).
-- [ ] Interface visual / front-end web integrado à API.
+O workflow de CI do frontend executa instalação limpa (`npm ci`), testes,
+lint e build (que já inclui a verificação de tipos) em Node.js 24.x.
 
-O número de testes aprovados deve ser registrado somente após uma execução verificável; esta documentação não afirma uma contagem de testes executados.
+Este README não registra contagens nem resultados de testes: eles só devem
+ser afirmados a partir de uma execução verificável.
 
----
+## Documentação complementar
 
-## Contexto
+O [índice da documentação](docs/README.md) organiza todos os documentos e
+indica a fonte oficial de cada assunto. Os principais são:
 
-Este repositório é um projeto de aprendizado contínuo e portfólio de engenharia de software focado em desenvolvimento de APIs robustas com .NET e Entity Framework Core. O código reflete práticas de validação de dados, modelagem relacional, consistência de ciclo de vida de recursos e testes automatizados.
+- [Guia da API](src/CadernoAtlas.Api/README.md) — configuração, execução,
+  health checks e testes do backend.
+- [Guia da Web](src/CadernoAtlas.Web/README.md) — tecnologias, organização,
+  integração com a API, comandos, testes e CI do frontend.
+- [Endpoints da API](docs/endpoints.md) — rotas, parâmetros, contratos,
+  exemplos e códigos de retorno.
+- [Roadmap da interface Web](docs/roadmap-interface-web.md) — estado
+  confirmado, pendências e critérios de conclusão da Web.
+- [Ambiente PostgreSQL](docs/ambiente-postgresql.md) e
+  [testes PostgreSQL](docs/testes-postgresql.md) — conexões, migrations e a
+  categoria de testes que depende do banco real.
+- [Escopo do MVP](docs/escopo-mvp.md) — escopo original/expandido do MVP da
+  API; é uma referência de escopo, não o inventário atual da plataforma.
+- [AGENTS.md](AGENTS.md) — regras de trabalho para agentes de IA neste
+  repositório.
+
+## Estado atual e limites conhecidos
+
+- A plataforma está em desenvolvimento. O estado detalhado e os critérios de
+  conclusão da interface ficam no
+  [roadmap da Web](docs/roadmap-interface-web.md), que é a fonte oficial
+  desse acompanhamento.
+- Ainda não há autenticação nem contas de usuário: a API e a Web funcionam
+  sem login e sem isolamento de dados entre usuários.
+- Cadernos de estudo existem somente na API, sem tela na Web.
+- A descoberta de concursos externos depende de um catálogo de terceiros e
+  vem desabilitada por padrão; sem ativação, ela responde `503` de forma
+  controlada, e o restante da plataforma continua funcionando.
+- Recorrência de atividades, replanejamento automático e gamificação são
+  direções futuras, não funcionalidades implementadas.
+
+## Licença
+
+Este projeto é distribuído sob a [licença MIT](LICENSE).

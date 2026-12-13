@@ -4,15 +4,16 @@ Este é o índice oficial da documentação do CadernoAtlas. Ele organiza os
 documentos por finalidade e indica qual arquivo deve ser consultado quando
 uma informação tiver uma fonte oficial específica.
 
-O [README principal](../README.md) apresenta o projeto e seu estado atual em
-alto nível. Este índice não substitui os documentos detalhados nem pretende
-repetir suas regras.
+O [README principal](../README.md) apresenta a plataforma completa em alto
+nível. Os guias dos componentes detalham a operação da API e da Web. Este
+índice não substitui os documentos detalhados nem pretende repetir suas
+regras.
 
 ## Visão geral e escopo
 
-- [README principal](../README.md) — visão geral do produto, tecnologias,
-  arquitetura do repositório e estado atual. É a fonte oficial do resumo
-  geral do projeto.
+- [README principal](../README.md) — visão geral da plataforma, arquitetura,
+  tecnologias, estrutura do repositório, execução integrada e estado atual
+  em alto nível. É a fonte oficial do resumo geral do projeto.
 - [Escopo do MVP](escopo-mvp.md) — escopo funcional do MVP da API, incluindo
   demandas acadêmicas, tarefas, regras iniciais e limites da primeira
   entrega. É a fonte oficial do escopo original/expandido do MVP da API.
@@ -20,6 +21,22 @@ repetir suas regras.
 O escopo do MVP da API e o roadmap atual da interface Web são referências
 distintas: o primeiro define a entrega funcional do backend; o segundo
 organiza a evolução da interface que consome os contratos existentes.
+
+## Guias dos componentes
+
+- [Guia da API](../src/CadernoAtlas.Api/README.md) — tecnologias, organização
+  interna, configurações obrigatórias, execução, banco, health checks e
+  testes específicos do backend. É a fonte oficial das instruções
+  operacionais do componente; os contratos HTTP continuam em
+  [endpoints.md](endpoints.md) e os procedimentos de PostgreSQL em
+  [ambiente-postgresql.md](ambiente-postgresql.md) e
+  [testes-postgresql.md](testes-postgresql.md).
+- [Guia da Web](../src/CadernoAtlas.Web/README.md) — tecnologias, organização
+  interna, funcionalidades disponíveis, configuração, proxy e integração
+  com a API, comandos, testes e CI do frontend. É a fonte oficial das
+  instruções operacionais do componente; o estado confirmado, as pendências
+  e os critérios de conclusão da interface continuam no
+  [roadmap da interface Web](roadmap-interface-web.md).
 
 ## API e contratos
 
@@ -79,6 +96,13 @@ e evidências de momentos anteriores.
 
 Cada assunto deve ter uma fonte preferencial, sem duplicação desnecessária:
 
+- [README principal](../README.md) — visão geral da plataforma, arquitetura
+  e execução integrada em alto nível.
+- [Guia da API](../src/CadernoAtlas.Api/README.md) — instruções operacionais
+  do backend: configuração, execução, health checks e testes do componente.
+- [Guia da Web](../src/CadernoAtlas.Web/README.md) — instruções operacionais
+  do frontend: organização, integração com a API, comandos, testes e CI do
+  componente.
 - [endpoints.md](endpoints.md) — contratos HTTP, formatos, parâmetros,
   validações e erros.
 - [escopo-mvp.md](escopo-mvp.md) — escopo original do MVP da API.
@@ -100,8 +124,11 @@ Revise a documentação relevante na mesma tarefa de desenvolvimento quando
 forem alterados contratos ou comportamentos observáveis da API, fluxos ou
 limitações da Web, instruções de instalação/configuração/execução/teste,
 estrutura relevante ou workflows, decisões arquiteturais ou restrições do
-produto. A revisão deve ser proporcional ao impacto; mudanças pequenas não
-exigem uma revisão cosmética de todos os documentos.
+produto. Mudanças operacionais de um componente devem ser refletidas no guia
+desse componente (API ou Web), sem duplicar o conteúdo no README principal
+nem nos documentos de contrato, escopo ou roadmap. A revisão deve ser
+proporcional ao impacto; mudanças pequenas não exigem uma revisão cosmética
+de todos os documentos.
 
 ### Implementação, planejamento e histórico
 
