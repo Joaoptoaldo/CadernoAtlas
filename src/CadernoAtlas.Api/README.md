@@ -1,0 +1,304 @@
+# CadernoAtlas.Api
+
+Backend do [CadernoAtlas](../../README.md): uma API REST em ASP.NET Core
+(.NET 10) que concentra as regras de negócio da plataforma — demandas
+acadêmicas, tarefas, disponibilidades, sessões de estudo, planejamento
+semanal, concursos, disciplinas, tópicos do edital e cadernos de estudo — e
+persiste os dados em PostgreSQL via Entity Framework Core.
+
+Este guia cobre apenas a operação do componente: configuração, execução,
+banco, health checks e testes. Os contratos HTTP completos (rotas,
+parâmetros, exemplos e códigos de retorno) ficam em
+[docs/endpoints.md](../../docs/endpoints.md), e os procedimentos de ambiente
+PostgreSQL e migrations ficam em
+[docs/ambiente-postgresql.md](../../docs/ambiente-postgresql.md).
+
+## Tecnologias
+
+- .NET 10, ASP.NET Core Web API com controllers
+- Entity Framework Core 10 com provedor Npgsql (PostgreSQL)
+- OpenAPI nativo do ASP.NET Core (exposto somente em `Development`)
+- Problem Details (RFC 7807) para respostas de erro
+- Health checks de liveness e readiness
+- DotNetEnv para carregar o `.env` local em `Development`
+
+As versões exatas das dependências estão em `CadernoAtlas.Api.csproj`.
+
+## Organização interna
+
+```text
+CadernoAtlas.Api/
+├── Contracts/            # DTOs de requisição e resposta, por área
+│   ├── Cadernos/
+│   ├── Concursos/
+│   ├── ConcursosExternos/
+│   ├── DemandasAcademicas/
+│   ├── DisciplinasEdital/
+│   ├── DisponibilidadesEstudo/
+│   ├── PlanejamentoSemanal/
+│   ├── SessoesEstudo/
+│   ├── TarefasDemanda/
+│   └── TopicosEdital/
+├── Controllers/          # Endpoints HTTP, validação e coordenação
+├── Data/
+│   ├── AppDbContext.cs   # Mapeamentos e restrições do EF Core
+│   └── Migrations/       # Migrations versionadas do banco
+├── Models/               # Entidades de domínio e enums
+├── Services/             # Regras determinísticas e integrações
+│   └── ConcursosExternos/  # Provedor do catálogo externo de concursos
+├── Properties/
+│   └── launchSettings.json  # Perfis http/https de desenvolvimento
+├── Program.cs            # Host, serviços, configuração e pipeline HTTP
+├── appsettings.json      # Configurações não sensíveis versionadas
+└── appsettings.Development.json
+```
+
+Os controllers são focados em HTTP: validação de entrada, coordenação e
+códigos de status. As regras determinísticas (priorização de demandas,
+alocação do planejamento semanal, fingerprint dos dados e assinatura HMAC da
+proposta) vivem em `Services/`, sem efeitos colaterais de I/O sempre que
+possível.
+
+## Áreas funcionais
+
+Resumo das áreas atendidas; o contrato detalhado de cada rota está em
+[docs/endpoints.md](../../docs/endpoints.md):
+
+- **Demandas acadêmicas** (`/api/demandas-academicas`), incluindo a listagem
+  priorizada com justificativas (`/api/demandas-academicas/priorizadas`).
+  Não há exclusão física de demandas.
+- **Tarefas de demanda**
+  (`/api/demandas-academicas/{demandaId}/tarefas`), com ordenação automática
+  e regras de ciclo de vida ligadas à situação da demanda.
+- **Sessões de estudo** (`/api/sessoes-estudo`), com transições
+  `iniciar`/`concluir`/`cancelar` e prevenção de sobreposição entre sessões
+  ativas.
+- **Disponibilidades de estudo** (`/api/disponibilidades-estudo`), apenas
+  consulta e cadastro; não há edição nem exclusão.
+- **Planejamento semanal** (`/api/planejamento-semanal/previa` e
+  `/api/planejamento-semanal/confirmar`): prévia sem persistência e
+  confirmação revalidada por fingerprint e assinatura HMAC.
+- **Concursos** (`/api/concursos`), com proveniência de origem externa nas
+  respostas; o cadastro manual retorna a lista de origens vazia e a edição a
+  preserva.
+- **Descoberta e importação de concursos externos**
+  (`/api/concursos/descobertas` e
+  `/api/concursos/descobertas/{identificadorExterno}/importar`): consulta a
+  um catálogo de terceiros sem persistir nada e importação explícita de dados
+  revisados. A importação cria somente o concurso e sua origem — não importa
+  disciplinas nem tópicos. A integração é desabilitada por padrão (ver
+  Configuração).
+- **Disciplinas do edital** (`/api/concursos/{concursoId}/disciplinas`) e
+  **tópicos/subtópicos**
+  (`/api/concursos/{concursoId}/disciplinas/{disciplinaId}/topicos`), com
+  status `Pendente`, `Estudando`, `Estudado` e `Revisar`.
+- **Cadernos de estudo** (`/api/cadernos`), com CRUD completo. Ainda não há
+  interface Web para cadernos.
+
+Convenções gerais do contrato: requisições e respostas em JSON, datas
+`DateOnly` em `yyyy-MM-dd`, carimbos temporais em ISO 8601 UTC e erros em
+Problem Details. Os enums são serializados como números no JSON, com exceção
+do status do tópico do edital, que trafega como texto. Os detalhes e as
+exceções ficam em [docs/endpoints.md](../../docs/endpoints.md).
+
+## Configuração
+
+A API lê a configuração padrão do ASP.NET Core (`appsettings.json`,
+`appsettings.{Ambiente}.json`, variáveis de ambiente e demais provedores).
+Em `Development`, `Program.cs` também carrega um arquivo `.env` local com
+DotNetEnv (`NoClobber().TraversePath()`): ele procura o arquivo no caminho da
+aplicação e nos diretórios ascendentes, sem sobrescrever variáveis já
+definidas no processo. Fora de `Development`, o `.env` não é carregado, e as
+configurações precisam vir do ambiente de execução.
+
+Nas variáveis de ambiente, os dois-pontos das chaves viram dois sublinhados:
+`ConnectionStrings:DefaultConnection` é definida como
+`ConnectionStrings__DefaultConnection`.
+
+### Chaves obrigatórias
+
+Sem estas chaves, a aplicação não inicia:
+
+| Chave | Padrão versionado | Comportamento se ausente ou inválida |
+|---|---|---|
+| `ConnectionStrings:DefaultConnection` | Nenhum | Ausente ou vazia, a inicialização falha com erro de configuração. É a string de conexão do PostgreSQL usada pelo `AppDbContext`. |
+| `PlanejamentoSemanal:ChaveHmac` | Nenhum | Ausente ou vazia, a inicialização falha. O valor precisa ser Base64 válido que decodifique para pelo menos 32 bytes; caso contrário, a inicialização também falha. |
+| `FusoHorario` | `America/Sao_Paulo` em `appsettings.json` | Obrigatória no código, mas já satisfeita pelo padrão versionado. Identificador inválido faz a inicialização falhar; use um identificador IANA válido. |
+
+A chave HMAC é um segredo: gere um valor aleatório de pelo menos 32 bytes,
+codifique em Base64 e guarde-o fora do repositório (no `.env` local ou nas
+variáveis do ambiente). Trocar a chave invalida propostas de planejamento
+geradas antes da troca, porque a assinatura deixa de conferir.
+
+Exemplo de `.env` local, somente com placeholders:
+
+```text
+ConnectionStrings__DefaultConnection=<string-de-conexao-local>
+PlanejamentoSemanal__ChaveHmac=<segredo-base64-de-pelo-menos-32-bytes>
+```
+
+O `.env` é ignorado pelo Git e nunca deve ser versionado. Não registre
+senhas, strings de conexão completas nem a chave HMAC em código, exemplos
+versionados, logs ou documentação.
+
+### Integração de concursos externos
+
+A seção `Integracoes:Concursos` controla o catálogo externo de concursos.
+Os padrões versionados em `appsettings.json` são:
+
+| Chave | Padrão | Observações |
+|---|---|---|
+| `Integracoes:Concursos:Enabled` | `false` | Com `false`, a API sobe normalmente, mas descoberta e importação respondem `503`. Para ativar localmente: `Integracoes__Concursos__Enabled=true`. |
+| `Integracoes:Concursos:BaseAddress` | `https://www.vagalix.com.br/` | Precisa ser URL absoluta HTTP/HTTPS; valor inválido derruba a inicialização, mesmo com a integração desabilitada. |
+| `Integracoes:Concursos:TimeoutSeconds` | `20` | Precisa estar entre 1 e 120; fora dessa faixa, a inicialização falha. |
+
+Com a integração ativada, falhas de rede, timeout ou catálogo inválido nos
+endpoints de descoberta e importação são respondidas com `503`, sem afetar o
+restante da API. A consulta ao catálogo é feita a cada requisição, sem cache
+no provedor.
+
+### Outras observações
+
+- `Logging` e `AllowedHosts` seguem os padrões do template em
+  `appsettings.json`; `appsettings.Development.json` só ajusta o logging.
+- A seção `Database` presente em `appsettings.json` (host, porta, nome e
+  usuário) **não é lida** pela API: a conexão efetiva é somente
+  `ConnectionStrings:DefaultConnection`. Não a trate como configuração
+  operacional.
+- O projeto declara um `UserSecretsId`, mas o fluxo local documentado neste
+  repositório é o `.env` em `Development` e variáveis de ambiente nos demais
+  casos.
+
+## Banco de dados e migrations
+
+O acesso a dados usa Entity Framework Core com o provedor Npgsql. As
+migrations ficam em `Data/Migrations/` e fazem parte do repositório.
+
+Pontos operacionais importantes:
+
+- A API **não aplica migrations automaticamente** ao iniciar. O esquema do
+  banco alvo precisa estar aplicado antes do uso; caso contrário, os
+  endpoints que acessam o banco falham.
+- Parte das garantias de integridade vive no PostgreSQL, como a restrição de
+  exclusão que impede a sobreposição de sessões `Planejada` e `EmAndamento`.
+  Um banco criado por outro caminho, sem as migrations, pode não ter essas
+  restrições.
+- A conexão da API, a conexão direta usada para aplicar scripts SQL e a
+  conexão dos testes PostgreSQL são três coisas distintas e não devem ser
+  misturadas.
+
+O procedimento completo — configurar o ambiente, gerar o script SQL sem
+executá-lo, revisar e aplicar de forma controlada — está em
+[docs/ambiente-postgresql.md](../../docs/ambiente-postgresql.md). Não duplique
+esse procedimento aqui; ele é a fonte oficial do tema.
+
+## Como executar
+
+Pré-requisitos: .NET 10 SDK e PostgreSQL acessível, com as configurações
+obrigatórias definidas e o esquema aplicado.
+
+Na raiz do repositório:
+
+```powershell
+dotnet build .\CadernoAtlas.slnx
+dotnet run --project .\src\CadernoAtlas.Api
+```
+
+Os perfis de `Properties/launchSettings.json` são:
+
+| Perfil | URL | Ambiente |
+|---|---|---|
+| `http` (padrão do `dotnet run`) | `http://localhost:5233` | `Development` |
+| `https` | `https://localhost:7130` e `http://localhost:5233` | `Development` |
+
+Para usar o perfil HTTPS:
+
+```powershell
+dotnet run --project .\src\CadernoAtlas.Api --launch-profile https
+```
+
+O desenvolvimento da Web usa o perfil `http`: o proxy do Vite aponta para
+`http://localhost:5233`. Fora do ambiente `Testing`, a API redireciona HTTP
+para HTTPS quando um endereço HTTPS está configurado.
+
+## Health checks e diagnóstico
+
+| Rota | Ambientes | Significado |
+|---|---|---|
+| `GET /health/live` | Todos | Liveness: o processo está respondendo, sem depender de serviços externos. |
+| `GET /health/ready` | Todos | Readiness: verifica se a API consegue conectar ao banco configurado. |
+| `GET /_dev/database-check` | Somente `Development` | Diagnóstico local de conexão: `200` com `{"status":"ok","database":"connected"}` ou `503` quando o banco está indisponível. |
+| `GET /openapi/v1.json` | Somente `Development` | Especificação OpenAPI gerada a partir dos controllers. |
+
+As respostas de `/health/live` e `/health/ready` são mínimas, no formato
+`{"status":"Healthy"}` ou `{"status":"Unhealthy"}`, com o código HTTP
+correspondente. Se a aplicação nem iniciar, o problema é de configuração
+(ver Configuração), não de health check.
+
+Observação: o projeto ainda expõe `GET /WeatherForecast`, resíduo do template
+inicial do ASP.NET Core. Ele não é uma funcionalidade do produto e não deve
+ser usado por clientes.
+
+## Testes
+
+Os testes da API ficam em `tests/CadernoAtlas.Api.Tests` e fazem parte da
+solução. Na raiz do repositório:
+
+```powershell
+dotnet test .\CadernoAtlas.slnx
+```
+
+Como a suíte é organizada:
+
+- **Testes gerais** usam `CustomWebApplicationFactory`, que sobe a API em
+  ambiente `Testing` substituindo o PostgreSQL por SQLite em memória. Eles
+  cobrem controllers, validações e regras de negócio, mas não exercitam as
+  migrations nem as restrições específicas do PostgreSQL.
+- **Categoria PostgreSQL** (`Category=PostgreSql`) roda contra um banco
+  PostgreSQL real e descartável, cujo nome precisa terminar em `_test`
+  (banco dedicado `cadernoatlas_test`), configurado pela variável
+  `CADERNOATLAS_POSTGRES_TEST_CONNECTION_STRING`. A fixture aplica as
+  migrations nesse banco. Nunca aponte essa variável para o banco de
+  desenvolvimento.
+
+Para executar somente a categoria PostgreSQL, depois de configurar a
+variável no processo atual:
+
+```powershell
+dotnet test .\CadernoAtlas.slnx --filter "Category=PostgreSql"
+```
+
+Pré-requisitos, comportamento da fixture e cenários cobertos estão em
+[docs/testes-postgresql.md](../../docs/testes-postgresql.md). Como a execução
+completa da solução inclui essa categoria, ela exige a variável configurada;
+o workflow de CI (`.github/workflows/dotnet.yml`) provisiona PostgreSQL 16
+com o banco `cadernoatlas_test`, define as variáveis necessárias e executa
+restore, build em `Release` e testes em push, em pull requests para a `main`
+e manualmente.
+
+Este guia não afirma contagens nem resultados de testes: eles só devem ser
+registrados a partir de uma execução verificável.
+
+## Limites atuais
+
+- Não há autenticação nem autorização por usuário: nenhum endpoint exige
+  login, e não há isolamento de dados entre usuários.
+- A descoberta de concursos externos depende de catálogo de terceiros e vem
+  desabilitada por padrão.
+- Disponibilidades de estudo não têm edição nem exclusão; demandas não têm
+  exclusão física.
+- Cadernos de estudo ainda não têm interface na Web.
+
+## Referências
+
+- [README principal](../../README.md) — visão geral da plataforma e execução
+  integrada.
+- [Guia da Web](../CadernoAtlas.Web/README.md) — frontend que consome esta
+  API.
+- [Endpoints da API](../../docs/endpoints.md) — contratos HTTP completos.
+- [Ambiente PostgreSQL](../../docs/ambiente-postgresql.md) — conexões,
+  migrations e aplicação controlada de scripts.
+- [Testes PostgreSQL](../../docs/testes-postgresql.md) — categoria de testes
+  com banco real.
+- [Índice da documentação](../../docs/README.md) — fonte oficial de cada
+  assunto.

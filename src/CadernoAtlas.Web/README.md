@@ -1,0 +1,279 @@
+# CadernoAtlas.Web
+
+Interface Web do [CadernoAtlas](../../README.md): uma aplicação React com
+TypeScript e Vite que consome a [API do CadernoAtlas](../CadernoAtlas.Api/README.md)
+para planejar a semana de estudos, gerenciar demandas, tarefas e sessões, e
+organizar concursos e editais.
+
+Este guia cobre tecnologias, organização interna, funcionalidades,
+configuração, integração com a API, comandos, testes e CI do frontend. O
+estado confirmado, as pendências e os critérios de conclusão da interface
+ficam no [roadmap da interface Web](../../docs/roadmap-interface-web.md), e os
+contratos consumidos ficam em [docs/endpoints.md](../../docs/endpoints.md).
+
+## Tecnologias
+
+Versões declaradas em `package.json` (faixas compatíveis, não versões exatas
+instaladas):
+
+- **React 19** e **ReactDOM 19** para a interface
+- **TypeScript** em modo `strict`, com verificação por `tsc --noEmit`
+- **Vite 8** com `@vitejs/plugin-react` para desenvolvimento e build
+- **Bootstrap 5.3**, do qual somente o CSS é importado (em `src/main.tsx`),
+  combinado aos estilos próprios em `src/index.css` e `src/App.css`
+- **oxlint** para lint
+- **Vitest** com **Testing Library** (React, user-event e jest-dom) e
+  **jsdom** para os testes
+
+Não há biblioteca de roteamento, gerenciamento global de estado nem
+autenticação: a navegação entre seções é estado React, e as chamadas à API
+são feitas com `fetch` por um cliente próprio. O `package.json` não declara
+faixa de versões do Node.js (`engines`); o CI usa Node.js 24.x, que é a
+referência para reproduzir o ambiente de validação.
+
+## Funcionalidades disponíveis
+
+A navegação tem seis seções. A seção inicial é o planejamento semanal.
+
+### Planejamento semanal
+
+- Navegação entre semanas e resumo da semana (demandas ativas,
+  disponibilidade total e demandas sem estimativa).
+- Lista de prioridades na ordem definida pela API, sem recálculo no
+  navegador.
+- Cadastro de demanda a partir desta página.
+- Painel de **disponibilidade** da semana exibida: visualização por dia com
+  total e cadastro de novos horários dentro da semana. Disponibilidades não
+  têm edição nem exclusão na interface (a API também só oferece consulta e
+  cadastro).
+- Prévia do planejamento gerada pela API, com atividades alocadas e não
+  alocadas e seus motivos. Gerar a prévia não salva nada; confirmar cria as
+  sessões planejadas. A prévia pode ser descartada, e mutações em demandas,
+  tarefas ou disponibilidades a invalidam.
+
+### Dashboard
+
+Indicadores derivados das sessões de estudo: sessões planejadas, concluídas
+na semana atual, tempo total planejado e próxima sessão, além da tabela de
+sessões planejadas da semana e da distribuição por demanda.
+
+### Demandas acadêmicas
+
+- Listagem completa, incluindo demandas concluídas e canceladas, com filtros
+  por situação, tipo, importância e prazo.
+- Edição de demanda. O cadastro fica na página de planejamento, e não há
+  exclusão de demanda na interface (a API preserva o histórico por situação).
+- Gestão das **tarefas** de cada demanda: criar, editar e excluir com
+  confirmação, respeitando as regras de ciclo de vida da API.
+
+### Sessões de estudo
+
+- Listagem com filtros por período e situação (`Planejada`, `Em andamento`,
+  `Concluída`, `Cancelada`).
+- Criação de sessão, com vínculo opcional a uma demanda e a uma tarefa.
+- Detalhes e edição de sessões planejadas.
+- Transições iniciar, concluir e cancelar conforme o estado, e exclusão de
+  sessões planejadas com confirmação.
+
+### Descobrir concursos
+
+- Busca no catálogo externo por meio da API, com filtros por termo, UF,
+  banca e escolaridade, paginação e metadados da fonte (licença, atribuição,
+  datas de referência e links).
+- Cartões com vagas, remuneração, taxa, escolaridade, datas de inscrição e
+  de prova e links para a origem e para o edital ou página oficial.
+- Indicação de concursos já importados e fluxo explícito de **revisão e
+  importação**: os dados são conferidos e podem ser ajustados antes de
+  importar; nada é importado automaticamente.
+- Estado próprio de indisponibilidade quando a fonte externa está
+  desabilitada ou fora do ar (a API responde `503` nesses casos).
+
+### Meus concursos
+
+- Busca local por nome, órgão ou banca, cadastro manual e edição de
+  concursos, com detalhe mostrando a proveniência (origens externas com
+  links, ou cadastro manual). Não há exclusão de concurso na interface.
+- Sub-visão de **disciplinas do edital**, com cadastro, edição e exclusão.
+- Dentro de cada disciplina, sub-visão de **tópicos e subtópicos** em árvore,
+  com criação, edição, exclusão (incluindo descendentes) e status de estudo
+  (`Pendente`, `Estudando`, `Estudado`, `Revisar`).
+
+### O que ainda não existe na Web
+
+- **Cadernos de estudo**: existem na API, mas não têm tela.
+- Edição e exclusão de disponibilidades, exclusão de demandas e exclusão de
+  concursos.
+- Login e contas de usuário: a interface funciona sem autenticação.
+- URLs por seção: sem roteador, não há endereços próprios nem links diretos
+  para cada seção; recarregar a página volta à seção inicial.
+
+Em várias mutações, a interface trata explicitamente o resultado incerto
+(quando a requisição pode ter sido aplicada, mas a resposta se perdeu):
+antes de permitir repetir uma operação, ela reconcilia o estado com a API,
+para não duplicar cadastros nem repetir exclusões já confirmadas. O
+detalhamento desse comportamento e das pendências fica no
+[roadmap da interface Web](../../docs/roadmap-interface-web.md).
+
+## Organização interna
+
+```text
+CadernoAtlas.Web/
+├── index.html            # Página base (pt-BR), monta src/main.tsx
+├── package.json          # Dependências e comandos
+├── vite.config.js        # Plugin React e proxy /api do dev server
+├── vitest.config.js      # Testes: inclui tests/CadernoAtlas.Web.Tests
+├── vitest.setup.js       # Setup do Testing Library (jest-dom)
+├── tsconfig.json         # TypeScript strict, somente src/
+├── public/               # Arquivos estáticos (favicon, ícones)
+└── src/
+    ├── main.tsx          # Entrada: Bootstrap CSS, StrictMode, #root
+    ├── App.tsx           # Reexporta app/App
+    ├── App.css           # Estilos da aplicação
+    ├── index.css         # Estilos globais
+    ├── apiClient.ts      # Cliente HTTP único (fetch + Problem Details)
+    ├── app/              # Shell, navegação e orquestração das páginas
+    │   ├── App.tsx
+    │   ├── AppLayout.tsx
+    │   ├── navigation/   # Itens e componente de navegação
+    │   └── useAppController.ts
+    ├── pages/            # Uma página por seção da navegação
+    ├── features/         # Funcionalidades por domínio
+    │   ├── availability/
+    │   ├── contest-disciplines/
+    │   ├── contest-discovery/
+    │   ├── contest-management/
+    │   ├── contest-topics/
+    │   ├── demands/
+    │   ├── planning/
+    │   ├── shared/       # Estado de carga, resultados e travas
+    │   └── study-sessions/
+    ├── components/ui/    # Componentes genéricos de interface
+    └── utils/            # Formatadores do planejamento
+```
+
+O padrão recorrente em `features/` é: painel e formulários em componentes,
+regras de consulta e mutação em hooks `use*` e os tipos do contrato em um
+arquivo próprio do domínio. As páginas de planejamento, demandas, sessões e
+dashboard recebem estado do controlador em `app/useAppController.ts`; as
+páginas de descoberta e gestão de concursos orquestram os próprios hooks.
+
+## Configuração e integração com a API
+
+Não há variáveis de ambiente nem arquivo `.env` do frontend: a integração é
+fixa por configuração do Vite.
+
+- Todas as chamadas usam caminhos relativos `/api/...`, por meio de
+  `src/apiClient.ts` (`apiGet`, `apiPost`, `apiPut` e `apiDelete`, sobre
+  `fetch`). Erros da API em Problem Details são convertidos em mensagens
+  legíveis, preservando o código HTTP para os tratamentos específicos (por
+  exemplo, o estado de indisponibilidade da descoberta). Nenhum cabeçalho de
+  autenticação é enviado.
+- Em desenvolvimento, `vite.config.js` configura o proxy do servidor do
+  Vite: chamadas para `/api` são encaminhadas para
+  `http://localhost:5233`, que é o endereço do perfil `http` da API.
+- Por isso, **o backend precisa estar iniciado** (perfil `http`, porta 5233)
+  antes de usar a interface em desenvolvimento; sem ele, as telas não
+  carregam nem salvam dados. A configuração e a execução da API estão no
+  [guia da API](../CadernoAtlas.Api/README.md).
+- O alvo do proxy é fixo no `vite.config.js`: apontar para outra API exige
+  alterar esse arquivo, pois não há variável de ambiente para isso.
+- O proxy vale somente para o servidor de desenvolvimento. O comando
+  `npm run preview`, que serve o build de produção localmente, não tem proxy
+  configurado, então as chamadas `/api` não alcançam o backend nesse modo.
+
+## Como executar
+
+Pré-requisitos: Node.js e npm (o CI usa Node.js 24.x) e a API em execução em
+`http://localhost:5233`.
+
+Em `src/CadernoAtlas.Web`:
+
+```powershell
+npm ci
+npm run dev
+```
+
+Abra o endereço exibido pelo Vite no terminal. `npm ci` faz a instalação
+limpa a partir do `package-lock.json`, da mesma forma que o CI.
+
+## Comandos
+
+Todos os comandos são executados em `src/CadernoAtlas.Web` e correspondem
+aos scripts reais do `package.json`:
+
+| Comando | O que faz |
+|---|---|
+| `npm run dev` | Inicia o servidor de desenvolvimento do Vite (com proxy `/api`). |
+| `npm start` | Equivalente a `npm run dev` (ambos executam `vite`). |
+| `npm run build` | Verifica os tipos (`npm run typecheck`) e gera o build de produção com o Vite. |
+| `npm run typecheck` | Executa `tsc --noEmit` sobre `src/` (os testes `.jsx` ficam fora dessa verificação). |
+| `npm run lint` | Executa o oxlint. |
+| `npm run preview` | Serve localmente o build de produção (sem proxy para a API). |
+| `npm test` | Executa o Vitest em modo de observação (watch). |
+| `npm run test:run` | Executa a suíte de testes uma única vez, como no CI. |
+
+## Testes
+
+Os testes da Web **não ficam dentro deste projeto**: eles estão em
+`tests/CadernoAtlas.Web.Tests`, na raiz do repositório, organizados por área
+(disponibilidade, demandas, tarefas, planejamento, sessões, descoberta,
+gestão de concursos, disciplinas, tópicos e hooks), com helpers
+compartilhados em `tests/CadernoAtlas.Web.Tests/helpers`.
+
+A configuração em `vitest.config.js`:
+
+- inclui os arquivos `*.test.{js,jsx}` de `tests/CadernoAtlas.Web.Tests`;
+- usa `jsdom` como ambiente padrão, com `vitest.setup.js` carregando os
+  matchers do jest-dom; testes de lógica pura sem DOM podem declarar o
+  ambiente `node` no próprio arquivo (é o caso do teste da árvore de
+  tópicos);
+- executa os arquivos sem paralelismo entre eles (`fileParallelism: false`)
+  e limpa os mocks entre testes;
+- resolve React e Testing Library a partir deste projeto, mesmo com os
+  testes fora dele.
+
+Os testes usam Vitest com Testing Library (React e user-event), simulando as
+respostas da API; eles não exigem o backend em execução. Para rodar a suíte
+uma vez, como no CI:
+
+```powershell
+npm run test:run
+```
+
+A estrutura detalhada da suíte e a regra para testes novos (lógica pura sem
+DOM, mutação e reconciliação no hook, fluxo no componente e integração
+somente quando a interação entre camadas é a garantia) estão registradas no
+[roadmap da interface Web](../../docs/roadmap-interface-web.md). Este guia
+não afirma contagens nem resultados de testes: eles só devem ser registrados
+a partir de uma execução verificável.
+
+## Integração contínua
+
+O workflow `.github/workflows/node.js.yml` ("Frontend CI") roda em push de
+qualquer branch, em pull requests para a `main` e manualmente
+(`workflow_dispatch`), com permissão somente de leitura do repositório.
+
+O job executa em `ubuntu-latest`, com Node.js 24.x e cache do npm, usando
+`src/CadernoAtlas.Web` como diretório de trabalho:
+
+1. `npm ci` — instalação limpa a partir do `package-lock.json`;
+2. `npm run test:run` — suíte de testes;
+3. `npm run lint` — oxlint;
+4. `npm run build` — verificação de tipos e build de produção.
+
+Não há etapa de publicação ou implantação: o CI apenas valida o frontend. O
+backend tem workflow próprio, descrito no
+[guia da API](../CadernoAtlas.Api/README.md).
+
+## Referências
+
+- [README principal](../../README.md) — visão geral da plataforma e execução
+  integrada.
+- [Guia da API](../CadernoAtlas.Api/README.md) — backend que esta interface
+  consome, incluindo como iniciá-lo.
+- [Roadmap da interface Web](../../docs/roadmap-interface-web.md) — estado
+  confirmado, pendências, estrutura de testes e critérios de conclusão.
+- [Endpoints da API](../../docs/endpoints.md) — contratos consumidos pela
+  interface.
+- [Índice da documentação](../../docs/README.md) — fonte oficial de cada
+  assunto.
