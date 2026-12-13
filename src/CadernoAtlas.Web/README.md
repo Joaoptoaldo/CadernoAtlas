@@ -20,7 +20,10 @@ instaladas):
 - **TypeScript** em modo `strict`, com verificação por `tsc --noEmit`
 - **Vite 8** com `@vitejs/plugin-react` para desenvolvimento e build
 - **Bootstrap 5.3**, do qual somente o CSS é importado (em `src/main.tsx`),
-  combinado aos estilos próprios em `src/index.css` e `src/App.css`
+  combinado aos estilos próprios organizados por responsabilidade:
+  globais e tema em `src/styles/`, layout e navegação em `src/app/`,
+  componentes compartilhados em `src/components/ui/` e arquivos CSS das
+  funcionalidades com estilos próprios em `src/features/`
 - **oxlint** para lint
 - **Vitest** com **Testing Library** (React, user-event e jest-dom) e
   **jsdom** para os testes
@@ -33,7 +36,7 @@ referência para reproduzir o ambiente de validação.
 
 ## Funcionalidades disponíveis
 
-A navegação tem seis seções. A seção inicial é o planejamento semanal.
+A navegação tem sete seções. A seção inicial é o planejamento semanal.
 
 ### Planejamento semanal
 
@@ -149,8 +152,7 @@ CadernoAtlas.Web/
 └── src/
     ├── main.tsx          # Entrada: Bootstrap CSS, StrictMode, #root
     ├── App.tsx           # Reexporta app/App
-    ├── App.css           # Estilos da aplicação
-    ├── index.css         # Estilos globais
+    ├── styles/           # Variáveis, global, tema Bootstrap, componentes e layout
     ├── apiClient.ts      # Cliente HTTP único (fetch + Problem Details)
     ├── app/              # Shell, navegação e orquestração das páginas
     │   ├── App.tsx
