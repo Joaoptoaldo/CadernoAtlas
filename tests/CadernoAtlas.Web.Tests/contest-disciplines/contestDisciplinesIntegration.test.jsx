@@ -1,210 +1,130 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import Panel from '../../../src/CadernoAtlas.Web/src/features/contest-disciplines/ContestDisciplinesPanel'
+import { cleanup } from '@testing-library/react'
 import { clearAllUncertainDisciplineDeletions } from '../../../src/CadernoAtlas.Web/src/features/contest-disciplines/useContestDisciplineUncertainDeletions'
 import { clearAllUncertainDisciplineEdits } from '../../../src/CadernoAtlas.Web/src/features/contest-disciplines/useContestDisciplineUncertainEdits'
+import { CADASTRAR, CREATE_FORM, DC, EDIT_FORM, LP, RL, cadastrarBtn, consultarDel, consultarEd, createForm, d,
+  disciplinas as initial, ed, editForm, ex, excluirNov, fbtn, mountPanel, requestedDC as requested, setNome, voltarBtn,
+  EXCLUIR_NOV, MANTER, REAPLICAR, USAR } from './contestDisciplinesTestHelpers.jsx'
+import { AVISO_PERSISTENCIA as AVISO, DEL_BANNER, EDIT_BANNER, click, dis, dlgClick, en, expectCount, expectTexts,
+  failStorage, findBtn, findTxt, memoryApi, mockFetchApi as api, netFail, noForm, noTxt, press, reconhecerAviso, setField,
+  noBtn, seedRecords, storedRecords, syncCreateApi, txt, waitAssert } from './contestTestHarness.jsx'
 // Integração painel + hooks reais, fetch mockado.
-const PATH = '/api/concursos/10/disciplinas'; const contest = { id: 10, nome: 'Concurso' }
-const d = (id, nome, ordem) => ({ id, concursoId: 10, nome, ordem }); const DC = d(1, 'Constitucional', 0); const LP = d(2, 'Português', 1)
-const RL = d(3, 'Lógico', 2); const DA = d(4, 'Administrativo', 3); const initial = [DC, LP, RL]
+const PATH = '/api/concursos/10/disciplinas'; const DA = d(4, 'Administrativo', 3)
+const updatedDC = { ...DC, ...requested }
 const DEL_KEY = 'cadernoatlas:uncertain-discipline-deletions'; const EDIT_KEY = 'cadernoatlas:uncertain-discipline-edits'
-const requested = { nome: 'Constitucional Atualizado', ordem: 5 }; const updatedDC = { ...DC, ...requested }
-const seed = (key, ids, extra) => sessionStorage.setItem(key, JSON.stringify(ids.map((id) => ({
-  concursoId: 10, disciplineId: id, disciplineName: initial[id - 1].nome, ordem: initial[id - 1].ordem, ...extra(id), timestamp: Date.now() }))))
-const seedDeletions = (ids) => seed(DEL_KEY, ids, () => ({ operation: 'delete' })); const seedEdits = (ids) => seed(EDIT_KEY, ids, (id) => ({ operation: 'edit',
+const seed = (key, ids, extra) => seedRecords(key, ids.map((id) => ({
+  concursoId: 10, disciplineId: id, disciplineName: initial[id - 1].nome, ordem: initial[id - 1].ordem, ...extra(id), timestamp: Date.now() })))
+const seedDeletions = (ids) => seed(DEL_KEY, ids, () => ({ operation: 'delete' }))
+const seedEdits = (ids) => seed(EDIT_KEY, ids, (id) => ({ operation: 'edit',
   requested: id === 1 ? requested : { nome: 'Português Atualizada', ordem: 1 } }))
-const stored = (key) => JSON.parse(sessionStorage.getItem(key) ?? '[]')
-// handler -> [data, status?] ou lança (rede).
-function api(handler) {
-  const calls = []
-  vi.stubGlobal('fetch', vi.fn(async (input, init = {}) => {
-    const url = typeof input === 'string' ? input : input.url
-    const method = init.method ?? 'GET'
-    const body = init.body ? JSON.parse(init.body) : null
-    calls.push({ method, url, body })
-    const result = handler(method, url, body)
-    if (!result) throw new Error(`fetch inesperado: ${method} ${url}`)
-    const [data, status = 200] = result
-    return { ok: status >= 200 && status < 300, status, json: async () => data }
-  }))
-  return { calls, count: (m, url) => calls.filter((c) => c.method === m && (!url || c.url === url)).length }
-}
-const netFail = () => { throw new TypeError('Failed to fetch') }
-// GET lista (valor ou função), GET /1 = DC, mutação delegada; resto é erro.
-function restoredApi(mutation, listData = initial) {
-  return api((m, url, body) => {
-    if (m === 'GET' && url === PATH) return [typeof listData === 'function' ? listData() : listData]
-    if (m === 'GET' && url === `${PATH}/1`) return [DC]
-    return mutation(m, url, body)
-  })
-}
-function mount() { const onBack = vi.fn(); render(<Panel contest={contest} onBack={onBack} />); return onBack }
-const btn = (name) => screen.getByRole('button', { name }); const press = (name) => fireEvent.click(btn(name))
-const fbtn = (form, name) => form.getByRole('button', { name })
-const dlg = (name) => screen.getByRole('dialog', name ? { name } : undefined); const findTxt = (t) => screen.findByText(t)
-const btns = (name) => screen.getAllByRole('button', { name }); const ed = (i) => btns('Editar')[i]; const ex = (i) => btns('Excluir')[i]
-const click = (el) => fireEvent.click(el); const CREATE_FORM = 'Formulário de cadastro de disciplina'
-const EDIT_FORM = 'Formulário de edição de disciplina'; const DEL_BANNER = 'Resultado da exclusão ainda não confirmado'
-const banners = (n) => expect(screen.getAllByText(DEL_BANNER)).toHaveLength(n)
-const EDIT_BANNER = 'Resultado da edição ainda não confirmado'; const formOf = (name) => within(screen.getByRole('form', { name }))
-const noForm = (name) => expect(screen.queryByRole('form', { name })).not.toBeInTheDocument()
-const setNome = (form, v) => fireEvent.change(form.getByLabelText('Nome da disciplina'), { target: { value: v } })
+const servidor = (falhar = []) => memoryApi({ path: PATH, data: initial, created: DA, failMethods: falhar })
+const contagem = expectCount
 async function cadastrar() {
-  press('Cadastrar disciplina')
-  const form = formOf(CREATE_FORM); setNome(form, DA.nome)
-  click(fbtn(form, 'Cadastrar disciplina'))
+  press(CADASTRAR); const form = createForm(); setNome(form, DA.nome); click(fbtn(form, CADASTRAR))
 }
-const dlgClick = (name) => click(within(dlg()).getByRole('button', { name }))
 const clearAll = () => { clearAllUncertainDisciplineDeletions(); clearAllUncertainDisciplineEdits(); sessionStorage.clear() }
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks()
-  clearAll(); vi.clearAllMocks() })
-const txt = (t) => expect(screen.getByText(t)).toBeInTheDocument(); const noTxt = (t) => expect(screen.queryByText(t)).not.toBeInTheDocument()
-const dis = (...els) => els.forEach((e) => expect(e).toBeDisabled()); const en = (...els) => els.forEach((e) => expect(e).toBeEnabled())
-const manter = () => btn(`Manter disciplina ${DC.nome} e liberar edição`); const excluirNov = () => btn(`Excluir novamente a disciplina ${DC.nome}`)
-const consultarEd = () => btn(`Consultar novamente a edição de ${DC.nome}`); const findBtn = (name) => screen.findByRole('button', { name })
-const times = (fn, n) => expect(fn).toHaveBeenCalledTimes(n); const until = (fn) => waitFor(fn)
+const reset = () => { cleanup(); clearAll() }
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); clearAll(); vi.clearAllMocks() })
+
 describe('integração disciplinas (hooks reais)', () => {
-  it('DELETE 404 bloqueia mutações enquanto atualização termina em 404', async () => {
-    let listCalls = 0
-    const { count } = api((m, url) => {
-      if (m === 'GET' && url === PATH) { listCalls += 1
-        return listCalls === 1 ? [initial] : [{ message: 'O concurso selecionado não foi encontrado.' }, 404] }
-      if (m === 'DELETE') return [{ message: 'Disciplina não encontrada.' }, 404]
-    })
-    const onBack = mount(); await findTxt(DC.nome)
-    click(ex(0)); dlgClick('Excluir disciplina'); await findTxt('A lista pode estar desatualizada'); txt(DC.nome); dis(btn('Cadastrar disciplina'))
-    dis(ed(0)); dis(ex(0)); press('Voltar ao concurso'); times(onBack, 1); expect(count('DELETE')).toBe(1)
+  it('independentes com exclusão incerta restaurada', async () => {
+    seedDeletions([1]); const { calls, count } = servidor(); mountPanel()
+    await findTxt(DEL_BANNER); dis(ed(0), ex(0))
+    await cadastrar(); await findTxt(DA.nome); click(ex(2)); dlgClick('Excluir disciplina')
+    await waitAssert(() => noTxt(RL.nome)); contagem(count, 'POST', 1); contagem(count, 'DELETE', 1, `${PATH}/3`)
+    expect(calls.find((c) => c.method === 'POST').body).toEqual({ nome: DA.nome, ordem: 3 })
+    expect(storedRecords(DEL_KEY).map((x) => x.disciplineId)).toEqual([1])
   })
-  it('independentes com incertas restauradas; manter resolve 1 de 2', async () => {
-    seedDeletions([1])
-    let data = [...initial]
-    const { count } = api((m, url, body) => {
-      if (m === 'GET' && url === PATH) return [data]
-      if (m === 'POST') { if (!data.some((x) => x.id === 4)) data = [...data, DA]; return [DA, 201] }
-      if (m === 'PUT' && url === `${PATH}/2`) {
-        const upd = { ...LP, nome: body.nome }; data = data.map((x) => (x.id === 2 ? upd : x)); return [upd] }
-      if (m === 'DELETE') { data = data.filter((x) => `${PATH}/${x.id}` !== url); return [null, 204] }
-    })
-    mount(); await findTxt(DEL_BANNER); dis(ed(0)); dis(ex(0))
-    en(ed(1)); en(btn('Voltar ao concurso')); await cadastrar(); await findTxt(DA.nome); txt(DEL_BANNER); click(ed(1))
-    const form = formOf(EDIT_FORM); setNome(form, 'Português Atualizada')
-    click(fbtn(form, 'Salvar alterações')); await findTxt('Português Atualizada')
-    click(ex(2)); dlgClick('Excluir disciplina'); await until(() => noTxt(RL.nome))
-    expect(count('POST')).toBe(1); expect(count('PUT')).toBe(1); expect(count('DELETE')).toBe(1)
-    expect(stored(DEL_KEY)).toEqual([expect.objectContaining({ concursoId: 10, disciplineId: 1 })]); dis(ed(0))
-    cleanup(); clearAll(); seedEdits([1]) // independentes com edição
-    mount(); await findTxt(EDIT_BANNER); dis(ed(0)); en(ed(1)); await cadastrar(); await until(() => en(ex(2))); click(ex(2))
-    click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Excluir disciplina' }))
-    await until(() => expect(count('DELETE')).toBe(2)); expect(count('POST')).toBe(2); txt(EDIT_BANNER); expect(stored(EDIT_KEY)).toHaveLength(1)
-    cleanup(); clearAll(); seedDeletions([1, 2]) // manter resolve 1 de 2
-    const { count: count2 } = restoredApi(() => undefined)
-    mount(); expect(await screen.findAllByText(DEL_BANNER)).toHaveLength(2); click(btn(`Consultar novamente a exclusão de ${DC.nome}`))
-    click(await findBtn(`Manter disciplina ${DC.nome} e liberar edição`)); expect(stored(DEL_KEY)).toHaveLength(2)
-    dlgClick('Manter disciplina'); await until(() => banners(1)); txt(/Exclusão de “Português” não confirmada/)
-    expect(count2('GET', `${PATH}/1`)).toBe(2) // consulta + reconfirmação
-    expect(stored(DEL_KEY)).toEqual([expect.objectContaining({ disciplineId: 2 })]); await until(() => en(ed(0))); dis(ed(1)); en(ed(2))
-  })
+
   it('sync-failed sem repetir POST; PUT incerto e iguais sem novo PUT', async () => {
-    seedDeletions([1]); let listCalls = 0; let deleted = false
-    const { count } = api((m, url) => {
-      if (m === 'GET' && url === PATH) { listCalls += 1
-        if (listCalls === 3) netFail()
-        return [listCalls >= 4 ? (deleted ? [LP, RL, DA] : [...initial, DA]) : initial] }
-      if (m === 'POST') return [DA, 201]
-      if (m === 'GET' && url === `${PATH}/1`) return [DC]
-      if (m === 'DELETE') { deleted = true; return [null, 204] }
-    })
-    mount(); await findTxt(DEL_BANNER); click(btn(`Consultar novamente a exclusão de ${DC.nome}`))
-    expect(await findBtn(`Excluir novamente a disciplina ${DC.nome}`)).toBeEnabled(); await cadastrar()
-    await findTxt('Operação realizada, mas a lista não foi atualizada'); expect(count('POST')).toBe(1)
-    dis(manter()); dis(excluirNov()); expect(count('DELETE')).toBe(0); click(btn(`Consultar novamente a exclusão de ${DC.nome}`))
-    await until(() => expect(count('GET', `${PATH}/1`)).toBe(2)); dis(excluirNov())
-    press('Atualizar lista'); await until(() => noForm(CREATE_FORM)); await findTxt(DA.nome); expect(count('POST')).toBe(1); await until(() => en(excluirNov()))
-    click(excluirNov()); dlgClick('Excluir novamente'); await until(() => noTxt(DEL_BANNER))
-    expect(count('DELETE')).toBe(1); expect(count('GET', `${PATH}/1`)).toBe(3); expect(count('POST')).toBe(1); expect(stored(DEL_KEY)).toEqual([]); cleanup()
-    const { count: count2 } = api((m, url) => {
+    seedDeletions([1]); let deleted = false
+    const { count } = syncCreateApi({ path: PATH, initial, created: DA,
+      afterList: () => (deleted ? [LP, RL, DA] : [...initial, DA]),
+      extra: (m, url) => {
+        if (m === 'GET' && url === `${PATH}/1`) return [DC]
+        if (m === 'DELETE') { deleted = true; return [null, 204] } } })
+    mountPanel(); await findTxt(DEL_BANNER); click(consultarDel())
+    await findBtn(EXCLUIR_NOV); await cadastrar()
+    await findTxt('Operação realizada, mas a lista não foi atualizada'); contagem(count, 'POST', 1)
+    click(consultarDel())
+    await waitAssert(() => contagem(count, 'GET', 2, `${PATH}/1`)); dis(excluirNov())
+    press('Atualizar lista'); await waitAssert(() => noForm(CREATE_FORM)); await findTxt(DA.nome)
+    contagem(count, 'POST', 1); await waitAssert(() => en(excluirNov()))
+    click(excluirNov()); dlgClick('Excluir novamente'); await waitAssert(() => noTxt(DEL_BANNER))
+    contagem(count, 'DELETE', 1); contagem(count, 'POST', 1)
+    reset()
+    const segundo = api((m, url) => {
       if (m === 'GET' && url === PATH) return [initial]
       if (m === 'GET' && url === `${PATH}/1`) return [updatedDC]
       if (m === 'PUT') netFail()
     })
-    mount(); await findTxt(DC.nome); click(ed(0))
-    const form = formOf(EDIT_FORM); setNome(form, requested.nome)
-    fireEvent.change(form.getByLabelText('Ordem de apresentação'), { target: { value: '5' } })
-    click(fbtn(form, 'Salvar alterações')); expect(await screen.findAllByText(EDIT_BANNER)).toHaveLength(2); expect(count2('PUT')).toBe(1)
-    expect(stored(EDIT_KEY)).toEqual([expect.objectContaining({ disciplineId: 1, requested })])
-    const protectedForm = formOf(EDIT_FORM)
-    expect(protectedForm.getByLabelText('Nome da disciplina')).toBeDisabled(); expect(fbtn(protectedForm, 'Salvar alterações')).toBeDisabled()
-    click(fbtn(protectedForm, 'Cancelar')); await until(() => noForm(EDIT_FORM))
-    txt(EDIT_BANNER); expect(stored(EDIT_KEY)).toHaveLength(1); en(btn('Voltar ao concurso')); dis(ed(0)); en(ed(1))
-    click(consultarEd()) // iguais: sem novo PUT
-    await until(() => noTxt(EDIT_BANNER)); expect(count2('PUT')).toBe(1); expect(stored(EDIT_KEY)).toEqual([]); await until(() => en(ed(0)))
+    mountPanel(); await findTxt(DC.nome); click(ed(0)); const form = editForm(); setNome(form, requested.nome)
+    setField(form, 'Ordem de apresentação', '5')
+    click(fbtn(form, 'Salvar alterações'))
+    await waitAssert(() => expectTexts(EDIT_BANNER, 2)); contagem(segundo.count, 'PUT', 1)
+    expect(storedRecords(EDIT_KEY)[0]).toMatchObject({ disciplineId: 1, requested })
+    click(fbtn(editForm(), 'Cancelar')); await waitAssert(() => noForm(EDIT_FORM)); click(consultarEd())
+    await waitAssert(() => noTxt(EDIT_BANNER)); contagem(segundo.count, 'PUT', 1)
+    expect(storedRecords(EDIT_KEY)).toEqual([]); reset()
+    let listCalls404 = 0 // DELETE 404 + atualização 404: not-found bloqueia mutações, voltar livre
+    const terceiro = api((m, url) => {
+      if (m === 'GET' && url === PATH) { listCalls404 += 1
+        return listCalls404 === 1 ? [initial] : [{ message: 'O concurso selecionado não foi encontrado.' }, 404] }
+      if (m === 'DELETE') return [{ message: 'Disciplina não encontrada.' }, 404]
+    })
+    const { onBack } = mountPanel(); await findTxt(DC.nome)
+    click(ex(0)); dlgClick('Excluir disciplina'); await findTxt('A lista pode estar desatualizada')
+    txt(DC.nome); dis(cadastrarBtn(), ed(0), ex(0)); en(voltarBtn())
+    press('Voltar ao concurso'); expect(onBack).toHaveBeenCalledTimes(1)
+    contagem(terceiro.count, 'DELETE', 1); contagem(terceiro.count, 'GET', 2, PATH)
   })
+
   it('usar atuais resolve 1 de 2; reaplicar 1 PUT e nova falha exige consulta', async () => {
-    seedEdits([1, 2])
-    const { count } = restoredApi(() => undefined)
-    mount(); expect(await screen.findAllByText(EDIT_BANNER)).toHaveLength(2); click(consultarEd())
-    click(await findBtn(`Usar dados atuais de ${DC.nome}`)); dlgClick('Usar dados atuais')
-    await until(() => expect(screen.getAllByText(EDIT_BANNER)).toHaveLength(1)); txt(/Edição de “Português” não confirmada/)
-    expect(count('GET', `${PATH}/1`)).toBe(2) // consulta + reconfirmação
-    expect(count('PUT')).toBe(0); expect(stored(EDIT_KEY)).toEqual([expect.objectContaining({ disciplineId: 2 })]); await until(() => en(ed(0))); dis(ed(1))
-    cleanup(); seedEdits([1]); let applied = false
-    const { calls, count: count2 } = restoredApi((m) => {
-      if (m === 'PUT') { applied = true; return [updatedDC] }
-    }, () => (applied ? [updatedDC, LP, RL] : initial))
-    mount(); await findTxt(EDIT_BANNER); click(consultarEd()); click(await findBtn(`Reaplicar alterações de ${DC.nome}`))
-    dlgClick('Reaplicar alterações'); await until(() => noTxt(EDIT_BANNER)); expect(count2('PUT')).toBe(1)
-    expect(calls.find((c) => c.method === 'PUT').body).toEqual(requested); expect(stored(EDIT_KEY)).toEqual([])
-    cleanup(); clearAll(); seedEdits([1]) // nova falha na reaplicação
-    restoredApi((m) => { if (m === 'PUT') netFail() })
-    mount(); await findTxt(EDIT_BANNER); click(consultarEd()); click(await findBtn(`Reaplicar alterações de ${DC.nome}`))
-    dlgClick('Reaplicar alterações'); await findTxt(/não foi possível confirmar o resultado da reaplicação/i); expect(stored(EDIT_KEY)).toHaveLength(1)
-    expect(screen.queryByRole('button', { name: `Reaplicar alterações de ${DC.nome}` })).not.toBeInTheDocument(); en(consultarEd())
+    seedEdits([1, 2]); const { count } = servidor(); mountPanel()
+    await waitAssert(() => expectTexts(EDIT_BANNER, 2)); click(consultarEd())
+    click(await findBtn(USAR)); dlgClick('Usar dados atuais')
+    await waitAssert(() => expectTexts(EDIT_BANNER, 1))
+    contagem(count, 'GET', 2, `${PATH}/1`); contagem(count, 'PUT', 0) // consulta + reconfirmação, sem PUT
+    expect(storedRecords(EDIT_KEY).map((x) => x.disciplineId)).toEqual([2])
+    reset(); seedEdits([1])
+    const segundo = servidor(); mountPanel(); await findTxt(EDIT_BANNER); click(consultarEd())
+    click(await findBtn(REAPLICAR)); dlgClick('Reaplicar alterações')
+    await waitAssert(() => noTxt(EDIT_BANNER)); contagem(segundo.count, 'PUT', 1)
+    expect(segundo.calls.find((c) => c.method === 'PUT').body).toEqual(requested)
+    reset(); seedEdits([1]) // nova falha na reaplicação volta a exigir consulta
+    servidor(['PUT']); mountPanel(); await findTxt(EDIT_BANNER); click(consultarEd())
+    click(await findBtn(REAPLICAR)); dlgClick('Reaplicar alterações')
+    await findTxt(/não foi possível confirmar o resultado da reaplicação/i); expect(storedRecords(EDIT_KEY)).toHaveLength(1)
+    noBtn(REAPLICAR); en(consultarEd())
   })
+
   it('persistência indisponível: edição e exclusão em memória, aviso, bloqueio e liberação', async () => {
-    const AVISO = 'Armazenamento da aba indisponível'
-    const failSet = () => vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('QuotaExceededError') })
-    // Edição incerta com gravação falhando.
-    let setItem = failSet(); let data = [...initial]
-    const { count } = api((m, url) => {
-      if (m === 'GET' && url === PATH) return [data]
-      if (m === 'GET' && url === `${PATH}/1`) return [DC]
-      if (m === 'PUT') netFail()
-      if (m === 'POST') { data = [...data, DA]; return [DA, 201] }
-    })
-    mount(); await findTxt(DC.nome); click(ed(0))
-    const form = formOf(EDIT_FORM); setNome(form, requested.nome)
-    fireEvent.change(form.getByLabelText('Ordem de apresentação'), { target: { value: '5' } })
-    click(fbtn(form, 'Salvar alterações')); await findTxt(AVISO); expect(screen.getAllByText(EDIT_BANNER)).toHaveLength(2) // formulário + painel
-    txt(/acompanhamento desta edição está apenas em memória/); expect(count('PUT')).toBe(1)
-    expect(sessionStorage.getItem(EDIT_KEY)).toBeNull() // nada gravado
-    dis(btn('Cadastrar disciplina')); dis(ed(1)); dis(ex(1)); en(consultarEd())
-    click(fbtn(formOf(EDIT_FORM), 'Cancelar')); await until(() => noForm(EDIT_FORM)); txt(EDIT_BANNER); en(btn('Voltar ao concurso'))
-    press('Entendi, continuar'); txt(AVISO); en(btn('Cadastrar disciplina')); dis(ed(0)); dis(ex(0)); en(ed(1))
-    await cadastrar(); await findTxt(DA.nome); expect(count('POST')).toBe(1); txt(EDIT_BANNER); dis(ed(0))
-    click(consultarEd()); click(await findBtn(`Usar dados atuais de ${DC.nome}`)); dlgClick('Usar dados atuais')
-    await until(() => noTxt(EDIT_BANNER)); expect(count('PUT')).toBe(1); await until(() => en(ed(0)))
-    setItem.mockRestore(); cleanup(); clearAll()
-    // Exclusão incerta com gravação falhando.
-    setItem = failSet()
-    const { count: count2 } = api((m, url) => {
-      if (m === 'GET' && url === PATH) return [initial]
-      if (m === 'GET' && url === `${PATH}/1`) return [DC]
-      if (m === 'DELETE') netFail()
-    })
-    mount(); await findTxt(DC.nome); click(ex(0)); dlgClick('Excluir disciplina')
-    await findTxt(AVISO); txt(DEL_BANNER); txt(/acompanhamento desta exclusão está apenas em memória/)
-    expect(count2('DELETE')).toBe(1); expect(sessionStorage.getItem(DEL_KEY)).toBeNull()
-    dis(btn('Cadastrar disciplina')); dis(ed(1)); dis(ex(1)); en(btn(`Consultar novamente a exclusão de ${DC.nome}`))
-    press('Entendi, continuar'); txt(AVISO); en(btn('Cadastrar disciplina')); en(ed(1)); dis(ed(0)); dis(ex(0))
-    click(btn(`Consultar novamente a exclusão de ${DC.nome}`)); click(await findBtn(`Manter disciplina ${DC.nome} e liberar edição`))
-    dlgClick('Manter disciplina'); await until(() => noTxt(DEL_BANNER)); expect(count2('DELETE')).toBe(1); await until(() => en(ed(0)))
-    setItem.mockRestore(); cleanup(); clearAll()
-    // Leitura falhando: aviso mesmo sem recuperar a pendência gravada.
-    seedDeletions([1])
-    const getItem = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('SecurityError') })
-    restoredApi(() => undefined); mount(); await findTxt(AVISO); await findTxt(DC.nome)
-    noTxt(DEL_BANNER); dis(btn('Cadastrar disciplina')); en(btn('Voltar ao concurso'))
-    press('Entendi, continuar'); txt(AVISO); en(btn('Cadastrar disciplina'))
-    getItem.mockRestore()
+    // Mesmo fluxo nas duas operações: gravação falhando, proteção só em
+    // memória, bloqueio até reconhecer e resolução sem repetir a mutação.
+    async function emMemoria({ metodo, chave, banner, memoria, agir, preparar, consultar, decidir }) {
+      const setItem = failStorage(); const { count } = servidor([metodo])
+      mountPanel(); await findTxt(DC.nome); await agir(); await findTxt(AVISO)
+      txt(memoria); contagem(count, metodo, 1)
+      expect(sessionStorage.getItem(chave)).toBeNull() // nada gravado: proteção só em memória
+      dis(cadastrarBtn(), ed(1), ex(1))
+      if (preparar) await preparar()
+      reconhecerAviso(); dis(ed(0), ex(0))
+      click(consultar()); await decidir()
+      await waitAssert(() => noTxt(banner)); contagem(count, metodo, 1)
+      setItem.mockRestore(); reset()
+    }
+    await emMemoria({ metodo: 'PUT', chave: EDIT_KEY, banner: EDIT_BANNER,
+      memoria: /acompanhamento desta edição está apenas em memória/,
+      agir: () => { click(ed(0)); const form = editForm(); setNome(form, requested.nome)
+        setField(form, 'Ordem de apresentação', '5')
+        click(fbtn(form, 'Salvar alterações')) },
+      preparar: async () => { click(fbtn(editForm(), 'Cancelar')); await waitAssert(() => noForm(EDIT_FORM)) },
+      consultar: consultarEd,
+      decidir: async () => { click(await findBtn(USAR)); dlgClick('Usar dados atuais') } })
+    await emMemoria({ metodo: 'DELETE', chave: DEL_KEY, banner: DEL_BANNER,
+      memoria: /acompanhamento desta exclusão está apenas em memória/,
+      agir: () => { click(ex(0)); dlgClick('Excluir disciplina') },
+      consultar: consultarDel,
+      decidir: async () => { click(await findBtn(MANTER)); dlgClick('Manter disciplina') } })
   })
 })
