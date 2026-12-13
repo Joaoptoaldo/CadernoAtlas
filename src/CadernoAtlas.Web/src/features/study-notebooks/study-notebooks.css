@@ -49,6 +49,7 @@
 
 .study-notebooks-list {
   display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
   gap: 10px;
   min-width: 0;
 }
@@ -98,7 +99,8 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-top: 0.75rem;
+  margin-top: auto;
+  padding-top: 0.75rem;
 }
 
 .study-notebooks-form .study-notebooks-actions {
@@ -141,4 +143,15 @@
   color: #78857d;
   font-size: 10px;
   line-height: 1.6;
+}
+
+.study-notebooks-uncertain .button {
+  max-width: 100%;
+  white-space: normal;
+}
+
+@media (max-width: 480px) {
+  .study-notebooks-panel .panel-heading {
+    flex-direction: column;
+  }
 }

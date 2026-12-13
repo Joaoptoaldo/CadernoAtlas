@@ -18,8 +18,8 @@
 }
 
 .btn-danger {
-  --bs-btn-bg: #b46051;
-  --bs-btn-border-color: #b46051;
+  --bs-btn-bg: #9a5144;
+  --bs-btn-border-color: #9a5144;
   --bs-btn-color: #fff;
   --bs-btn-hover-bg: #9a5144;
   --bs-btn-hover-border-color: #9a5144;
@@ -27,8 +27,8 @@
   --bs-btn-active-bg: #84463a;
   --bs-btn-active-border-color: #84463a;
   --bs-btn-active-color: #fff;
-  --bs-btn-disabled-bg: #b46051;
-  --bs-btn-disabled-border-color: #b46051;
+  --bs-btn-disabled-bg: #9a5144;
+  --bs-btn-disabled-border-color: #9a5144;
   --bs-btn-disabled-color: rgba(255, 255, 255, 0.65);
   --bs-btn-focus-box-shadow: 0 0 0 0.25rem rgba(180, 96, 81, 0.4);
 }
@@ -110,4 +110,24 @@ a {
   --bs-alert-bg: var(--bs-warning-bg-subtle, #fef3e2);
   --bs-alert-border-color: var(--bs-warning-border-subtle, #e8c98e);
   --bs-alert-link-color: var(--bs-warning-text-emphasis, #5c4015);
+}
+
+/* Rodapé do modal: botões dividem a largura em telas pequenas em
+   vez de empilhar desalinhados à direita. */
+@media (max-width: 480px) {
+  .modal-footer .btn {
+    flex: 1;
+  }
+}
+
+/* Foco visível com contraste suficiente sobre os controles Bootstrap. */
+.btn:focus-visible, .btn-close:focus {
+  outline: 3px solid #2d776d;
+  outline-offset: 3px;
+  box-shadow: none;
+}
+
+.form-control:focus, .form-select:focus {
+  outline: 3px solid #2d776d;
+  outline-offset: 1px;
 }

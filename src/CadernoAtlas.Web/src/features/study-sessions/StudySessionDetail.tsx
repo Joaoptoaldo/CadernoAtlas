@@ -12,6 +12,7 @@ import {
 } from './studySessionTypes'
 import StudySessionForm from './StudySessionForm'
 import SessionConfirmModal from './SessionConfirmModal'
+import { useDialogFocus } from '../../components/ui/useDialogFocus'
 
 const defaultGetErrorMessage = (error: unknown, fallback: string): string =>
   error instanceof Error && error.message ? error.message : fallback
@@ -151,6 +152,25 @@ export default function StudySessionDetail({
     type: 'delete' | 'transition'
     transition?: StudySessionTransition
   } | null>(null)
+  const dialogRef = useRef<HTMLDivElement>(null)
+  const closeButtonRef = useRef<HTMLButtonElement>(null)
+  const isEditing = editing || hasUncertainEditForSession
+
+  useDialogFocus({
+    active: true,
+    containerRef: dialogRef,
+    initialFocusRef: closeButtonRef,
+    onEscape: () => {
+      if (isEditing && !hasUncertainEditForSession && status === 'success') {
+        setEditing(false)
+      } else {
+        onClose()
+      }
+    },
+    escapeDisabled: transitioning || reconciling,
+    suspended: confirmAction !== null,
+    contentKey: `${status}-${isEditing ? 'editing' : 'view'}-${session?.situacao ?? ''}-${transitioning}-${reconciling}`,
+  })
 
   const handleDeleteSyncFailure = useCallback((message: string) => {
     dispatchSync({ type: 'SET_DELETE_SYNC_FAILED' })
@@ -468,17 +488,19 @@ export default function StudySessionDetail({
   if (status === 'loading') {
     return (
       <div
+        ref={dialogRef}
         className="study-session-detail-overlay"
         role="dialog"
         aria-modal="true"
         aria-labelledby="detail-title"
+        tabIndex={-1}
       >
         <div className="study-session-detail-panel">
           <div className="study-session-detail-header">
             <h2 id="detail-title">Carregando…</h2>
           </div>
           <div className="study-session-detail-content" role="status">
-            <div className="loading-spinner" aria-label="Carregando detalhes da sessão" />
+            <div className="loading-spinner" aria-hidden="true" /><span className="visually-hidden">Carregando detalhes da sessão…</span>
           </div>
         </div>
       </div>
@@ -488,11 +510,11 @@ export default function StudySessionDetail({
   if (status === 'error') {
     const isNotFound = errorStatus === 404
     return (
-      <div className="study-session-detail-overlay" role="dialog" aria-modal="true" aria-labelledby="detail-title">
+      <div ref={dialogRef} className="study-session-detail-overlay" role="dialog" aria-modal="true" aria-labelledby="detail-title" tabIndex={-1}>
         <div className="study-session-detail-panel">
           <div className="study-session-detail-header">
             <h2 id="detail-title">{isNotFound ? 'Sessão não encontrada' : 'Erro ao carregar'}</h2>
-            <button className="icon-button" onClick={onClose} aria-label="Fechar">
+            <button ref={closeButtonRef} type="button" className="icon-button" onClick={onClose} aria-label="Fechar detalhes da sessão">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <line x1="18" y1="6" x2="6" y2="18" />
                 <line x1="6" y1="6" x2="18" y2="18" />
@@ -523,7 +545,7 @@ export default function StudySessionDetail({
 
   if ((editing && session.situacao === 0) || hasUncertainEditForSession) {
     return (
-      <div className="study-session-detail-overlay" role="dialog" aria-modal="true" aria-labelledby="detail-title">
+      <div ref={dialogRef} className="study-session-detail-overlay" role="dialog" aria-modal="true" aria-labelledby="detail-title" tabIndex={-1}>
         <div className="study-session-detail-panel">
           <StudySessionForm
             mode="edit"
@@ -556,7 +578,9 @@ export default function StudySessionDetail({
   return (
     <>
       <div
+        ref={dialogRef}
         className="study-session-detail-overlay"
+        tabIndex={-1}
         role={confirmAction === null ? 'dialog' : undefined}
         aria-modal={confirmAction === null ? 'true' : undefined}
         aria-labelledby="detail-title"
@@ -566,7 +590,7 @@ export default function StudySessionDetail({
         <div className="study-session-detail-panel">
           <div className="study-session-detail-header">
             <h2 id="detail-title">{session.titulo}</h2>
-            <button className="icon-button" onClick={onClose} aria-label="Fechar">
+            <button ref={closeButtonRef} type="button" className="icon-button" onClick={onClose} aria-label="Fechar detalhes da sessão">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <line x1="18" y1="6" x2="6" y2="18" />
                 <line x1="6" y1="6" x2="18" y2="18" />
@@ -643,7 +667,7 @@ export default function StudySessionDetail({
               )}
             </dl>
             {shouldShowSyncGuidance && (
-              <div className="task-uncertain-guidance" role="status" aria-live="polite">
+              <div className="task-uncertain-guidance" role="status">
                 <p>{getGuidanceMessage()}</p>
                 <button
                   className="text-button"

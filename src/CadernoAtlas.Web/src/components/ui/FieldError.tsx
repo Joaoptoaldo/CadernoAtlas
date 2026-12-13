@@ -6,5 +6,5 @@ interface FieldErrorProps {
 }
 
 export default function FieldError({ id, message }: FieldErrorProps) {
-  return <div id={id} className="invalid-feedback">{message}</div>
+  return <div id={id} className="invalid-feedback" role="status">{message}</div>
 }

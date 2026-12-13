@@ -2,7 +2,7 @@
 
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;650;700&display=swap');
 
-h1, h2, h3, p {
+h1, h2, h3, h4, p, strong, dd {
   overflow-wrap: anywhere;
 }
 
@@ -25,6 +25,6 @@ button, input, textarea, select { font: inherit; }
 
 button { cursor: pointer; }
 
-button:focus-visible, a:focus-visible { outline: 3px solid #7db9ac; outline-offset: 3px; }
+button:focus-visible, a:focus-visible { outline: 3px solid #2d776d; outline-offset: 3px; }
 
 ::selection { color: #163b37; background: #d5ebe5; }

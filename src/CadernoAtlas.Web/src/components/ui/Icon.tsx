@@ -10,6 +10,9 @@ export type IconName =
   | 'empty'
   | 'calendarDays'
   | 'search'
+  | 'list'
+  | 'target'
+  | 'notebook'
 
 interface IconProps {
   name: IconName
@@ -86,6 +89,25 @@ export default function Icon({
       <>
         <circle cx="10.5" cy="10.5" r="6.5" />
         <path d="m16 16 5 5" />
+      </>
+    ),
+    list: (
+      <>
+        <path d="M9 6h11M9 12h11M9 18h11" />
+        <path d="M4 6h.01M4 12h.01M4 18h.01" />
+      </>
+    ),
+    target: (
+      <>
+        <circle cx="12" cy="12" r="9" />
+        <circle cx="12" cy="12" r="5" />
+        <circle cx="12" cy="12" r="1" />
+      </>
+    ),
+    notebook: (
+      <>
+        <path d="M6 3h13v18H6z" />
+        <path d="M6 7H4M6 12H4M6 17H4M10 8h5" />
       </>
     ),
   }

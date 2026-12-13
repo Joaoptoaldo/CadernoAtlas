@@ -1,314 +1,182 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { HttpError } from '../../../src/CadernoAtlas.Web/src/apiClient'
 import { MutationSyncError } from '../../../src/CadernoAtlas.Web/src/features/shared/mutationOutcome'
 import { useCadernos } from '../../../src/CadernoAtlas.Web/src/features/study-notebooks/useCadernos'
 import { useCadernoMutations } from '../../../src/CadernoAtlas.Web/src/features/study-notebooks/useCadernoMutations'
-import { runHookAction as run, expectCalledOnce, expectNotCalled, hookState, gate, mockResolvedValue, mockRejectedValue } from '../helpers/ui.js'
-
+import { runHookAction as run, expectCalledOnce as once, expectNotCalled as never, hookState as st, gate, mockResolvedValue as ok, mockRejectedValue as bad } from '../helpers/ui.js'
 const request = { titulo: 'Matemática', descricao: 'Funções' }
-const caderno = { id: 1, ...request, criadoEm: '2026-12-01T10:00:00Z' }
-const outro = { id: 2, titulo: 'História', descricao: null, criadoEm: '2026-12-02T10:00:00Z' }
-const render = (options) => renderHook(() => useCadernoMutations(options))
-const create = (result, req = request) => run(() => result.current.createCaderno(req))
-const update = (result, req = request) => run(() => result.current.updateCaderno(1, req))
-const remove = (result) => run(() => result.current.deleteCaderno(caderno))
-const reconcile = (result) => run(() => result.current.reconcile())
-const network = () => new TypeError('Failed to fetch')
-
-describe('useCadernos (lista)', () => {
-  it('só consulta ao ativar; vazio, erro com retry preservando dados', async () => {
-    const apiGet = vi.fn().mockResolvedValueOnce([])
-      .mockResolvedValueOnce([caderno]).mockRejectedValueOnce(new Error('Falha ao atualizar'))
-    const { result, rerender } = renderHook(({ a }) => useCadernos({ active: a, apiGet }),
-      { initialProps: { a: false } })
-    expectNotCalled(apiGet)
-    rerender({ a: true })
-    await waitFor(() => expect(hookState(result)).toEqual({ status: 'success', data: [], error: null }))
-    act(() => result.current.retry())
-    await waitFor(() => expect(hookState(result).data).toEqual([caderno]))
-    act(() => result.current.retry())
-    await waitFor(() => expect(hookState(result)).toMatchObject({ status: 'error', data: [caderno] }))
-    expect(apiGet).toHaveBeenCalledWith('/api/cadernos', expect.anything())
-  })
+const caderno = { id: 1, ...request }
+const outro = { id: 2, titulo: 'História', descricao: null }
+const anterior = { ...caderno, titulo: 'Matemática antiga', descricao: null }
+const R = (o) => renderHook(() => useCadernoMutations(o)).result
+const create = (r, req = request) => run(() => r.current.createCaderno(req))
+const update = (r) => run(() => r.current.updateCaderno(1, request))
+const remove = (r) => run(() => r.current.deleteCaderno(caderno))
+const reconcile = (r) => run(() => r.current.reconcile())
+const http = (s, m = 'x') => new HttpError(m, s)
+const net = () => new TypeError('x')
+const eq = (a, b) => expect(a).toEqual(b)
+const mo = (r, o) => expect(st(r)).toMatchObject(o)
+const val = async (p, v) => eq(await p, { value: v })
+const err = async (p, re) => expect((await p).error.message).toMatch(re)
+const seq = (...vs) => { const m = vi.fn(); vs.forEach((v) => m.mockImplementationOnce(() => v instanceof Error ? Promise.reject(v) : Promise.resolve(v))); return m }
+const cw = (m, ...a) => expect(m).toHaveBeenCalledWith(...a)
+const times = (m, n) => expect(m).toHaveBeenCalledTimes(n)
+const invalidated = (r, mock) => { mo(r, { status: 'uncertain' })
+  expect(st(r).possibleMatch ?? st(r).current).toBeUndefined(); once(mock) }
+it('lista: só ao ativar; retry, erro preserva dados', async () => {
+  const apiGet = seq([caderno], new Error('Falha ao atualizar'))
+  const { result: r, rerender } = renderHook(({ a }) => useCadernos({ active: a, apiGet }), { initialProps: { a: false } })
+  never(apiGet); rerender({ a: true })
+  await waitFor(() => mo(r, { status: 'success', data: [caderno] }))
+  act(() => r.current.retry())
+  await waitFor(() => mo(r, { status: 'error', data: [caderno] }))
 })
-
-describe('useCadernoMutations — cadastro', () => {
-  it('linha de base, POST normalizado e atualização da lista; falha da linha de base não envia POST', async () => {
-    const apiGet = vi.fn().mockResolvedValueOnce([outro]).mockResolvedValueOnce([outro, caderno])
-    const apiPost = mockResolvedValue(caderno)
-    const { result } = render({ apiGet, apiPost })
-    expect(await create(result, { titulo: '  Matemática ', descricao: '  Funções ' })).toEqual({ value: caderno })
-    expect(apiPost).toHaveBeenCalledWith('/api/cadernos', request)
-    expect(apiGet).toHaveBeenCalledTimes(2)
-    expect(hookState(result)).toMatchObject({ status: 'success', mode: 'create' })
-
-    const blockedPost = vi.fn()
-    const falha = render({ apiGet: mockRejectedValue(new Error('Falha ao consultar')), apiPost: blockedPost }).result
-    expect((await create(falha)).error.message).toMatch(/Falha ao consultar/)
-    expectNotCalled(blockedPost)
-    expect(hookState(falha)).toMatchObject({ status: 'error', mode: 'create' })
-  })
-
-  it('POST confirmado com falha de atualização gera MutationSyncError sem repetir', async () => {
-    const apiGet = vi.fn().mockResolvedValueOnce([]).mockRejectedValueOnce(new Error('lista fora'))
-    const apiPost = mockResolvedValue(caderno)
-    const { result } = render({ apiGet, apiPost })
-    const outcome = await create(result)
-    expect(outcome.error).toBeInstanceOf(MutationSyncError)
-    expect(hookState(result)).toMatchObject({ status: 'sync-failed', mode: 'create' })
-    expectCalledOnce(apiPost)
-  })
-
-  it.each([['único candidato', [caderno]], ['nenhum', []], ['vários', [caderno, { ...caderno, id: 3 }]]])(
-    'POST incerto com %s: sem escolha automática nem repetição; aceite ou encerramento explícitos',
-    async (_label, found) => {
-      const apiGet = vi.fn().mockResolvedValueOnce([outro]).mockResolvedValue(found)
-      const apiPost = mockRejectedValue(network())
-      const apiPut = vi.fn(); const apiDelete = vi.fn()
-      const { result } = render({ apiGet, apiPost, apiPut, apiDelete })
-      await create(result)
-      expect(hookState(result)).toMatchObject({ status: 'uncertain', mode: 'create' })
-      expect((await update(result)).error.message).toMatch(/reconcilie/i)
-      expect((await remove(result)).error.message).toMatch(/reconcilie/i)
-      expectNotCalled(apiPut); expectNotCalled(apiDelete)
-      expect(await reconcile(result)).toEqual({ value: false })
-      expect(hookState(result).possibleMatch ?? null).toEqual(found.length === 1 ? caderno : null)
-      if (found.length > 1) expect(hookState(result).message).toMatch(/vários cadastros/i)
-      expectCalledOnce(apiPost)
-      if (found.length === 1) {
-        expect(await run(() => result.current.acceptPossibleMatch())).toEqual({ value: true })
-        expect(hookState(result)).toMatchObject({ status: 'reconciled', caderno })
-        return
-      }
-      let stopped
-      act(() => { stopped = result.current.stopTrackingUncertainMutation() })
-      expect(stopped).toBe(true)
-      expect(hookState(result)).toEqual({ status: 'idle' })
-      expectCalledOnce(apiPost)
-    })
-
-  it('falha na reconciliação do cadastro preserva pendência e invalida correspondência anterior', async () => {
-    const apiGet = vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([caderno])
-      .mockRejectedValueOnce(new Error('consulta fora'))
-    const apiPost = mockRejectedValue(new HttpError('indisponível', 503))
-    const { result } = render({ apiGet, apiPost })
-    await create(result)
-    await reconcile(result)
-    expect(hookState(result).possibleMatch).toEqual(caderno)
-    expect((await reconcile(result)).error.message).toMatch(/consulta fora/)
-    expect(hookState(result)).toMatchObject({ status: 'uncertain', reconciliationError: 'consulta fora' })
-    expect(hookState(result).possibleMatch).toBeUndefined()
-    expect(await run(() => result.current.acceptPossibleMatch())).toEqual({ value: false })
-    expectCalledOnce(apiPost)
-  })
-
-  it('aceite reconfirma o candidato: se ele sumiu ou mudou, preserva a pendência', async () => {
-    const apiGet = vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([caderno])
-      .mockResolvedValueOnce([])
-    const apiPost = mockRejectedValue(network())
-    const { result } = render({ apiGet, apiPost })
-    await create(result)
-    await reconcile(result)
-    expect(hookState(result).possibleMatch).toEqual(caderno)
-    expect(await run(() => result.current.acceptPossibleMatch())).toEqual({ value: false })
-    expect(hookState(result)).toMatchObject({ status: 'uncertain', mode: 'create' })
-    expect(hookState(result).possibleMatch).toBeUndefined()
-    expect(hookState(result).message).toMatch(/não está mais na lista/)
-    expectCalledOnce(apiPost)
-  })
+it('cadastro: base, POST normalizado; falha da base sem POST', async () => {
+  const apiGet = seq([outro], [outro, caderno])
+  const apiPost = ok(caderno); const r = R({ apiGet, apiPost })
+  await val(create(r, { titulo: '  Matemática ', descricao: '  Funções ' }), caderno)
+  cw(apiPost, '/api/cadernos', request); times(apiGet, 2)
+  const blocked = vi.fn(); const falha = R({ apiGet: bad(new Error('Falha ao consultar')), apiPost: blocked })
+  await err(create(falha), /Falha ao consultar/); never(blocked); mo(falha, { status: 'error' })
 })
-
-describe('useCadernoMutations — edição', () => {
-  it('PUT confirmado atualiza lista; 404 e erro definido são terminais', async () => {
-    const apiGet = mockResolvedValue([caderno]); const apiPut = mockResolvedValue(caderno)
-    const { result } = render({ apiGet, apiPut })
-    expect(await update(result)).toEqual({ value: caderno })
-    expect(apiPut).toHaveBeenCalledWith('/api/cadernos/1', request)
-    expectCalledOnce(apiGet)
-
-    const semRegistro = render({ apiPut: mockRejectedValue(new HttpError('não encontrado', 404)) }).result
-    await update(semRegistro)
-    expect(hookState(semRegistro)).toMatchObject({ status: 'not-found' })
-
-    const invalido = render({ apiPut: mockRejectedValue(new HttpError('título inválido', 400)) }).result
-    await update(invalido)
-    expect(hookState(invalido)).toMatchObject({ status: 'error', mode: 'edit', message: 'título inválido' })
+it.each([['único', [caderno]], ['nenhum', []], ['vários', [caderno, { ...caderno, id: 3 }]]])(
+  'POST incerto (%s): sem escolha/repetição; aceite/encerramento explícitos', async (_l, found) => {
+    const apiGet = seq([outro], found, found)
+    const apiPost = bad(net()); const apiPut = vi.fn(); const apiDelete = vi.fn()
+    const r = R({ apiGet, apiPost, apiPut, apiDelete })
+    await create(r); mo(r, { status: 'uncertain', mode: 'create' })
+    await err(update(r), /reconcilie/i); await err(remove(r), /reconcilie/i); never(apiPut); never(apiDelete)
+    await val(reconcile(r), false)
+    eq(st(r).possibleMatch ?? null, found.length === 1 ? caderno : null)
+    once(apiPost)
+    if (found.length === 1) {
+      await val(run(() => r.current.acceptPossibleMatch()), true); mo(r, { status: 'reconciled', caderno }); return
+    }
+    let stopped; act(() => { stopped = r.current.stopTrackingUncertainMutation() })
+    expect(stopped).toBe(true); eq(st(r), { status: 'idle' }); once(apiPost)
   })
-
-  async function uncertainEdit({ current, putAfter } = {}) {
-    const apiPut = vi.fn().mockRejectedValueOnce(network())
-    if (putAfter) apiPut.mockImplementation(putAfter)
-    const apiGet = vi.fn()
-    const { result } = render({ apiGet, apiPut })
-    await update(result)
-    expect(hookState(result)).toMatchObject({ status: 'uncertain', mode: 'edit', requested: request })
-    return { result, apiGet, apiPut, current }
+it('invalidação: falha na reconciliação; candidato sumiu no aceite', async () => {
+  const apiGet = seq([], [caderno], new Error('consulta fora'))
+  const apiPost = bad(http(503)); const r = R({ apiGet, apiPost })
+  await create(r); await reconcile(r); eq(st(r).possibleMatch, caderno)
+  await err(reconcile(r), /consulta fora/); expect(st(r).reconciliationError).toBe('consulta fora')
+  invalidated(r, apiPost); await val(run(() => r.current.acceptPossibleMatch()), false); once(apiPost)
+  const get2 = seq([], [caderno], [])
+  const post2 = bad(net()); const r2 = R({ apiGet: get2, apiPost: post2 })
+  await create(r2); await reconcile(r2); eq(st(r2).possibleMatch, caderno)
+  await val(run(() => r2.current.acceptPossibleMatch()), false)
+  expect(st(r2).message).toMatch(/não está mais na lista/); invalidated(r2, post2)
+})
+it('edição: PUT confirmado atualiza lista; 404/400 terminais distintos', async () => {
+  const apiGet = ok([caderno]); const apiPut = ok(caderno); const r = R({ apiGet, apiPut })
+  await val(update(r), caderno)
+  cw(apiPut, '/api/cadernos/1', request); once(apiGet)
+  for (const [s, state] of [[404, { status: 'not-found' }],
+    [400, { status: 'error', mode: 'edit', message: 'título inválido' }]]) {
+    const x = R({ apiPut: bad(http(s, s === 404 ? 'não encontrado' : 'título inválido')) })
+    await update(x); mo(x, state)
   }
-
-  it('incerta com dados iguais reconcilia sem novo PUT; 404 na consulta resolve como não encontrado', async () => {
-    const igual = await uncertainEdit()
-    igual.apiGet.mockResolvedValueOnce(caderno).mockResolvedValueOnce([caderno])
-    expect(await reconcile(igual.result)).toEqual({ value: true })
-    expectCalledOnce(igual.apiPut)
-    expect(hookState(igual.result)).toMatchObject({ status: 'success', mode: 'edit' })
-
-    const sumiu = await uncertainEdit()
-    sumiu.apiGet.mockRejectedValueOnce(new HttpError('não encontrado', 404))
-    expect(await reconcile(sumiu.result)).toEqual({ value: true })
-    expect(hookState(sumiu.result)).toMatchObject({ status: 'not-found' })
-    expectCalledOnce(sumiu.apiPut)
-  })
-
-  it('dados diferentes: decisão exige consulta prévia e nova consulta; usar atuais não envia PUT', async () => {
-    const anterior = { ...caderno, titulo: 'Matemática antiga', descricao: null }
-    const { result, apiGet, apiPut } = await uncertainEdit()
-    const keep = () => run(() => result.current.keepCurrentAfterUncertainEdit())
-    expect((await keep()).error.message).toMatch(/consulte/i)
-    expectNotCalled(apiGet); expectCalledOnce(apiPut)
-    apiGet.mockResolvedValueOnce(anterior)
-    expect(await reconcile(result)).toEqual({ value: false })
-    expect(hookState(result).current).toEqual(anterior)
-    apiGet.mockResolvedValueOnce(anterior).mockResolvedValueOnce([anterior])
-    expect(await keep()).toEqual({ value: true })
-    expect(apiGet).toHaveBeenCalledTimes(3) // reconciliação + reconfirmação + lista
-    expectCalledOnce(apiPut)
-    expect(hookState(result)).toMatchObject({ status: 'reconciled', caderno: anterior })
-  })
-
-  it('reaplicar: nova consulta e no máximo um PUT com valores originais; já iguais não envia PUT', async () => {
-    const anterior = { ...caderno, titulo: 'Matemática antiga' }
-    const { result, apiGet, apiPut } = await uncertainEdit({ putAfter: async () => caderno })
-    apiGet.mockResolvedValueOnce(anterior).mockResolvedValueOnce(anterior).mockResolvedValueOnce([caderno])
-    await reconcile(result)
-    expect(await run(() => result.current.reapplyAfterUncertainEdit())).toEqual({ value: true })
-    expect(apiPut).toHaveBeenCalledTimes(2)
-    expect(apiPut).toHaveBeenLastCalledWith('/api/cadernos/1', request)
-
-    const iguais = await uncertainEdit()
-    iguais.apiGet.mockResolvedValueOnce(anterior).mockResolvedValueOnce(caderno).mockResolvedValueOnce([caderno])
-    await reconcile(iguais.result)
-    expect(await run(() => iguais.result.current.reapplyAfterUncertainEdit())).toEqual({ value: true })
-    expectCalledOnce(iguais.apiPut)
-  })
-
-  it('falha na decisão preserva pendência, invalida consulta antiga e exige nova consulta', async () => {
-    const anterior = { ...caderno, titulo: 'Matemática antiga' }
-    const { result, apiGet, apiPut } = await uncertainEdit({ putAfter: async () => { throw network() } })
-    apiGet.mockResolvedValueOnce(anterior)
-    await reconcile(result)
-    apiGet.mockRejectedValueOnce(new Error('consulta fora'))
-    expect(await run(() => result.current.reapplyAfterUncertainEdit())).toEqual({ value: false })
-    expect(hookState(result)).toMatchObject({ status: 'uncertain', mode: 'edit' })
-    expect(hookState(result).current).toBeUndefined()
-    expect(hookState(result).reconciliationError).toMatch(/consulte.*novamente/i)
-    const calls = apiGet.mock.calls.length
-    expect((await run(() => result.current.reapplyAfterUncertainEdit())).error.message).toMatch(/consulte/i)
-    expect(apiGet).toHaveBeenCalledTimes(calls)
-    expectCalledOnce(apiPut)
-    // Nova consulta reautoriza; PUT da reaplicação falha e preserva de novo.
-    apiGet.mockResolvedValueOnce(anterior).mockResolvedValueOnce(anterior)
-    await reconcile(result)
-    expect(await run(() => result.current.reapplyAfterUncertainEdit())).toEqual({ value: false })
-    expect(apiPut).toHaveBeenCalledTimes(2)
-    expect(hookState(result)).toMatchObject({ status: 'uncertain', mode: 'edit' })
-    expect(hookState(result).current).toBeUndefined()
-  })
 })
-
-describe('useCadernoMutations — exclusão', () => {
-  it('DELETE confirmado e 404 resolvem; falha de lista gera MutationSyncError', async () => {
-    const apiGet = mockResolvedValue([]); const apiDelete = mockResolvedValue(undefined)
-    const { result } = render({ apiGet, apiDelete })
-    expect(await remove(result)).toEqual({ value: undefined })
-    expect(apiDelete).toHaveBeenCalledWith('/api/cadernos/1')
-    expect(hookState(result)).toMatchObject({ status: 'deleted', cadernoId: 1 })
-
-    const jaExcluido = render({ apiGet: mockResolvedValue([]),
-      apiDelete: mockRejectedValue(new HttpError('não encontrado', 404)) }).result
-    expect(await remove(jaExcluido)).toEqual({ value: undefined })
-    expect(hookState(jaExcluido).message).toMatch(/já havia sido excluído/)
-
-    const sync = render({ apiGet: mockRejectedValue(new Error('lista fora')),
-      apiDelete: mockResolvedValue(undefined) }).result
-    expect((await remove(sync)).error).toBeInstanceOf(MutationSyncError)
-    expect(hookState(sync)).toMatchObject({ status: 'sync-failed', mode: 'delete' })
-  })
-
-  async function uncertainDelete(deleteAfter) {
-    const apiDelete = vi.fn().mockRejectedValueOnce(new HttpError('indisponível', 503))
-    if (deleteAfter) apiDelete.mockImplementation(deleteAfter)
-    const apiGet = vi.fn()
-    const { result } = render({ apiGet, apiDelete })
-    await remove(result)
-    expect(hookState(result)).toMatchObject({ status: 'uncertain', mode: 'delete', titulo: 'Matemática' })
-    return { result, apiGet, apiDelete }
-  }
-
-  it('incerta com GET 404 confirma exclusão sem repetir DELETE', async () => {
-    const { result, apiGet, apiDelete } = await uncertainDelete()
-    apiGet.mockRejectedValueOnce(new HttpError('não encontrado', 404)).mockResolvedValueOnce([])
-    expect(await reconcile(result)).toEqual({ value: true })
-    expect(hookState(result)).toMatchObject({ status: 'deleted' })
-    expectCalledOnce(apiDelete)
-  })
-
-  it('GET 200 preserva e expõe atuais; manter usa nova consulta sem DELETE', async () => {
-    const { result, apiGet, apiDelete } = await uncertainDelete()
-    expect((await run(() => result.current.keepAfterUncertainDelete())).error.message).toMatch(/consulte/i)
-    apiGet.mockResolvedValueOnce(caderno)
-    expect(await reconcile(result)).toEqual({ value: false })
-    expect(hookState(result).current).toEqual(caderno)
-    apiGet.mockResolvedValueOnce(caderno).mockResolvedValueOnce([caderno])
-    expect(await run(() => result.current.keepAfterUncertainDelete())).toEqual({ value: true })
-    expectCalledOnce(apiDelete)
-    expect(hookState(result)).toMatchObject({ status: 'reconciled', caderno })
-  })
-
-  it('excluir novamente: nova consulta e um DELETE; 404 na reconfirmação resolve sem DELETE', async () => {
-    const { result, apiGet, apiDelete } = await uncertainDelete(async () => undefined)
-    apiGet.mockResolvedValueOnce(caderno).mockResolvedValueOnce(caderno).mockResolvedValueOnce([])
-    await reconcile(result)
-    expect(await run(() => result.current.deleteAgainAfterUncertain())).toEqual({ value: true })
-    expect(apiDelete).toHaveBeenCalledTimes(2)
-    expect(hookState(result)).toMatchObject({ status: 'deleted' })
-
-    const sumiu = await uncertainDelete()
-    sumiu.apiGet.mockResolvedValueOnce(caderno)
-      .mockRejectedValueOnce(new HttpError('não encontrado', 404)).mockResolvedValueOnce([])
-    await reconcile(sumiu.result)
-    expect(await run(() => sumiu.result.current.deleteAgainAfterUncertain())).toEqual({ value: true })
-    expectCalledOnce(sumiu.apiDelete)
-  })
-
-  it('falha na decisão de exclusão preserva pendência e exige nova consulta', async () => {
-    const { result, apiGet, apiDelete } = await uncertainDelete(async () => { throw network() })
-    apiGet.mockResolvedValueOnce(caderno).mockResolvedValueOnce(caderno)
-    await reconcile(result)
-    expect(await run(() => result.current.deleteAgainAfterUncertain())).toEqual({ value: false })
-    expect(apiDelete).toHaveBeenCalledTimes(2)
-    expect(hookState(result)).toMatchObject({ status: 'uncertain', mode: 'delete' })
-    expect(hookState(result).current).toBeUndefined()
-    expect((await run(() => result.current.keepAfterUncertainDelete())).error.message).toMatch(/consulte/i)
-  })
+async function uncertainEdit(putAfter) {
+  const apiPut = vi.fn().mockRejectedValueOnce(net())
+  if (putAfter) apiPut.mockImplementation(putAfter)
+  const apiGet = vi.fn(); const r = R({ apiGet, apiPut })
+  await update(r); mo(r, { status: 'uncertain', mode: 'edit', requested: request })
+  return [r, apiGet, apiPut]
+}
+it('edição incerta igual sem PUT; 404 na consulta = não encontrado', async () => {
+  const [r, get, put] = await uncertainEdit()
+  get.mockImplementation(seq(caderno, [caderno]))
+  await val(reconcile(r), true); once(put); mo(r, { status: 'success', mode: 'edit' })
+  const [r2, get2, put2] = await uncertainEdit()
+  get2.mockImplementation(seq(http(404))); await val(reconcile(r2), true)
+  mo(r2, { status: 'not-found' }); once(put2)
 })
-
-describe('useCadernoMutations — concorrência', () => {
-  it('operação em andamento bloqueia mutações e reconciliação', async () => {
-    const [postPromise, resolvePost] = gate()
-    const apiPost = vi.fn(() => postPromise)
-    const apiGet = vi.fn().mockResolvedValueOnce([]).mockResolvedValue([caderno])
-    const { result } = render({ apiGet, apiPost, apiPut: vi.fn(), apiDelete: vi.fn() })
-    let first
-    await act(async () => {
-      first = result.current.createCaderno(request)
-      await waitFor(() => expectCalledOnce(apiPost))
-    })
-    expect((await create(result)).error.message).toMatch(/em andamento/i)
-    expect((await update(result)).error.message).toMatch(/em andamento/i)
-    expect((await reconcile(result)).error.message).toMatch(/antes de reconciliar/i)
-    expectCalledOnce(apiPost)
-    await act(async () => { resolvePost(caderno); await first })
-    expect(hookState(result)).toMatchObject({ status: 'success' })
-  })
+it('diferentes: decisão exige consulta/nova consulta; manter sem PUT', async () => {
+  const [r, apiGet, apiPut] = await uncertainEdit()
+  const keep = () => run(() => r.current.keepCurrentAfterUncertainEdit())
+  await err(keep(), /consulte/i); never(apiGet); once(apiPut)
+  apiGet.mockImplementation(seq(anterior)); await val(reconcile(r), false); eq(st(r).current, anterior)
+  apiGet.mockImplementation(seq(anterior, [anterior]))
+  await val(keep(), true); times(apiGet, 3); once(apiPut)
+  mo(r, { status: 'reconciled', caderno: anterior })
+})
+it('reaplicar: nova consulta, ≤1 PUT original; já iguais não envia PUT', async () => {
+  const [r, apiGet, apiPut] = await uncertainEdit(async () => caderno)
+  apiGet.mockImplementation(seq(anterior, anterior, [caderno]))
+  await reconcile(r); await val(run(() => r.current.reapplyAfterUncertainEdit()), true)
+  times(apiPut, 2); expect(apiPut).toHaveBeenLastCalledWith('/api/cadernos/1', request)
+  const [r2, get2, put2] = await uncertainEdit()
+  get2.mockImplementation(seq(anterior, caderno, [caderno]))
+  await reconcile(r2); await val(run(() => r2.current.reapplyAfterUncertainEdit()), true); once(put2)
+})
+it('falha na decisão invalida consulta e exige nova; PUT falho preserva', async () => {
+  const [r, apiGet, apiPut] = await uncertainEdit(async () => { throw net() })
+  apiGet.mockImplementation(seq(anterior, new Error('consulta fora'))); await reconcile(r)
+  await val(run(() => r.current.reapplyAfterUncertainEdit()), false); invalidated(r, apiPut)
+  expect(st(r).reconciliationError).toMatch(/consulte.*novamente/i)
+  const calls = apiGet.mock.calls.length
+  await err(run(() => r.current.reapplyAfterUncertainEdit()), /consulte/i)
+  times(apiGet, calls); once(apiPut)
+  apiGet.mockImplementation(seq(anterior, anterior)); await reconcile(r)
+  await val(run(() => r.current.reapplyAfterUncertainEdit()), false)
+  times(apiPut, 2); expect(st(r).current).toBeUndefined(); mo(r, { status: 'uncertain', mode: 'edit' })
+})
+it('DELETE/404 resolvem; lista falha pós-POST/DELETE = MutationSyncError', async () => {
+  const apiDelete = ok(undefined); const r = R({ apiGet: ok([]), apiDelete })
+  await val(remove(r), undefined); cw(apiDelete, '/api/cadernos/1')
+  mo(r, { status: 'deleted', cadernoId: 1 })
+  const ja = R({ apiGet: ok([]), apiDelete: bad(http(404)) })
+  await val(remove(ja), undefined); mo(ja, { status: 'deleted' })
+  const syncDel = ok(undefined); const sd = R({ apiGet: bad(new Error('lista fora')), apiDelete: syncDel })
+  expect((await remove(sd)).error).toBeInstanceOf(MutationSyncError); once(syncDel)
+  mo(sd, { status: 'sync-failed', mode: 'delete' })
+  const getPost = seq([], new Error('lista fora'))
+  const apiPost = ok(caderno); const sp = R({ apiGet: getPost, apiPost })
+  expect((await create(sp)).error).toBeInstanceOf(MutationSyncError); once(apiPost)
+  mo(sp, { status: 'sync-failed', mode: 'create' })
+})
+async function uncertainDelete(deleteAfter) {
+  const apiDelete = vi.fn().mockRejectedValueOnce(http(503))
+  if (deleteAfter) apiDelete.mockImplementation(deleteAfter)
+  const apiGet = vi.fn(); const r = R({ apiGet, apiDelete })
+  await remove(r); mo(r, { status: 'uncertain', mode: 'delete', titulo: 'Matemática' })
+  return [r, apiGet, apiDelete]
+}
+it('exclusão incerta: GET 404 confirma; 200+manter reconsulta', async () => {
+  const [a, getA, delA] = await uncertainDelete()
+  getA.mockImplementation(seq(http(404), []))
+  await val(reconcile(a), true); mo(a, { status: 'deleted' }); once(delA)
+  const [r, apiGet, apiDelete] = await uncertainDelete()
+  await err(run(() => r.current.keepAfterUncertainDelete()), /consulte/i)
+  apiGet.mockImplementation(seq(caderno)); await val(reconcile(r), false); eq(st(r).current, caderno)
+  apiGet.mockImplementation(seq(caderno, [caderno]))
+  await val(run(() => r.current.keepAfterUncertainDelete()), true); once(apiDelete)
+  mo(r, { status: 'reconciled', caderno })
+})
+it('excluir de novo: reconsulta, 1 DELETE; 404 reconfirma sem DELETE; falha preserva', async () => {
+  const [r, apiGet, apiDelete] = await uncertainDelete(async () => undefined)
+  apiGet.mockImplementation(seq(caderno, caderno, []))
+  await reconcile(r); await val(run(() => r.current.deleteAgainAfterUncertain()), true)
+  times(apiDelete, 2); mo(r, { status: 'deleted' })
+  const [s, getS, delS] = await uncertainDelete()
+  getS.mockImplementation(seq(caderno, http(404), []))
+  await reconcile(s); await val(run(() => s.current.deleteAgainAfterUncertain()), true); once(delS)
+  const [f, getF, delF] = await uncertainDelete(async () => { throw net() })
+  getF.mockImplementation(seq(caderno, caderno)); await reconcile(f)
+  await val(run(() => f.current.deleteAgainAfterUncertain()), false)
+  times(delF, 2); mo(f, { status: 'uncertain', mode: 'delete' })
+  expect(st(f).current).toBeUndefined()
+  await err(run(() => f.current.keepAfterUncertainDelete()), /consulte/i)
+})
+it('concorrência: em andamento bloqueia mutações/reconciliação', async () => {
+  const [promise, resolve] = gate(); const apiPost = vi.fn(() => promise)
+  const apiGet = seq([], [caderno])
+  const r = R({ apiGet, apiPost, apiPut: vi.fn(), apiDelete: vi.fn() })
+  let first
+  await act(async () => { first = r.current.createCaderno(request); await waitFor(() => once(apiPost)) })
+  await err(create(r), /em andamento/i); await err(reconcile(r), /antes de reconciliar/i); once(apiPost)
+  await act(async () => { resolve(caderno); await first }); mo(r, { status: 'success' })
 })

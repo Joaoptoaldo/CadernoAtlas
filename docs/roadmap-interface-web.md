@@ -175,6 +175,19 @@ novo por arquivo e mantendo `fileParallelism: false`; como o ambiente é
 reutilizado, os testes precisam continuar limpando `sessionStorage`, mocks e
 listeners explicitamente, sem depender de isolamento entre arquivos.
 
+Em 13/12/2026, uma terceira simplificação reduziu a suíte de 30 arquivos e
+221 testes (282.383 bytes com helpers) para 30 arquivos e 163 testes
+(197.996 bytes, redução de 29,9%), sem alterar código de produção. A
+redução veio de consolidar a mesma garantia testada em hook, painel e
+integração em uma única camada, remover variantes menores de cenários já
+cobertos em outra entidade ou camada e compactar helpers e fixtures,
+preservando operações incertas sem repetir POST/PUT/DELETE, reconciliação e
+decisões com nova consulta, `MutationSyncError`, persistência e
+indisponibilidade do `sessionStorage`, liberação explícita, regiões
+protegidas e cascatas de tópicos, concorrência, payloads, caminhos
+400/404/409, proveniência da importação, foco do detalhe de sessão e o CRUD
+essencial de cada seção.
+
 Os testes cobrem os fluxos de disponibilidade, demandas, tarefas, planejamento,
 sessões de estudo (listagem, filtros, criação, edição, transições de situação,
 exclusão de planejadas, concorrência, resultados incertos e reconciliação via

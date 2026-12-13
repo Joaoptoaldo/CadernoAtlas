@@ -1,0 +1,47 @@
+/* Dashboard: ajustes responsivos sobre a grade Bootstrap, alinhados
+   aos breakpoints do app (a sidebar altera a largura útil). */
+
+.dashboard-scope .container-fluid {
+  padding-right: 0;
+  padding-left: 0;
+}
+
+.dashboard-scope .row {
+  margin-right: 0;
+  margin-left: 0;
+}
+
+.dashboard-scope .row > * {
+  padding-right: 8px;
+  padding-left: 8px;
+}
+
+.dashboard-scope .row > *:first-child {
+  padding-left: 0;
+}
+
+.dashboard-scope .row > *:last-child {
+  padding-right: 0;
+}
+
+.dashboard-scope h2.h3 {
+  font-size: 20px;
+  font-weight: 650;
+}
+
+.dashboard-scope .table {
+  font-size: 12.5px;
+}
+
+/* Entre 992 e 1100px a sidebar expandida reduz o conteúdo: KPIs em
+   2 colunas e blocos principais empilhados evitam cards estreitos. */
+@media (min-width: 992px) and (max-width: 1100px) {
+  .dashboard-scope .col-lg-3 {
+    width: 50%;
+  }
+
+  .dashboard-scope .col-lg-8,
+  .dashboard-scope .col-lg-4 {
+    width: 100%;
+  }
+}

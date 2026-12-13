@@ -170,12 +170,12 @@ function ConcursoCard({
       {(concurso.urlOrigem || concurso.urlEditalOuPaginaOficial) && (
         <div className="contest-discovery-links">
           {concurso.urlOrigem && (
-            <a href={concurso.urlOrigem} target="_blank" rel="noreferrer">
+            <a href={concurso.urlOrigem} target="_blank" rel="noreferrer" aria-label={`Abrir página de origem de ${concurso.orgao} (abre em nova aba)`}>
               Abrir página de origem
             </a>
           )}
           {concurso.urlEditalOuPaginaOficial && (
-            <a href={concurso.urlEditalOuPaginaOficial} target="_blank" rel="noreferrer">
+            <a href={concurso.urlEditalOuPaginaOficial} target="_blank" rel="noreferrer" aria-label={`Consultar edital ou página oficial de ${concurso.orgao} (abre em nova aba)`}>
               Consultar edital ou página oficial
             </a>
           )}
@@ -198,6 +198,7 @@ function ConcursoCard({
             aria-describedby={selectionBlocked ? 'contest-import-selection-lock' : undefined}
             disabled={selectionBlocked}
             onClick={() => onSelectContest(concurso)}
+            aria-label={`Revisar para importar concurso de ${concurso.orgao}`}
           >
             Revisar para importar
           </button>
@@ -391,7 +392,7 @@ export default function ContestDiscoveryPanel({
           <section className="contest-discovery-source" aria-label="Metadados da fonte externa">
             <div className="contest-discovery-source-heading">
               <strong>Fonte dos dados: {state.data.metadados.fonte}</strong>
-              <span>{numberFormatter.format(state.data.totalFiltrado)} resultados</span>
+              <span aria-live="polite">{numberFormatter.format(state.data.totalFiltrado)} resultados</span>
             </div>
             <p>{state.data.metadados.atribuicao}</p>
             <div className="contest-discovery-source-meta">
@@ -400,10 +401,10 @@ export default function ContestDiscoveryPanel({
               <span>Referência: {formatDate(state.data.metadados.dataReferencia)}</span>
               <span>Atualizado em: {formatDateTime(state.data.metadados.atualizadoEm)}</span>
               {state.data.metadados.urlFonte && (
-                <a href={state.data.metadados.urlFonte} target="_blank" rel="noreferrer">Site da fonte</a>
+                <a href={state.data.metadados.urlFonte} target="_blank" rel="noreferrer" aria-label="Site da fonte (abre em nova aba)">Site da fonte</a>
               )}
               {state.data.metadados.urlLicenca && (
-                <a href={state.data.metadados.urlLicenca} target="_blank" rel="noreferrer">Consultar licença</a>
+                <a href={state.data.metadados.urlLicenca} target="_blank" rel="noreferrer" aria-label="Consultar licença (abre em nova aba)">Consultar licença</a>
               )}
             </div>
           </section>
@@ -439,7 +440,7 @@ export default function ContestDiscoveryPanel({
               >
                 Anterior
               </button>
-              <span>Página {state.data.pagina} de {state.data.totalPaginas}</span>
+              <span aria-live="polite">Página {state.data.pagina} de {state.data.totalPaginas}</span>
               <button
                 className="button button-secondary"
                 type="button"

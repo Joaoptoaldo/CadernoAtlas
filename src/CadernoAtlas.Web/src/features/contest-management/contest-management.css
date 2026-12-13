@@ -332,3 +332,83 @@
   gap: 0.5rem;
   margin-top: 0.75rem;
 }
+
+/* Classes dos formulários de concurso/disciplina/tópico, antes sem
+   regra: espelham o padrão de cadernos/descoberta. */
+.contest-management-form-fields > fieldset {
+  display: grid;
+  gap: 15px;
+}
+
+.contest-management-form-fields {
+  display: grid;
+  gap: 15px;
+}
+
+.contest-management-form-note {
+  margin: 0;
+  color: #78857d;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.contest-management-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.contest-management-possible-match {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  background: #fff;
+  border: 1px solid #eadfc4;
+  border-radius: 8px;
+}
+
+.contest-management-uncertain {
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.contest-management-uncertain .button,
+.contest-management-delete-decisions .button {
+  max-width: 100%;
+  white-space: normal;
+}
+
+.contest-management-card-meta,
+.contest-management-origin-heading {
+  overflow-wrap: anywhere;
+}
+
+@container contest-management (max-width: 850px) {
+  .contest-management-form .col-md-4,
+  .contest-management-form .col-md-6,
+  .contest-management-form .col-md-8 {
+    width: 100%;
+  }
+}
+
+@container contest-management (max-width: 480px) {
+  .contest-management-details {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr));
+  }
+
+  .contest-management-panel .panel-heading,
+  .contest-management-details-column .panel-heading {
+    flex-direction: column;
+  }
+
+  .contest-management-panel-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+}
+
+.contest-management-possible-match p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

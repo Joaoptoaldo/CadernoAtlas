@@ -76,3 +76,26 @@
     padding-left: 10px;
   }
 }
+
+.contest-topic-actions .button {
+  min-width: 0;
+  white-space: normal;
+}
+
+@media (max-width: 640px) {
+  .contest-topic-children {
+    margin-left: 4px;
+    padding-left: 6px;
+  }
+
+  /* Teto de indentação: níveis profundos param de empurrar a linha. */
+  .contest-topic-children .contest-topic-children .contest-topic-children {
+    margin-left: 0;
+    padding-left: 0;
+    border-left: 0;
+  }
+
+  .contest-topic-row {
+    padding: 10px 8px;
+  }
+}

@@ -230,6 +230,7 @@
 
 .managed-task-heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: start;
   justify-content: space-between;
   gap: 10px;
@@ -328,7 +329,7 @@
 
 @media (max-width: 620px) {
   .new-demand-button {
-    min-height: 29px;
+    min-height: 32px;
     padding: 0 7px;
     font-size: 9px;
   }
@@ -343,4 +344,24 @@
 
 .task-delete-error {
   margin: 0.75rem 0;
+}
+
+@media (min-width: 375px) and (max-width: 768px) {
+  .demand-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 620px) {
+  .managed-demand-card {
+    padding: 13px;
+  }
+
+  .managed-tasks-panel {
+    padding: 10px;
+  }
+
+  .managed-task-card {
+    padding: 10px;
+  }
 }

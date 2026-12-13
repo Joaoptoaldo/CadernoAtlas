@@ -126,4 +126,14 @@
   .page-content {
     padding: 22px 14px 16px;
   }
+
+  .main-area {
+    scroll-margin-top: 62px;
+  }
+}
+
+@media (max-width: 520px) {
+  .main-area {
+    scroll-margin-top: 112px;
+  }
 }
