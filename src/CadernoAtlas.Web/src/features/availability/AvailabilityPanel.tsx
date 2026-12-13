@@ -121,7 +121,7 @@ export default function AvailabilityPanel({
             <span className="availability-total-number">{formatMinutes(totalMinutes)}</span>
             <span className="availability-total-label">disponíveis nesta semana</span>
           </div>
-          <div className="weekly-bars" aria-label="Minutos disponíveis por dia">
+          <div className="weekly-bars" role="group" aria-label="Minutos disponíveis por dia">
             {days.map((day, index) => {
               const iso = toIsoDate(day)
               const minutes = minutesByDay[index]
@@ -132,14 +132,14 @@ export default function AvailabilityPanel({
                   <div className="bar-track">
                     <div className={`bar-fill ${minutes > 0 ? 'has-time' : ''}`} style={{ height: `${height}px` }} />
                   </div>
-                  <span className="bar-day-label">{DAY_LABELS[index]}</span>
+                  <span className="bar-day-label">{DAY_LABELS[index]}{isToday && <span className="visually-hidden"> (hoje)</span>}</span>
                   <span className="bar-day-hours">{minutes ? formatMinutes(minutes) : '—'}</span>
                 </div>
               )
             })}
           </div>
           {(!state.data || state.data.length === 0) ? (
-            <div className="inline-empty">
+            <div className="inline-empty" role="status">
               <span className="inline-empty-icon"><Icon name="clock" size={18} /></span>
               <div>
                 <strong>Nenhum horário cadastrado</strong>

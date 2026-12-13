@@ -355,6 +355,7 @@ export default function ManageDemandTasks({
                         type="button"
                         disabled={mutationInProgress || taskReconciliationRequired || editingTaskId !== null || isCreateOpen}
                         onClick={() => setEditingTaskId(task.id)}
+                        aria-label={`Editar tarefa ${task.titulo}`}
                       >
                         Editar tarefa
                       </button>

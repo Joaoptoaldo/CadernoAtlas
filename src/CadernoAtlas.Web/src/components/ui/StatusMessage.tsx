@@ -24,7 +24,7 @@ export default function StatusMessage({
   return (
     <div
       className={`alert ${alertVariant} status-message ${compact ? 'status-message-compact' : ''}`}
-      role="alert"
+      role={variant === 'warning' ? 'status' : 'alert'}
     >
       <span className="status-icon" aria-hidden="true">
         <Icon name={iconName} size={compact ? 16 : 18} />
@@ -35,7 +35,7 @@ export default function StatusMessage({
         <p>{description}</p>
 
         {onRetry && (
-          <button className="text-button" onClick={onRetry}>
+          <button type="button" className="text-button" onClick={onRetry}>
             Tentar novamente
           </button>
         )}

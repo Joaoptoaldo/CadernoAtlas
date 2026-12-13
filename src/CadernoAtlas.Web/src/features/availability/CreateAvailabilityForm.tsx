@@ -181,7 +181,7 @@ export default function CreateAvailabilityForm({
         </p>
       )}
       {outcomeUnknown && (
-        <div className="task-uncertain-guidance">
+        <div className="task-uncertain-guidance" role="status">
           <p>A consulta reduz a incerteza, mas não garante que uma requisição anterior ainda em processamento não seja concluída depois.</p>
           <button className="text-button" type="button" disabled={controlsDisabled} onClick={reconcileOutcome}>
             {isReconciling ? 'Consultando horários…' : 'Consultar horários antes de tentar novamente'}

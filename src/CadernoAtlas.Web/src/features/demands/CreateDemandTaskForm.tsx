@@ -207,12 +207,11 @@ export default function CreateDemandTaskForm({
           <FieldError id={`effort-error-${demandId}`} message={fieldErrors.effort} />
         )}
       </div>
-      {isSubmitting && <p role="status">Salvando tarefa…</p>}
       <ProcessingState message="Salvando..." isActive={isSubmitting} ariaLabel="Salvando tarefa" />
       {successMessage && <p className="task-create-success" role="status">{successMessage}</p>}
       {formError && <p className="form-error" role="alert">{formError}</p>}
       {outcomeUnknown && (
-        <div className="task-uncertain-guidance">
+        <div className="task-uncertain-guidance" role="status">
           <p>A consulta reduz a incerteza, mas não garante que uma requisição anterior ainda em processamento não seja concluída depois.</p>
           {!reconciliationComplete ? (
             <button className="text-button" type="button" disabled={controlsDisabled} onClick={reconcileOutcome}>

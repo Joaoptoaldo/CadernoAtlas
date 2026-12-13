@@ -175,10 +175,10 @@ export default function PlanningPreview({
         <>
           <p className="planning-intro">Confira o que cabe na semana de {formatWeekRange(parseIsoDate(previewState.data.inicioSemana))}. As atividades sem horário continuam listadas abaixo, com o motivo.</p>
           {previewState.data.alocacoes.length === 0 ? (
-            <div className="planning-empty"><strong>Nenhuma sessão sugerida</strong><p>Não há atividades que possam ser alocadas nos horários disponíveis desta semana.</p></div>
+            <div className="planning-empty" role="status"><strong>Nenhuma sessão sugerida</strong><p>Não há atividades que possam ser alocadas nos horários disponíveis desta semana.</p></div>
           ) : (
             <>
-            <div className="planned-total"><span>Sessões sugeridas</span><strong>{previewState.data.alocacoes.length} · {formatMinutes(previewState.data.alocacoes.reduce((total, session) => total + session.duracaoPlanejadaMinutos, 0))}</strong></div>
+            <div className="planned-total" role="status"><span>Sessões sugeridas</span><strong>{previewState.data.alocacoes.length} · {formatMinutes(previewState.data.alocacoes.reduce((total, session) => total + session.duracaoPlanejadaMinutos, 0))}</strong></div>
             <div className="planned-session-list">
               {previewState.data.alocacoes.map((session, index) => (
                 <article className="planned-session-card" key={`${session.dataPlanejada}-${session.horaInicio}-${session.demandaAcademicaId ?? 'd'}-${session.tarefaDemandaId ?? 't'}-${index}`}>

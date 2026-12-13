@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { waitFor } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import { click, set, expectAlert, gate, clickDisabled, noConfirm, noReconcile, goPlanning, goDemands, consultDemands, expectPreview, expectNoPreview, expectBtnDisabled, expectBtnEnabled, findRequest, requestBody, findText, findRole, expectNoRole, expectNoText, expectText, label, clickFirstButton } from '../helpers/ui.js'
 import { mountApp, mountAppWithPreview } from '../helpers/mountApp.js'
 
@@ -15,7 +15,7 @@ async function editTitleAndSave(titulo, situacao) {
 }
 async function openEdit() {
   goDemands(); await findText('Demanda gerenciada ativa')
-  clickFirstButton('Editar demanda')
+  clickFirstButton(/^Editar demanda /)
 }
 
 describe('Demandas', () => {
@@ -108,5 +108,12 @@ describe('Demandas', () => {
     expect(label('Título')).toHaveValue('Título preservado')
     if (situacao) expect(label('Situação da demanda')).toHaveValue(situacao)
     noReconcile(); expect(f.getDemandPutRequests()).toBe(1)
+  })
+
+  it('erro de campo no cadastro é anunciado e associado ao campo', async () => {
+    mountApp(); newDemand('A'); saveDemand()
+    await waitFor(() => expect(screen.getAllByRole('status').some((el) => /pelo menos 2 caracteres/.test(el.textContent))).toBe(true))
+    expect(label('Título')).toHaveAttribute('aria-invalid', 'true')
+    expect(label('Título')).toHaveAttribute('aria-describedby', 'create-demand-title-error')
   })
 })

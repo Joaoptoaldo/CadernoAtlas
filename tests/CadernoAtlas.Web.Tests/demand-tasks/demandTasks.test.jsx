@@ -18,7 +18,7 @@ async function newTask(titulo) {
   await openTasks(); click('Nova tarefa'); setTaskTitle(titulo); saveTask()
 }
 async function openTaskEdit() {
-  await openTasks(); await findTaskHeading('Tarefa atual'); clickFirstButton('Editar tarefa')
+  await openTasks(); await findTaskHeading('Tarefa atual'); clickFirstButton(/^Editar tarefa /)
 }
 async function editTask(titulo = 'Alteração mantida') {
   await openTaskEdit(); setTaskTitle(titulo); saveTask()

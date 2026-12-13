@@ -187,7 +187,7 @@ export default function ManageDemandsPanel({ state, onRetry, onUpdate, onLoadTas
         </div>
       </div>
 
-      <div className="demand-filters" aria-label="Filtros de demandas">
+      <div className="demand-filters" role="group" aria-label="Filtros de demandas">
         <label className="form-field">Filtrar situação
           <select aria-label="Filtrar por situação" disabled={isUpdatingDemand || taskMutationInProgress} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
             <option value="">Todas</option>{statusLabels.map((label, index) => <option value={index} key={label}>{label}</option>)}
@@ -242,7 +242,7 @@ export default function ManageDemandsPanel({ state, onRetry, onUpdate, onLoadTas
                     aria-describedby={fieldErrors.titulo ? `edit-demand-titulo-error-${demand.id}` : undefined}
                   />
                   {fieldErrors.titulo && (
-                    <div id={`edit-demand-titulo-error-${demand.id}`} className="invalid-feedback">{fieldErrors.titulo}</div>
+                    <div id={`edit-demand-titulo-error-${demand.id}`} className="invalid-feedback" role="status">{fieldErrors.titulo}</div>
                   )}
                 </div>
                 <div className="form-field form-field-full">
@@ -325,7 +325,7 @@ export default function ManageDemandsPanel({ state, onRetry, onUpdate, onLoadTas
               </div>
               {formError && <p role="alert" className="form-error">{formError}</p>}
               {outcomeUnknown && (
-                <div className="task-uncertain-guidance">
+                <div className="task-uncertain-guidance" role="status">
                   <p>A consulta reduz a incerteza, mas não garante que uma requisição anterior ainda em processamento não seja concluída depois.</p>
                   {!reconciliationComplete ? (
                     <button className="text-button" type="button" disabled={controlsDisabled} onClick={reconcileOutcome}>
@@ -364,7 +364,7 @@ export default function ManageDemandsPanel({ state, onRetry, onUpdate, onLoadTas
                 >
                   {expandedTaskDemandId === demand.id ? 'Ocultar tarefas' : 'Ver tarefas'}
                 </button>
-                <button className="button button-secondary" type="button" disabled={isUpdatingDemand || taskMutationInProgress} onClick={() => beginEdit(demand)}>Editar demanda</button>
+                <button className="button button-secondary" type="button" disabled={isUpdatingDemand || taskMutationInProgress} onClick={() => beginEdit(demand)} aria-label={`Editar demanda ${demand.titulo}`}>Editar demanda</button>
               </div>
               {expandedTaskDemandId === demand.id && (
                 <ManageDemandTasks

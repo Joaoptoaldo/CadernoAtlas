@@ -226,6 +226,7 @@ export default function ContestImportForm({
             href={concurso.urlEditalOuPaginaOficial}
             target="_blank"
             rel="noreferrer"
+            aria-label={`Consultar edital ou página oficial de ${concurso.orgao} (abre em nova aba)`}
           >
             Consultar edital ou página oficial
           </a>
@@ -323,14 +324,15 @@ export default function ContestImportForm({
                   maxLength={150}
                   required
                   aria-invalid={Boolean(fieldErrors.nome)}
+                  aria-describedby={fieldErrors.nome ? 'contest-import-name-error contest-import-name-hint' : 'contest-import-name-hint'}
                   onChange={(event) => updateField('nome', event.target.value)}
                 />
                 {fieldErrors.nome && (
-                  <span className="form-error" role="alert">
+                  <span id="contest-import-name-error" className="form-error" role="alert">
                     {fieldErrors.nome}
                   </span>
                 )}
-                <small>
+                <small id="contest-import-name-hint">
                   A fonte não fornece um nome separado. O órgão foi utilizado
                   como sugestão inicial.
                 </small>
@@ -346,10 +348,11 @@ export default function ContestImportForm({
                   maxLength={150}
                   required
                   aria-invalid={Boolean(fieldErrors.orgao)}
+                  aria-describedby={fieldErrors.orgao ? 'contest-import-organ-error' : undefined}
                   onChange={(event) => updateField('orgao', event.target.value)}
                 />
                 {fieldErrors.orgao && (
-                  <span className="form-error" role="alert">
+                  <span id="contest-import-organ-error" className="form-error" role="alert">
                     {fieldErrors.orgao}
                   </span>
                 )}
@@ -363,10 +366,11 @@ export default function ContestImportForm({
                   value={values.banca ?? ''}
                   maxLength={100}
                   aria-invalid={Boolean(fieldErrors.banca)}
+                  aria-describedby={fieldErrors.banca ? 'contest-import-bank-error' : undefined}
                   onChange={(event) => updateField('banca', event.target.value)}
                 />
                 {fieldErrors.banca && (
-                  <span className="form-error" role="alert">
+                  <span id="contest-import-bank-error" className="form-error" role="alert">
                     {fieldErrors.banca}
                   </span>
                 )}
@@ -380,10 +384,11 @@ export default function ContestImportForm({
                   value={values.numeroEdital ?? ''}
                   maxLength={50}
                   aria-invalid={Boolean(fieldErrors.numeroEdital)}
+                  aria-describedby={fieldErrors.numeroEdital ? 'contest-import-notice-error' : undefined}
                   onChange={(event) => updateField('numeroEdital', event.target.value)}
                 />
                 {fieldErrors.numeroEdital && (
-                  <span className="form-error" role="alert">
+                  <span id="contest-import-notice-error" className="form-error" role="alert">
                     {fieldErrors.numeroEdital}
                   </span>
                 )}
