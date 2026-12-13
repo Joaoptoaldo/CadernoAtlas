@@ -1,4 +1,3 @@
-import '../App.css'
 import AppLayout from './AppLayout'
 import ContestDiscoveryPage from '../pages/ContestDiscoveryPage'
 import DashboardPage from '../pages/DashboardPage'

@@ -1,3 +1,4 @@
+import './Navigation.css'
 import Icon from '../../components/ui/Icon'
 import { navigationItems, type NavigationSection } from './navigationItems'
 

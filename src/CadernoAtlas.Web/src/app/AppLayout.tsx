@@ -1,3 +1,4 @@
+import './AppLayout.css'
 import type { ReactNode } from 'react'
 import Navigation from './navigation/Navigation'
 import type { NavigationSection } from './navigation/navigationItems'
