@@ -102,6 +102,16 @@ export type EditReconciliationResult =
   | { status: 'missing' }
   | { status: 'unavailable'; message: string }
 
+export type KeepCurrentTopicResult =
+  | { status: 'kept'; topic: ConcursoTopico }
+  | { status: 'missing' }
+  | { status: 'unavailable'; message: string }
+
+export type RetryTopicEditResult =
+  | { status: 'updated'; topic: ConcursoTopico }
+  | { status: 'missing' }
+  | { status: 'unavailable'; message: string }
+
 // Resultado de reconciliação amarrado à instância do registro
 // (timestamp): se o registro for liberado/limpo e surgir uma
 // nova exclusão incerta do mesmo tópico, o resultado anterior
@@ -110,6 +120,13 @@ export type EditReconciliationResult =
 interface DeleteResultEntry {
   recordTimestamp: number
   result: DeleteReconciliationState
+}
+
+// Idem para edições: um 'different' de um registro anterior do
+// mesmo tópico não autoriza decidir sobre um registro novo.
+interface EditResultEntry {
+  recordTimestamp: number
+  result: EditReconciliationState
 }
 
 interface PendingCreate {
@@ -153,7 +170,7 @@ interface UseContestTopicMutationsReturn {
   editReconciliationResults: Record<number, EditReconciliationState>
   editResolutionInProgress: {
     topicoId: number
-    action: 'reconcile'
+    action: 'reconcile' | 'keep' | 'retry'
   } | null
   createTopic: (request: ConcursoTopicoRequest) => Promise<ConcursoTopico>
   updateTopic: (
@@ -168,6 +185,17 @@ interface UseContestTopicMutationsReturn {
     topicoId: number,
   ) => Promise<DeleteReconciliationResult>
   reconcileEdit: (topicoId: number) => Promise<EditReconciliationResult>
+  // Decisões explícitas após reconciliação 'different', sempre com
+  // nova consulta individual antes de resolver: usar os dados
+  // atuais (sem PUT) ou reaplicar os valores originais (no máximo
+  // um PUT, após revalidar a hierarquia atual). Nenhuma das duas
+  // cancela retroativamente o PUT original incerto.
+  keepCurrentTopicAfterUncertainEdit: (
+    topicoId: number,
+  ) => Promise<KeepCurrentTopicResult>
+  retryEditAfterUncertainOutcome: (
+    topicoId: number,
+  ) => Promise<RetryTopicEditResult>
   // Encerra explicitamente o acompanhamento de uma exclusão
   // incerta já reconciliada com GET individual 200 e lista
   // atualizada, liberando a região protegida. Não chama nenhum
@@ -293,12 +321,15 @@ export function useContestTopicMutations({
     Record<string, DeleteResultEntry>
   >({})
   const [editResults, setEditResults] = useState<
-    Record<string, EditReconciliationState>
+    Record<string, EditResultEntry>
   >({})
   const [deleteResolutionInProgress, setDeleteResolutionInProgress] =
     useState<{ topicoId: number; action: 'reconcile' } | null>(null)
   const [editResolutionInProgress, setEditResolutionInProgress] =
-    useState<{ topicoId: number; action: 'reconcile' } | null>(null)
+    useState<{
+      topicoId: number
+      action: 'reconcile' | 'keep' | 'retry'
+    } | null>(null)
 
   const submissionInProgressRef = useRef(false)
   const reconciliationInProgressRef = useRef(false)
@@ -382,9 +413,11 @@ export function useContestTopicMutations({
   const editReconciliationResults = useMemo(() => {
     const results: Record<number, EditReconciliationState> = {}
     for (const edit of uncertainEdits) {
-      const result =
+      const entry =
         editResults[recordKey(concursoId, disciplinaId, edit.topicoId)]
-      if (result) results[edit.topicoId] = result
+      if (entry && entry.recordTimestamp === edit.timestamp) {
+        results[edit.topicoId] = entry.result
+      }
     }
     return results
   }, [uncertainEdits, editResults, concursoId, disciplinaId])
@@ -1195,10 +1228,13 @@ export function useContestTopicMutations({
         setEditResults((previous) => ({
           ...previous,
           [key]: {
-            status: 'different',
-            topic,
-            message:
-              'O tópico existe, mas os dados atuais diferem dos enviados. A edição não será repetida automaticamente.',
+            recordTimestamp: record.timestamp,
+            result: {
+              status: 'different',
+              topic,
+              message:
+                'O tópico existe, mas os dados atuais diferem dos enviados. A edição não será repetida automaticamente. Decida explicitamente como resolver.',
+            },
           },
         }))
 
@@ -1226,7 +1262,10 @@ export function useContestTopicMutations({
 
         setEditResults((previous) => ({
           ...previous,
-          [key]: { status: 'unavailable', message },
+          [key]: {
+            recordTimestamp: record.timestamp,
+            result: { status: 'unavailable', message },
+          },
         }))
 
         return { status: 'unavailable', message }
@@ -1247,6 +1286,459 @@ export function useContestTopicMutations({
     ],
   )
 
+
+  // Helpers da resolução de edições incertas: resultado amarrado
+  // ao registro e remoção da pendência sempre acompanhada do
+  // resultado associado, sem tocar nas demais pendências.
+  const setEditResult = useCallback(
+    (
+      topicoId: number,
+      recordTimestamp: number,
+      result: EditReconciliationState | null,
+    ): void => {
+      const key = recordKey(concursoId, disciplinaId, topicoId)
+
+      setEditResults((previous) => {
+        if (result === null) {
+          if (!(key in previous)) return previous
+          const next = { ...previous }
+          delete next[key]
+          return next
+        }
+        return {
+          ...previous,
+          [key]: { recordTimestamp, result },
+        }
+      })
+    },
+    [concursoId, disciplinaId],
+  )
+
+  const clearUncertainEditRecord = useCallback(
+    (topicoId: number): void => {
+      clearEditUncertain(concursoId, disciplinaId, topicoId)
+      setEditResults((previous) => {
+        const key = recordKey(concursoId, disciplinaId, topicoId)
+        if (!(key in previous)) return previous
+        const next = { ...previous }
+        delete next[key]
+        return next
+      })
+    },
+    [clearEditUncertain, concursoId, disciplinaId],
+  )
+
+  // Pré-condições compartilhadas das decisões (usar dados atuais
+  // ou reaplicar): registro pendente, última reconciliação deste
+  // registro 'different' e nenhuma operação incompatível. Uma
+  // consulta antiga não autoriza a decisão: cada uma reconfirma
+  // com GET individual antes de resolver. A incompatibilidade com
+  // exclusão incerta de um ancestral só é conhecida com a lista
+  // atual, conferida dentro de cada decisão antes de remover a
+  // pendência ou enviar o PUT.
+  const ensureEditResolutionAvailable = useCallback(
+    (topicoId: number): UncertainTopicEdit => {
+      if (submissionInProgressRef.current) {
+        throw new Error(
+          'Aguarde a operação de tópico em andamento antes de resolver a edição.',
+        )
+      }
+
+      if (reconciliationInProgressRef.current) {
+        throw new Error('Já existe uma reconciliação em andamento.')
+      }
+
+      if (releaseInProgressRef.current) {
+        throw new Error(
+          'Aguarde o encerramento do acompanhamento da exclusão.',
+        )
+      }
+
+      if (
+        pendingCreateRef.current !== null &&
+        (pendingCreateRef.current.concursoId !== concursoId ||
+          pendingCreateRef.current.disciplinaId !== disciplinaId)
+      ) {
+        pendingCreateRef.current = null
+      }
+
+      if (pendingCreateRef.current !== null) {
+        throw new Error(
+          'Reconcilie o cadastro anterior antes de resolver a edição.',
+        )
+      }
+
+      if (state.status === 'sync-failed' || state.status === 'not-found') {
+        throw new Error(
+          'Atualize a lista antes de resolver a edição incerta.',
+        )
+      }
+
+      if (unverifiedDeletionIds.length > 0) {
+        throw new Error(
+          'Consulte novamente cada exclusão pendente antes de resolver a edição.',
+        )
+      }
+
+      const record = uncertainEdits.find(
+        (edit) => edit.topicoId === topicoId,
+      )
+
+      if (!record) {
+        throw new Error(
+          'Não existe uma edição pendente para este tópico.',
+        )
+      }
+
+      if (
+        uncertainDeletions.some(
+          (deletion) => deletion.topicoId === topicoId,
+        )
+      ) {
+        throw new Error(
+          'Este tópico possui uma exclusão não reconciliada. Resolva a exclusão antes de resolver a edição.',
+        )
+      }
+
+      const entry =
+        editResults[recordKey(concursoId, disciplinaId, topicoId)]
+
+      if (
+        entry?.recordTimestamp !== record.timestamp ||
+        entry.result.status !== 'different'
+      ) {
+        throw new Error(
+          'Consulte o tópico antes de decidir como resolver a edição incerta.',
+        )
+      }
+
+      return record
+    },
+    [
+      uncertainEdits,
+      uncertainDeletions,
+      unverifiedDeletionIds,
+      editResults,
+      state.status,
+      concursoId,
+      disciplinaId,
+    ],
+  )
+
+  // Resolução confirmada (dados atuais mantidos, reaplicação
+  // aceita ou tópico ausente): remove somente esta pendência e
+  // confere a atualização da lista. Se a conferência falhar, o
+  // estado global vira sync-failed e a interface oferece somente
+  // atualizar a lista — sem repetir mutação já confirmada.
+  const confirmEditResolved = useCallback(
+    async (topicoId: number, topic: ConcursoTopico | null): Promise<void> => {
+      clearUncertainEditRecord(topicoId)
+
+      try {
+        await verifyListRefresh()
+      } catch {
+        const message =
+          topic === null
+            ? 'O tópico não foi encontrado, mas a lista não pôde ser atualizada. Atualize a lista para conferir o resultado.'
+            : 'A edição foi resolvida, mas a lista não pôde ser atualizada. Atualize a lista para conferir o resultado.'
+
+        setState({ status: 'sync-failed', mode: 'edit', message })
+
+        throw new MutationSyncError(message)
+      }
+
+      if (topic !== null) {
+        setStatePreservingGlobal({
+          status: 'success',
+          mode: 'edit',
+          topic,
+        })
+      } else {
+        setStatePreservingGlobal({
+          status: 'not-found',
+          message: 'O tópico não foi encontrado durante a resolução.',
+        })
+      }
+    },
+    [clearUncertainEditRecord, verifyListRefresh, setStatePreservingGlobal],
+  )
+
+  // Decisão explícita de usar os dados atuais do servidor,
+  // encerrando o acompanhamento da edição original. Reconfirma
+  // com nova consulta e com a lista atual (região protegida por
+  // exclusão incerta) antes de remover a pendência; nunca envia
+  // PUT. Isto não cancela retroativamente o PUT original, que
+  // ainda pode ser concluído depois pelo servidor.
+  const keepCurrentTopicAfterUncertainEdit = useCallback(
+    async (topicoId: number): Promise<KeepCurrentTopicResult> => {
+      const record = ensureEditResolutionAvailable(topicoId)
+
+      reconciliationInProgressRef.current = true
+      setIsReconciling(true)
+      setEditResolutionInProgress({ topicoId, action: 'keep' })
+
+      try {
+        let topic: ConcursoTopico
+
+        try {
+          topic = await requestGet<ConcursoTopico>(
+            `${listPath}/${topicoId}`,
+          )
+
+          if (topic.id !== topicoId) {
+            throw new Error(
+              'A API retornou um tópico diferente do solicitado.',
+            )
+          }
+        } catch (error: unknown) {
+          if (isHttpError(error) && error.status === 404) {
+            await confirmEditResolved(topicoId, null)
+            return { status: 'missing' }
+          }
+
+          const message = getErrorMessage(
+            error,
+            'Não foi possível reconfirmar o tópico para usar os dados atuais. Consulte novamente antes de decidir.',
+          )
+
+          setEditResult(topicoId, record.timestamp, {
+            status: 'unavailable',
+            message,
+          })
+
+          return { status: 'unavailable', message }
+        }
+
+        // Lista atual antes de remover: se o tópico entrou na
+        // região de uma exclusão incerta (ele ou um ancestral), a
+        // decisão espera a exclusão ser resolvida. Falha de
+        // consulta preserva a pendência e exige nova consulta.
+        let topics: ConcursoTopico[]
+
+        try {
+          topics = await topicsForProtection()
+        } catch (error: unknown) {
+          const message = getErrorMessage(
+            error,
+            'Não foi possível atualizar a lista para usar os dados atuais. Consulte novamente antes de decidir.',
+          )
+
+          setEditResult(topicoId, record.timestamp, {
+            status: 'unavailable',
+            message,
+          })
+
+          return { status: 'unavailable', message }
+        }
+
+        const protectedIds = collectProtectedTopicIds(
+          topics,
+          uncertainDeletions.map((deletion) => deletion.topicoId),
+        )
+
+        if (protectedIds.has(topicoId)) {
+          const message =
+            'Este tópico está na região de uma exclusão ainda não confirmada. Resolva a exclusão antes de resolver a edição.'
+
+          setEditResult(topicoId, record.timestamp, {
+            status: 'different',
+            topic,
+            message,
+          })
+
+          return { status: 'unavailable', message }
+        }
+
+        await confirmEditResolved(topicoId, topic)
+
+        return { status: 'kept', topic }
+      } finally {
+        reconciliationInProgressRef.current = false
+        setIsReconciling(false)
+        setEditResolutionInProgress(null)
+      }
+    },
+    [
+      ensureEditResolutionAvailable,
+      requestGet,
+      listPath,
+      topicsForProtection,
+      uncertainDeletions,
+      confirmEditResolved,
+      setEditResult,
+    ],
+  )
+
+  // Reaplicação explícita dos valores originalmente enviados.
+  // Reconfirma com nova consulta: 404 ou dados já iguais resolvem
+  // sem PUT; dados ainda diferentes só enviam exatamente um PUT
+  // depois de revalidar, na árvore atual, o pai solicitado e as
+  // regiões protegidas — sem enfraquecer ensureOperationSafe,
+  // que bloquearia o próprio registro pendente. Nunca limpa o
+  // registro antes de confirmar o resultado da nova tentativa.
+  const retryEditAfterUncertainOutcome = useCallback(
+    async (topicoId: number): Promise<RetryTopicEditResult> => {
+      const record = ensureEditResolutionAvailable(topicoId)
+
+      submissionInProgressRef.current = true
+      setIsSubmitting(true)
+      setEditResolutionInProgress({ topicoId, action: 'retry' })
+
+      try {
+        let freshTopic: ConcursoTopico
+
+        try {
+          freshTopic = await requestGet<ConcursoTopico>(
+            `${listPath}/${topicoId}`,
+          )
+
+          if (freshTopic.id !== topicoId) {
+            throw new Error(
+              'A API retornou um tópico diferente do solicitado.',
+            )
+          }
+        } catch (error: unknown) {
+          if (isHttpError(error) && error.status === 404) {
+            await confirmEditResolved(topicoId, null)
+            return { status: 'missing' }
+          }
+
+          const message = getErrorMessage(
+            error,
+            'Não foi possível reconfirmar o tópico para reaplicar as alterações. Consulte novamente antes de decidir.',
+          )
+
+          setEditResult(topicoId, record.timestamp, {
+            status: 'unavailable',
+            message,
+          })
+
+          return { status: 'unavailable', message }
+        }
+
+        if (matchesRequest(freshTopic, record.requested)) {
+          await confirmEditResolved(topicoId, freshTopic)
+          return { status: 'updated', topic: freshTopic }
+        }
+
+        // Hierarquia atual antes do PUT: o pai solicitado pode
+        // ter deixado de existir, virado descendente do tópico
+        // editado ou entrado em região protegida enquanto a
+        // edição estava pendente.
+        let topics: ConcursoTopico[]
+
+        try {
+          topics = await topicsForProtection()
+        } catch (error: unknown) {
+          const message = getErrorMessage(
+            error,
+            'Não foi possível consultar a lista atual para reaplicar as alterações. Consulte novamente antes de decidir.',
+          )
+
+          setEditResult(topicoId, record.timestamp, {
+            status: 'unavailable',
+            message,
+          })
+
+          return { status: 'unavailable', message }
+        }
+
+        const protectedIds = collectProtectedTopicIds(
+          topics,
+          uncertainDeletions.map((deletion) => deletion.topicoId),
+        )
+        const parentId = record.requested.topicoPaiId
+        const descendants = collectDescendantIds(topics, topicoId)
+
+        const invalidReason =
+          protectedIds.has(topicoId)
+            ? 'Este tópico está na região de uma exclusão ainda não confirmada. Resolva a exclusão antes de reaplicar as alterações.'
+            : parentId !== null && parentId === topicoId
+              ? 'O tópico pai solicitado é o próprio tópico. Use os dados atuais ou revise a situação antes de reaplicar.'
+              : parentId !== null &&
+                  !topics.some((topic) => topic.id === parentId)
+                ? 'O tópico pai solicitado não existe mais. Use os dados atuais ou revise a situação antes de reaplicar.'
+                : parentId !== null && descendants.has(parentId)
+                  ? 'O tópico pai solicitado passou a ser descendente deste tópico e criaria um ciclo. Use os dados atuais ou revise a situação antes de reaplicar.'
+                  : parentId !== null && protectedIds.has(parentId)
+                    ? 'O tópico pai solicitado está na região de uma exclusão ainda não confirmada. Resolva a exclusão antes de reaplicar as alterações.'
+                    : null
+
+        if (invalidReason !== null) {
+          // Sem PUT e com a pendência mantida; o resultado segue
+          // 'different' para a decisão de usar os dados atuais
+          // continuar disponível.
+          setEditResult(topicoId, record.timestamp, {
+            status: 'different',
+            topic: freshTopic,
+            message: invalidReason,
+          })
+
+          return { status: 'unavailable', message: invalidReason }
+        }
+
+        setEditResult(topicoId, record.timestamp, {
+          status: 'different',
+          topic: freshTopic,
+        })
+
+        try {
+          const topic = await requestPut<
+            ConcursoTopico,
+            ConcursoTopicoRequest
+          >(`${listPath}/${topicoId}`, record.requested)
+
+          if (topic.id !== topicoId) {
+            throw new Error(
+              'A API retornou um tópico diferente do solicitado.',
+            )
+          }
+
+          await confirmEditResolved(topicoId, topic)
+
+          return { status: 'updated', topic }
+        } catch (error: unknown) {
+          if (error instanceof MutationSyncError) throw error
+
+          if (isHttpError(error) && error.status === 404) {
+            await confirmEditResolved(topicoId, null)
+            return { status: 'missing' }
+          }
+
+          // Incerto ou erro HTTP definido: a pendência original
+          // permanece e o resultado anterior é descartado, para
+          // nenhuma decisão se apoiar em consulta velha.
+          const message = isUncertainFailure(error)
+            ? 'Não foi possível confirmar o resultado da reaplicação. Consulte o tópico antes de decidir o próximo passo.'
+            : getErrorMessage(
+                error,
+                'Não foi possível reaplicar as alterações. Consulte o tópico antes de decidir o próximo passo.',
+              )
+
+          setEditResult(topicoId, record.timestamp, {
+            status: 'unavailable',
+            message,
+          })
+
+          return { status: 'unavailable', message }
+        }
+      } finally {
+        submissionInProgressRef.current = false
+        setIsSubmitting(false)
+        setEditResolutionInProgress(null)
+      }
+    },
+    [
+      ensureEditResolutionAvailable,
+      requestGet,
+      requestPut,
+      listPath,
+      topicsForProtection,
+      uncertainDeletions,
+      confirmEditResolved,
+      setEditResult,
+    ],
+  )
 
   // Liberação explícita do acompanhamento de uma exclusão
   // incerta, por decisão do usuário após confirmação de risco no
@@ -1437,6 +1929,8 @@ export function useContestTopicMutations({
     reconcile,
     reconcileDelete,
     reconcileEdit,
+    keepCurrentTopicAfterUncertainEdit,
+    retryEditAfterUncertainOutcome,
     releaseDeleteTracking,
     acceptPossibleMatch,
     reset,

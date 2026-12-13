@@ -25,7 +25,7 @@ const again=()=>{cleanup();clearAll()}
 const get=(over={})=>vi.fn(async(path)=>{const id=path.split('/').at(-1)
   const raw=id==='topicos'?(over.list??lista):(over[id]??lista.find((x)=>x.id==id))
   if(raw instanceof Error)throw raw; if(!raw)throw http(404); return raw})
-const ASYNC=['createTopic','updateTopic','deleteTopic','reconcile','reconcileDelete','reconcileEdit']
+const ASYNC=['createTopic','updateTopic','deleteTopic','reconcile','reconcileDelete','reconcileEdit','keepCurrentTopicAfterUncertainEdit','retryEditAfterUncertainOutcome']
 function mount(api={},props={concursoId:10,disciplinaId:2}){
   const r=renderHook((p)=>useContestTopicMutations({apiGet:get(),...p,...api}),{initialProps:props})
   // API do hook direto (m.createTopic/m.state), async em act; resto do renderHook.
@@ -245,3 +245,128 @@ again(); {
   await okm(n.reconcileDelete(1), st('deleted')); eq(n.isDeletePersistenceUnavailable, true)
   vi.restoreAllMocks(); eq(stored().length, 1)
 } } })
+
+const seedEdit=(id,requested,descricao='T')=>sessionStorage.setItem(EDIT,JSON.stringify([...stored(EDIT),
+  {concursoId:10,disciplinaId:2,topicoId:id,topicDescricao:descricao,requested,operation:'edit',timestamp:Date.now()}]))
+async function editPend(api={},id=1,requested=updReq){
+  const m=mount({apiPut:rej(net()),...api}); await bad(m.updateTopic(id,requested)); return m}
+it('usar dados atuais: exige different, reconsulta, sem PUT, falha/404', async () => {
+  const putMock=rej(net()); const over={}; const getMock=get(over)
+  const m=await editPend({apiGet:getMock,apiPut:putMock})
+  await bad(m.keepCurrentTopicAfterUncertainEdit(1),/Consulte o tópico/)
+  await bad(m.retryEditAfterUncertainOutcome(1),/Consulte o tópico/); once(putMock)
+  await okm(m.reconcileEdit(1),st('different'))
+  over[1]=new Error('Falha consulta')
+  await okm(m.keepCurrentTopicAfterUncertainEdit(1),{status:'unavailable',message:'Falha consulta'})
+  eq(editIds(m),[1]); await bad(m.keepCurrentTopicAfterUncertainEdit(1),/Consulte o tópico/)
+  await okm(m.reconcileEdit(1),st('unavailable')); delete over[1]
+  await okm(m.reconcileEdit(1),st('different'))
+  const getsBefore=getMock.mock.calls.filter(([path])=>path===`${LP}/1`).length
+  await okm(m.keepCurrentTopicAfterUncertainEdit(1),{status:'kept',topic:lista[0]})
+  eq(editIds(m),[]); eq(stored(EDIT),[]); once(putMock)
+  expect(getMock.mock.calls.filter(([path])=>path===`${LP}/1`).length).toBe(getsBefore+1); again(); {
+  const over={}; const m=await editPend({apiGet:get(over)})
+  await okm(m.reconcileEdit(1),st('different')); over[1]=http(404)
+  await ok(m.keepCurrentTopicAfterUncertainEdit(1),st('missing')); eq(editIds(m),[])
+  eq(m.state.status,'not-found'); again(); {
+  // sync-failed na atualização da lista após keep confirmado
+  let listFails=false; const getMock=vi.fn(async(path)=>{
+    if(path===LP){if(listFails)throw new Error('Falha lista');return lista}
+    return lista[0]})
+  const m=await editPend({apiGet:getMock})
+  await okm(m.reconcileEdit(1),st('different')); listFails=true
+  // lista falha já na conferência de região: preserva e exige nova consulta
+  await okm(m.keepCurrentTopicAfterUncertainEdit(1),st('unavailable')); eq(editIds(m),[1])
+} } })
+it('reaplicar: iguais/ausente/um PUT/falhas/sync sem repetir', async () => {
+  const over={1:updated}; const putMock=vi.fn()
+  const m=await editPend({apiGet:get(over),apiPut:vi.fn().mockRejectedValueOnce(net()).mockImplementation(putMock)})
+  // reconcile com iguais já resolve; para different, volta ao atual
+  over[1]=lista[0]; await okm(m.reconcileEdit(1),st('different')); over[1]=updated
+  await okm(m.retryEditAfterUncertainOutcome(1),{status:'updated',topic:updated}); never(putMock); eq(editIds(m),[]); again(); {
+  const over={}; const putMock=vi.fn()
+  const m=await editPend({apiGet:get(over),apiPut:vi.fn().mockRejectedValueOnce(net()).mockImplementation(putMock)})
+  await okm(m.reconcileEdit(1),st('different')); over[1]=http(404)
+  await ok(m.retryEditAfterUncertainOutcome(1),st('missing')); never(putMock); eq(editIds(m),[]); again(); {
+  const putMock=vi.fn().mockRejectedValueOnce(net()).mockResolvedValue(updated)
+  const m=await editPend({apiPut:putMock})
+  await okm(m.reconcileEdit(1),st('different'))
+  await okm(m.retryEditAfterUncertainOutcome(1),{status:'updated',topic:updated})
+  times(putMock,2); cw(putMock,`${LP}/1`,updReq); eq(editIds(m),[]); again(); {
+  for(const falha of [net(),http(400,'Pai inválido.')]){
+    const putMock=vi.fn().mockRejectedValueOnce(net()).mockRejectedValueOnce(falha)
+    const m=await editPend({apiPut:putMock})
+    await okm(m.reconcileEdit(1),st('different'))
+    await okm(m.retryEditAfterUncertainOutcome(1),st('unavailable')); eq(editIds(m),[1])
+    await bad(m.retryEditAfterUncertainOutcome(1),/Consulte o tópico/); times(putMock,2); cleanup();clearAll()}
+  let listFails=false; const getMock=vi.fn(async(path)=>{
+    if(path===LP){if(listFails)throw new Error('Falha lista');return lista}
+    return lista[0]})
+  const putMock=vi.fn().mockRejectedValueOnce(net()).mockImplementation(async()=>{listFails=true;return updated})
+  const m=await editPend({apiGet:getMock,apiPut:putMock})
+  await okm(m.reconcileEdit(1),st('different'))
+  await bad(m.retryEditAfterUncertainOutcome(1),MutationSyncError)
+  mo(m.state,{status:'sync-failed',mode:'edit'}); eq(editIds(m),[]); times(putMock,2)
+} } } })
+it('reaplicar valida hierarquia e região; keep bloqueado por exclusão', async () => {
+  for(const [requested,msg] of [
+    [rq('Novo',2,0,E),/descendente.*ciclo/i],
+    [rq('Novo',1,0,E),/próprio tópico/i],
+    [rq('Novo',999,0,E),/não existe mais/i],
+  ]){
+    const putMock=vi.fn().mockRejectedValueOnce(net())
+    const m=await editPend({apiPut:putMock},1,requested)
+    await okm(m.reconcileEdit(1),st('different'))
+    await okm(m.retryEditAfterUncertainOutcome(1),{status:'unavailable',message:expect.stringMatching(msg)})
+    once(putMock); eq(editIds(m),[1])
+    // different preservado: usar dados atuais continua disponível
+    await okm(m.keepCurrentTopicAfterUncertainEdit(1),st('kept')); eq(editIds(m),[]); cleanup();clearAll()}
+  // pai em região protegida por exclusão incerta verificada
+  const putMock=vi.fn().mockRejectedValueOnce(net())
+  const m=await editPend({apiPut:putMock,apiDelete:rej(net())},1,rq('Novo',5,0,E))
+  await okm(m.reconcileEdit(1),st('different'))
+  await bad(m.deleteTopic(lista[2])); eq(delIds(m),[3])
+  await okm(m.retryEditAfterUncertainOutcome(1),{status:'unavailable',message:expect.stringMatching(/região de uma exclusão/i)})
+  once(putMock); eq(editIds(m),[1]); again(); {
+  // tópico na região de ancestral com exclusão pendente: keep e retry recusam
+  seed(1); seedEdit(2,rq('Ctrl Novo',1,0,E),'Ctrl')
+  const m=mount({apiGet:get()})
+  await okm(m.reconcileEdit(2),st('different'))
+  await bad(m.keepCurrentTopicAfterUncertainEdit(2),/exclusão pendente/)
+  await okm(m.reconcileDelete(1),st('exists'))
+  await okm(m.keepCurrentTopicAfterUncertainEdit(2),{status:'unavailable',message:expect.stringMatching(/região de uma exclusão/i)})
+  await okm(m.retryEditAfterUncertainOutcome(2),{status:'unavailable',message:expect.stringMatching(/região de uma exclusão/i)})
+  eq(editIds(m),[2]); eq(delIds(m),[1])
+} })
+it('resolução isolada: outras pendências, globais e concorrência', async () => {
+  seedEdit(1,updReq,'Const'); seedEdit(3,rq('Adm Novo',null,1,E),'Adm')
+  const putMock=res({...lista[2],descricao:'Adm Novo',status:E})
+  const m=mount({apiGet:get(),apiPut:putMock})
+  await okm(m.reconcileEdit(1),st('different')); await okm(m.reconcileEdit(3),st('different'))
+  await okm(m.keepCurrentTopicAfterUncertainEdit(1),st('kept')); eq(editIds(m),[3])
+  await okm(m.retryEditAfterUncertainOutcome(3),st('updated')); eq(editIds(m),[]); once(putMock); again(); {
+  // cadastro incerto e not-found bloqueiam decidir; consultar segue
+  const m=await editPend({apiPost:rej(net())})
+  await okm(m.reconcileEdit(1),st('different'))
+  await bad(m.createTopic(rq('Novo',null,2))); eq(m.state.status,'uncertain')
+  await bad(m.keepCurrentTopicAfterUncertainEdit(1),/cadastro anterior/)
+  await bad(m.retryEditAfterUncertainOutcome(1),/cadastro anterior/); eq(editIds(m),[1]); again(); {
+  const putMock=vi.fn().mockRejectedValueOnce(net()).mockRejectedValueOnce(http(404))
+  const m=await editPend({apiPut:putMock})
+  await okm(m.reconcileEdit(1),st('different'))
+  await bad(m.updateTopic(3,rq('Adm',null,2,E))); eq(m.state.status,'not-found')
+  await bad(m.keepCurrentTopicAfterUncertainEdit(1),/Atualize a lista/)
+  eq(m.state.status,'not-found'); eq(editIds(m),[1]); again(); {
+  let resolvePut; const putMock=vi.fn().mockRejectedValueOnce(net())
+    .mockImplementationOnce(()=>new Promise((r)=>{resolvePut=r}))
+  const m=await editPend({apiPut:putMock})
+  await okm(m.reconcileEdit(1),st('different'))
+  let first; await act(async()=>{first=m.result.current.retryEditAfterUncertainOutcome(1)
+    await vi.waitFor(()=>times(putMock,2))})
+  eq(m.editResolutionInProgress,{topicoId:1,action:'retry'})
+  await bad(m.retryEditAfterUncertainOutcome(1),/em andamento/)
+  await bad(m.keepCurrentTopicAfterUncertainEdit(1),/em andamento/)
+  await bad(m.updateTopic(3,rq('Adm',null,2,E)),/em andamento/)
+  await act(async()=>{resolvePut(updated);await expect(first).resolves.toMatchObject(st('updated'))})
+  eq(m.editResolutionInProgress,null); times(putMock,2)
+} } } })
