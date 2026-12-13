@@ -376,7 +376,7 @@ export default function StudySessionForm({
   return (
     <form className="study-session-form" onSubmit={handleSubmit}>
       <div className="study-session-form-heading">
-        <h3>{mode === 'create' ? 'Nova sessão de estudo' : 'Editar sessão de estudo'}</h3>
+        <h3 id={mode === 'edit' ? 'detail-title' : undefined}>{mode === 'create' ? 'Nova sessão de estudo' : 'Editar sessão de estudo'}</h3>
         <p>Informe os dados planejados. A situação é definida pela API.</p>
       </div>
       <div className="create-demand-form-grid">

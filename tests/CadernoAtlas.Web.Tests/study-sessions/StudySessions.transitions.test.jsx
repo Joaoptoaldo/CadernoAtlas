@@ -20,7 +20,7 @@ describe('Sessões de estudo — Transições e edição', () => {
   it('inicia e conclui com duração real zero; final não transiciona nem edita', async () => {
     const planned = session({ titulo: 'Para iniciar' })
     const { fetchMock, user } = await setupAndOpen({ studySessions: [planned] }, planned.titulo)
-    await clickBtn(user, 'Iniciar')
+    await clickBtn(user, /^Iniciar sessão /)
     await expectStatus('Em andamento')
     const modal = await openDetails(user, planned.titulo)
     await clickBtn(user, 'Concluir sessão', modal)
@@ -53,7 +53,7 @@ describe('Sessões de estudo — Transições e edição', () => {
     const detail = 'Somente sessões planejadas podem ser iniciadas.'
     const { fetchMock, user } = await setupAndOpen({ studySessions: [target],
       studySessionTransitionResponses: { '1/iniciar': { status: 409, data: { detail } } } }, target.titulo)
-    await clickBtn(user, 'Iniciar')
+    await clickBtn(user, /^Iniciar sessão /)
     await expectAlert(detail)
     expectStoredEmpty(TRANSITIONS_KEY)
     expectTransitionRequests(fetchMock)
@@ -65,11 +65,11 @@ describe('Sessões de estudo — Transições e edição', () => {
     const { fetchMock, user } = await setupAndOpen({ studySessions: [planned],
       studySessionTransitionNetworkFailures: { '1/iniciar': 1 },
       studySessionReconciliationDetails: { 1: planned } }, planned.titulo)
-    await clickBtn(user, 'Iniciar')
+    await clickBtn(user, /^Iniciar sessão /)
     await waitFor(() => expect(stored(TRANSITIONS_KEY))
       .toEqual([expect.objectContaining({ sessionId: 1 })]))
     await expectStatus('Planejada')
-    expectDisabled(undefined, 'Iniciar')
+    expectDisabled(undefined, /^Iniciar sessão /)
     expectTransitionRequests(fetchMock)
   })
 
@@ -81,7 +81,7 @@ describe('Sessões de estudo — Transições e edição', () => {
       studySessionTransitionGate, confirmationGate })
     await generatePreview(user)
     await openSessions(user, planned.titulo)
-    const start = btn('Iniciar')
+    const start = btn(/^Iniciar sessão /)
     await user.click(start); await user.click(start) // duplicidade com POST pendente
     expectTransitionRequests(fetchMock)
     await openPlanning(user)
@@ -92,7 +92,7 @@ describe('Sessões de estudo — Transições e edição', () => {
     await clickBtn(user, 'Confirmar planejamento')
     await waitFor(() => expect(fetchMock.getConfirmationPostRequests()).toBe(1))
     await openSessions(user, planned.titulo)
-    await clickBtn(user, 'Concluir')
+    await clickBtn(user, /^Concluir sessão /)
     await confirmTransition(user)
     await expectAlert(/operação de planejamento/)
     expectTransitionRequests(fetchMock)
@@ -131,8 +131,8 @@ describe('Sessões de estudo — Transições e edição', () => {
       ...detailsQueue(planned, planned) }, planned.titulo,
     () => sessionStorage.setItem(TRANSITIONS_KEY, JSON.stringify([
       { sessionId: 1, transition: 'iniciar', expectedStatus: 1, timestamp: Date.now() }])))
-    expectDisabled(card(planned.titulo), 'Iniciar', 'Cancelar', 'Excluir')
-    expectEnabled(card(other.titulo), 'Iniciar') // independência
+    expectDisabled(card(planned.titulo), /^Iniciar sessão /, /^Cancelar sessão /, /^Excluir sessão /)
+    expectEnabled(card(other.titulo), /^Iniciar sessão /) // independência
     const modal = await openDetails(user, planned.titulo)
     await consultSessions(user, modal)
     await waitFor(() => expectStoredEmpty(TRANSITIONS_KEY))
@@ -173,7 +173,7 @@ describe('Sessões de estudo — Transições e edição', () => {
     await expectFoundText(/resultado da operação é incerto/i, form)
     expect(stored(EDITS_KEY)[0]).toMatchObject({ sessionId: 1, request: { titulo: updated.titulo } })
     expectDisabled(form, 'Salvar alterações')
-    expectDisabled(card(planned.titulo), 'Iniciar')
+    expectDisabled(card(planned.titulo), /^Iniciar sessão /)
     await openPlanning(user)
     await openSessions(user, planned.titulo)
     modal = await openDetails(user, planned.titulo, 'Editar sessão de estudo')

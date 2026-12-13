@@ -17,10 +17,10 @@ describe('Sessões de estudo — Exclusão', () => {
   it('só exclui após confirmação (204) e remove da lista', async () => {
     const target = session({ titulo: 'Para excluir' })
     const { fetchMock, user } = await setupAndOpen({ studySessions: [target] }, target.titulo)
-    await clickBtn(user, 'Excluir')
+    await clickBtn(user, /^Excluir sessão /)
     await confirmDelete(user, 'Cancelar')
     expectDeleteRequests(fetchMock, 0)
-    await clickBtn(user, 'Excluir')
+    await clickBtn(user, /^Excluir sessão /)
     await confirmDelete(user)
     await expectFoundText('Nenhuma sessão de estudo encontrada')
     expectDeleteRequests(fetchMock)
@@ -33,12 +33,12 @@ describe('Sessões de estudo — Exclusão', () => {
       studySessionDeleteResponse: { status: 404, data: { detail: 'Não encontrada.' } },
       ...listQueue([target], new TypeError('Failed to fetch'), []) },
     target.titulo)
-    await clickBtn(user, 'Excluir')
+    await clickBtn(user, /^Excluir sessão /)
     await confirmDelete(user)
     await expectFoundText(/A sessão foi excluída, mas a lista não pôde ser atualizada/)
-    expectDisabled(undefined, 'Iniciar', 'Cancelar')
+    expectDisabled(undefined, /^Iniciar sessão /, /^Cancelar sessão /)
     expectStoredEmpty(DELETIONS_KEY)
-    await clickBtn(user, 'Atualizar lista de sessões')
+    await clickBtn(user, /^Atualizar lista de sessões/)
     await expectFoundText('Nenhuma sessão de estudo encontrada')
     expectDeleteRequests(fetchMock)
   })

@@ -1,4 +1,5 @@
-import { useId, useLayoutEffect, useRef } from 'react'
+import { useId, useRef } from 'react'
+import { useDialogFocus } from './useDialogFocus'
 import { createPortal } from 'react-dom'
 
 interface ConfirmActionModalProps {
@@ -12,24 +13,6 @@ interface ConfirmActionModalProps {
   busy?: boolean
 }
 
-const focusableSelector = [
-  'button:not([disabled])',
-  '[href]',
-  'input:not([disabled])',
-  'select:not([disabled])',
-  'textarea:not([disabled])',
-  '[tabindex]:not([tabindex="-1"])',
-].join(', ')
-
-function isRestorable(element: HTMLElement | null): element is HTMLElement {
-  return Boolean(
-    element &&
-    element.isConnected &&
-    !element.hasAttribute('disabled') &&
-    !element.closest('[aria-hidden="true"]')
-  )
-}
-
 export default function ConfirmActionModal({
   open,
   title,
@@ -41,79 +24,17 @@ export default function ConfirmActionModal({
   busy = false,
 }: ConfirmActionModalProps) {
   const cancelButtonRef = useRef<HTMLButtonElement>(null)
-  const confirmButtonRef = useRef<HTMLButtonElement>(null)
-  const previousActiveElement = useRef<HTMLElement | null>(null)
   const modalRef = useRef<HTMLDivElement>(null)
   const titleId = useId()
   const descriptionId = useId()
 
-  useLayoutEffect(() => {
-    if (!open) return
-
-    if (!previousActiveElement.current && document.activeElement instanceof HTMLElement) {
-      previousActiveElement.current = document.activeElement
-    }
-
-    const initialFocusTarget =
-      cancelButtonRef.current && !cancelButtonRef.current.disabled
-        ? cancelButtonRef.current
-        : confirmButtonRef.current && !confirmButtonRef.current.disabled
-          ? confirmButtonRef.current
-          : modalRef.current
-
-    initialFocusTarget?.focus()
-
-    return () => {
-      const elementToRestore = previousActiveElement.current
-      previousActiveElement.current = null
-      if (isRestorable(elementToRestore)) {
-        elementToRestore.focus()
-      }
-    }
-  }, [open])
-
-  useLayoutEffect(() => {
-    if (!open) return
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        if (busy) return
-        event.preventDefault()
-        onCancel()
-        return
-      }
-
-      if (event.key !== 'Tab') return
-
-      const modal = modalRef.current
-      if (!modal) return
-
-      const focusableElements = Array.from(
-        modal.querySelectorAll<HTMLElement>(focusableSelector)
-      ).filter((element) => !element.closest('[aria-hidden="true"]'))
-
-      if (focusableElements.length === 0) {
-        event.preventDefault()
-        modal.focus()
-        return
-      }
-
-      const firstElement = focusableElements[0]
-      const lastElement = focusableElements[focusableElements.length - 1]
-      const activeElement = document.activeElement
-
-      if (event.shiftKey && (activeElement === firstElement || !modal.contains(activeElement))) {
-        event.preventDefault()
-        lastElement.focus()
-      } else if (!event.shiftKey && (activeElement === lastElement || !modal.contains(activeElement))) {
-        event.preventDefault()
-        firstElement.focus()
-      }
-    }
-
-    document.addEventListener('keydown', handleKeyDown)
-    return () => document.removeEventListener('keydown', handleKeyDown)
-  }, [busy, onCancel, open])
+  useDialogFocus({
+    active: open,
+    containerRef: modalRef,
+    initialFocusRef: cancelButtonRef,
+    onEscape: onCancel,
+    escapeDisabled: busy,
+  })
 
   if (!open) return null
 
@@ -128,14 +49,15 @@ export default function ConfirmActionModal({
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={descriptionId}
+        aria-busy={busy || undefined}
         tabIndex={-1}
       >
         <div className="modal-dialog modal-dialog-centered modal-dialog-scrollable">
           <div className="modal-content">
             <div className="modal-header">
-              <h5 id={titleId} className="modal-title">
+              <h2 id={titleId} className="modal-title h5">
                 {title}
-              </h5>
+              </h2>
               <button
                 type="button"
                 className="btn-close"
@@ -158,7 +80,6 @@ export default function ConfirmActionModal({
                 Cancelar
               </button>
               <button
-                ref={confirmButtonRef}
                 type="button"
                 className={`btn ${variantClass}`}
                 onClick={onConfirm}

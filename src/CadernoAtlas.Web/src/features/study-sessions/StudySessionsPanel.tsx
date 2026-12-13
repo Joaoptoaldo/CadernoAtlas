@@ -255,7 +255,7 @@ export default function StudySessionsPanel({
         />
       )}
 
-      <div className="study-sessions-filters" aria-label="Filtros de sessões de estudo">
+      <div className="study-sessions-filters" role="group" aria-label="Filtros de sessões de estudo">
         <label className="form-field" htmlFor="filter-data-de">Data inicial
           <input
             id="filter-data-de"
@@ -316,6 +316,7 @@ export default function StudySessionsPanel({
           icon="book"
         />
       )}
+      {transitionError && transitioningSessionId === null && <p className="form-error" role="alert">{transitionError}</p>}
       {filteredSessions.map((session) => {
         const situacaoPresentation = getSituacaoPresentation(session.situacao)
         return (
@@ -381,6 +382,7 @@ export default function StudySessionsPanel({
                 className="button button-secondary button-small"
                 onClick={() => setSelectedSessionId(session.id)}
                 aria-label={`Ver detalhes da sessão ${session.titulo}`}
+                aria-haspopup="dialog"
               >
                 Ver detalhes
               </button>
@@ -395,7 +397,7 @@ export default function StudySessionsPanel({
                     isDeleteUncertain(session.id) ||
                     isUncertainEdit(session.id)
                   }
-                  onClick={() => handleTransition(session.id, 'iniciar')}>
+                  onClick={() => handleTransition(session.id, 'iniciar')} aria-label={`Iniciar sessão ${session.titulo}`}>
                     {transitioningSessionId === session.id ? 'Iniciando…' : 'Iniciar'}
                   </button>
                   <button
@@ -410,6 +412,7 @@ export default function StudySessionsPanel({
                       isUncertainEdit(session.id)
                     }
                     onClick={() => handleTransition(session.id, 'cancelar')}
+                    aria-label={`Cancelar sessão ${session.titulo}`}
                   >
                     Cancelar
                   </button>
@@ -418,6 +421,7 @@ export default function StudySessionsPanel({
                       type="button"
                       className="button button-secondary button-small"
                       onClick={() => handleRetrySync(session.id)}
+                      aria-label={`Atualizar lista de sessões após exclusão de ${session.titulo}`}
                     >
                       Atualizar lista de sessões
                     </button>
@@ -435,6 +439,7 @@ export default function StudySessionsPanel({
                         isUncertainEdit(session.id)
                       }
                       onClick={() => handleDelete(session.id)}
+                      aria-label={`Excluir sessão ${session.titulo}`}
                     >
                       {deletingSessionIds.has(session.id) ? 'Excluindo…' : 'Excluir'}
                     </button>
@@ -452,7 +457,7 @@ export default function StudySessionsPanel({
                     isDeleteUncertain(session.id) ||
                     isUncertainEdit(session.id)
                   }
-                  onClick={() => handleTransition(session.id, 'concluir')}>
+                  onClick={() => handleTransition(session.id, 'concluir')} aria-label={`Concluir sessão ${session.titulo}`}>
                     {transitioningSessionId === session.id ? 'Concluindo…' : 'Concluir'}
                   </button>
                   <button type="button" className="button button-secondary button-small"
@@ -464,13 +469,12 @@ export default function StudySessionsPanel({
                     isDeleteUncertain(session.id) ||
                     isUncertainEdit(session.id)
                   }
-                  onClick={() => handleTransition(session.id, 'cancelar')}>
+                  onClick={() => handleTransition(session.id, 'cancelar')} aria-label={`Cancelar sessão ${session.titulo}`}>
                     Cancelar
                   </button>
                 </>
               )}
             </div>
-            {transitionError && transitioningSessionId === null && <p className="form-error" role="alert">{transitionError}</p>}
             {deleteErrors[session.id] && <p className="form-error" role="alert">{deleteErrors[session.id]}</p>}
           </article>
         )
