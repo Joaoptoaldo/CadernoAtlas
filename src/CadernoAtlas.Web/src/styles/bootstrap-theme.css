@@ -111,3 +111,11 @@ a {
   --bs-alert-border-color: var(--bs-warning-border-subtle, #e8c98e);
   --bs-alert-link-color: var(--bs-warning-text-emphasis, #5c4015);
 }
+
+/* Rodapé do modal: botões dividem a largura em telas pequenas em
+   vez de empilhar desalinhados à direita. */
+@media (max-width: 480px) {
+  .modal-footer .btn {
+    flex: 1;
+  }
+}

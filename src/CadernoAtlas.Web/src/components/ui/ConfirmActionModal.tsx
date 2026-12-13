@@ -130,7 +130,7 @@ export default function ConfirmActionModal({
         aria-describedby={descriptionId}
         tabIndex={-1}
       >
-        <div className="modal-dialog modal-dialog-centered">
+        <div className="modal-dialog modal-dialog-centered modal-dialog-scrollable">
           <div className="modal-content">
             <div className="modal-header">
               <h5 id={titleId} className="modal-title">

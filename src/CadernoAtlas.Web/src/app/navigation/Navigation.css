@@ -8,6 +8,7 @@
   flex-direction: column;
   width: 244px;
   padding: 28px 17px 19px;
+  overflow-y: auto;
   background: #fff;
   border-right: 1px solid var(--border);
 }
@@ -212,11 +213,33 @@
   .nav-item {
     justify-content: center;
     min-width: 40px;
-    min-height: 38px;
+    min-height: 40px;
     padding: 0 10px;
   }
 
   .nav-item span {
     display: none;
+  }
+}
+
+/* Em telas estreitas a marca e os sete itens não cabem numa linha
+   (mínimo ~477px): a navegação desce para uma segunda linha em
+   largura total, com alvos dividindo o espaço disponível. */
+@media (max-width: 520px) {
+  .sidebar {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+
+  .side-nav {
+    order: 2;
+    width: 100%;
+    gap: 2px;
+  }
+
+  .nav-item {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
   }
 }

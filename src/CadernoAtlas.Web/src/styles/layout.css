@@ -79,5 +79,7 @@ h1 {
 
   .page-heading-actions .button {
     flex: 1;
+    min-width: 0;
+    white-space: normal;
   }
 }
