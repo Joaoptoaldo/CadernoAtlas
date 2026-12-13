@@ -102,9 +102,26 @@ sessões planejadas da semana e da distribuição por demanda.
   atuais do servidor ou reaplicar as alterações), sempre com nova
   consulta antes da decisão.
 
+### Cadernos de estudo
+
+- Seção independente **Cadernos de estudo**, com listagem na ordenação da
+  API (título, descrição quando houver e data de criação), cadastro e
+  edição com validação dos limites do contrato (título de 2 a 150
+  caracteres após aparar espaços; descrição opcional de até 1000
+  caracteres, enviada como `null` quando vazia) e exclusão com
+  confirmação.
+- Resultados incertos de cadastro, edição e exclusão nunca são repetidos
+  automaticamente: o acompanhamento fica em memória enquanto a aplicação
+  permanece montada (trocar de seção não o apaga; recarregar a página o
+  encerra, sem cancelar a requisição original), e as decisões de usar os
+  dados atuais, reaplicar alterações, manter o caderno ou excluir
+  novamente exigem nova consulta antes de executar.
+- Nesta versão o caderno tem somente título e descrição: não há páginas,
+  notas, anexos, pastas, tags nem vínculo com concursos, disciplinas ou
+  tópicos, e os registros não são separados por usuário.
+
 ### O que ainda não existe na Web
 
-- **Cadernos de estudo**: existem na API, mas não têm tela.
 - Edição e exclusão de disponibilidades, exclusão de demandas e exclusão de
   concursos.
 - Login e contas de usuário: a interface funciona sem autenticação.
@@ -150,6 +167,7 @@ CadernoAtlas.Web/
     │   ├── demands/
     │   ├── planning/
     │   ├── shared/       # Estado de carga, resultados e travas
+    │   ├── study-notebooks/
     │   └── study-sessions/
     ├── components/ui/    # Componentes genéricos de interface
     └── utils/            # Formatadores do planejamento
@@ -159,7 +177,8 @@ O padrão recorrente em `features/` é: painel e formulários em componentes,
 regras de consulta e mutação em hooks `use*` e os tipos do contrato em um
 arquivo próprio do domínio. As páginas de planejamento, demandas, sessões e
 dashboard recebem estado do controlador em `app/useAppController.ts`; as
-páginas de descoberta e gestão de concursos orquestram os próprios hooks.
+páginas de descoberta, gestão de concursos e cadernos de estudo
+orquestram os próprios hooks.
 
 ## Configuração e integração com a API
 

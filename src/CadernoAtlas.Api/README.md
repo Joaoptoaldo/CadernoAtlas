@@ -287,7 +287,9 @@ registrados a partir de uma execução verificável.
   desabilitada por padrão.
 - Disponibilidades de estudo não têm edição nem exclusão; demandas não têm
   exclusão física.
-- Cadernos de estudo ainda não têm interface na Web.
+- Cadernos de estudo têm gestão na Web (consulta, cadastro, edição e
+  exclusão), sem conteúdo interno nem vínculo com concursos, disciplinas
+  ou tópicos.
 
 ## Referências
 
