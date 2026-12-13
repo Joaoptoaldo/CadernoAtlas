@@ -1,10 +1,12 @@
 import { useCallback, useRef, useState } from 'react'
 import {
+  apiDelete,
   apiGet,
   apiPost,
   apiPut,
   isHttpError,
 } from '../../apiClient'
+import { MutationSyncError } from '../shared/mutationOutcome'
 import type {
   ConcursoGerenciado,
   ConcursoGerenciadoRequest,
@@ -14,9 +16,10 @@ interface UseContestManagementMutationsOptions {
   apiGet?: typeof apiGet
   apiPost?: typeof apiPost
   apiPut?: typeof apiPut
+  apiDelete?: typeof apiDelete
 }
 
-type ContestMutationMode = 'create' | 'edit'
+export type ContestMutationMode = 'create' | 'edit' | 'delete'
 
 export type ContestMutationState =
   | { status: 'idle' }
@@ -26,12 +29,20 @@ export type ContestMutationState =
       mode: ContestMutationMode
       message: string
     }
+  // Operação incerta acompanhada somente em memória, enquanto a
+  // página permanecer montada. `possibleMatch` (cadastro) e
+  // `current` (exclusão) só existem após uma consulta de
+  // reconciliação e são invalidados por qualquer falha posterior:
+  // uma consulta antiga nunca autoriza uma decisão.
   | {
       status: 'uncertain'
       mode: ContestMutationMode
       message: string
       reconciliationError?: string
       possibleMatch?: ConcursoGerenciado
+      current?: ConcursoGerenciado
+      contestId?: number
+      contestNome?: string
     }
   | {
       status: 'success'
@@ -42,6 +53,19 @@ export type ContestMutationState =
       status: 'reconciled'
       contest: ConcursoGerenciado
       message: string
+    }
+  | {
+      status: 'deleted'
+      contestId: number
+      contestNome: string
+      message: string
+    }
+  | {
+      status: 'sync-failed'
+      mode: ContestMutationMode
+      message: string
+      contestId?: number
+      contestNome?: string
     }
   | {
       status: 'not-found'
@@ -60,7 +84,13 @@ interface PendingEdit {
   request: ConcursoGerenciadoRequest
 }
 
-type PendingMutation = PendingCreate | PendingEdit
+interface PendingDelete {
+  mode: 'delete'
+  id: number
+  nome: string
+}
+
+type PendingMutation = PendingCreate | PendingEdit | PendingDelete
 
 interface UseContestManagementMutationsReturn {
   state: ContestMutationState
@@ -73,7 +103,10 @@ interface UseContestManagementMutationsReturn {
     id: number,
     request: ConcursoGerenciadoRequest,
   ) => Promise<ConcursoGerenciado>
+  deleteContest: (contest: ConcursoGerenciado) => Promise<void>
   reconcile: () => Promise<ConcursoGerenciado | null>
+  keepAfterUncertainDelete: () => Promise<boolean>
+  deleteAgainAfterUncertain: () => Promise<boolean>
   acceptPossibleMatch: () => ConcursoGerenciado | null
   stopTrackingUncertainMutation: () => boolean
   reset: () => void
@@ -86,6 +119,10 @@ function getErrorMessage(
   return error instanceof Error && error.message
     ? error.message
     : fallback
+}
+
+function isNotFound(error: unknown): boolean {
+  return isHttpError(error) && error.status === 404
 }
 
 function isUncertainFailure(error: unknown): boolean {
@@ -127,10 +164,14 @@ function matchesRequest(
   )
 }
 
+export const contestUncertainReloadWarning =
+  'Recarregar a página encerra este acompanhamento local, mas não cancela a requisição original nem desfaz uma eventual alteração já aplicada no servidor.'
+
 export function useContestManagementMutations({
   apiGet: requestGet = apiGet,
   apiPost: requestPost = apiPost,
   apiPut: requestPut = apiPut,
+  apiDelete: requestDelete = apiDelete,
 }: UseContestManagementMutationsOptions = {}): UseContestManagementMutationsReturn {
   const [state, setState] = useState<ContestMutationState>({
     status: 'idle',
@@ -157,6 +198,50 @@ export function useContestManagementMutations({
       )
     }
   }, [])
+
+  // Confere se a lista pode ser atualizada após uma exclusão
+  // confirmada. Se a consulta falhar, a exclusão não é repetida: o
+  // chamador recebe um MutationSyncError e a interface oferece
+  // somente uma nova consulta da lista.
+  const finishDeleteConfirmed = useCallback(
+    async (
+      pending: PendingDelete,
+      syncMessage: string,
+      message: string,
+    ): Promise<void> => {
+      pendingMutationRef.current = null
+
+      try {
+        const contests = await requestGet<ConcursoGerenciado[]>(
+          '/api/concursos',
+        )
+
+        if (!Array.isArray(contests)) {
+          throw new Error(
+            'A API retornou uma lista inválida de concursos.',
+          )
+        }
+      } catch {
+        setState({
+          status: 'sync-failed',
+          mode: 'delete',
+          contestId: pending.id,
+          contestNome: pending.nome,
+          message: syncMessage,
+        })
+
+        throw new MutationSyncError(syncMessage)
+      }
+
+      setState({
+        status: 'deleted',
+        contestId: pending.id,
+        contestNome: pending.nome,
+        message,
+      })
+    },
+    [requestGet],
+  )
 
   const createContest = useCallback(async (
     request: ConcursoGerenciadoRequest,
@@ -297,6 +382,79 @@ export function useContestManagementMutations({
     }
   }, [ensureOperationAvailable, requestPut])
 
+  const deleteContest = useCallback(async (
+    contest: ConcursoGerenciado,
+  ): Promise<void> => {
+    ensureOperationAvailable()
+
+    if (!Number.isInteger(contest.id) || contest.id <= 0) {
+      throw new Error('Informe um identificador válido para o concurso.')
+    }
+
+    submissionInProgressRef.current = true
+    setIsSubmitting(true)
+    setState({ status: 'submitting', mode: 'delete' })
+
+    const pending: PendingDelete = {
+      mode: 'delete',
+      id: contest.id,
+      nome: contest.nome,
+    }
+    pendingMutationRef.current = pending
+
+    try {
+      await requestDelete(`/api/concursos/${contest.id}`)
+
+      await finishDeleteConfirmed(
+        pending,
+        'O concurso foi excluído, mas a lista não pôde ser atualizada. Atualize a lista para conferir o resultado.',
+        `Concurso “${contest.nome}” excluído.`,
+      )
+    } catch (error: unknown) {
+      if (error instanceof MutationSyncError) throw error
+
+      if (isUncertainFailure(error)) {
+        setState({
+          status: 'uncertain',
+          mode: 'delete',
+          contestId: contest.id,
+          contestNome: contest.nome,
+          message:
+            'Não foi possível confirmar o resultado da exclusão. Consulte o concurso antes de decidir o próximo passo.',
+        })
+
+        throw error
+      }
+
+      if (isNotFound(error)) {
+        // Já não existe no servidor: o objetivo da exclusão foi
+        // alcançado, mesmo sem o DELETE ter confirmado.
+        await finishDeleteConfirmed(
+          pending,
+          'O concurso já havia sido excluído, mas a lista não pôde ser atualizada. Atualize a lista para conferir o resultado.',
+          `O concurso “${contest.nome}” não foi encontrado: ele já havia sido excluído.`,
+        )
+
+        return
+      }
+
+      pendingMutationRef.current = null
+      setState({
+        status: 'error',
+        mode: 'delete',
+        message: getErrorMessage(
+          error,
+          'Não foi possível excluir o concurso.',
+        ),
+      })
+
+      throw error
+    } finally {
+      submissionInProgressRef.current = false
+      setIsSubmitting(false)
+    }
+  }, [ensureOperationAvailable, finishDeleteConfirmed, requestDelete])
+
   const reconcile = useCallback(async (): Promise<ConcursoGerenciado | null> => {
     if (submissionInProgressRef.current) {
       throw new Error(
@@ -361,6 +519,26 @@ export function useContestManagementMutations({
         `/api/concursos/${pending.id}`,
       )
 
+      if (pending.mode === 'delete') {
+        if (contest.id !== pending.id) {
+          throw new Error(
+            'A API retornou um concurso diferente do solicitado.',
+          )
+        }
+
+        setState({
+          status: 'uncertain',
+          mode: 'delete',
+          contestId: pending.id,
+          contestNome: pending.nome,
+          current: contest,
+          message:
+            'O concurso ainda existe. A requisição original de exclusão ainda pode ser concluída depois pelo servidor; decida explicitamente como resolver.',
+        })
+
+        return null
+      }
+
       if (contest.id !== pending.id) {
         throw new Error(
           'A API retornou um concurso diferente do solicitado.',
@@ -387,24 +565,37 @@ export function useContestManagementMutations({
 
       return null
     } catch (error: unknown) {
-      if (
-        pending.mode === 'edit' &&
-        isHttpError(error) &&
-        error.status === 404
-      ) {
-        pendingMutationRef.current = null
-        setState({
-          status: 'not-found',
-          message:
-            'O concurso não foi encontrado durante a reconciliação.',
-        })
+      if (error instanceof MutationSyncError) throw error
+
+      if (pending.mode !== 'create' && isNotFound(error)) {
+        if (pending.mode === 'edit') {
+          pendingMutationRef.current = null
+          setState({
+            status: 'not-found',
+            message:
+              'O concurso não foi encontrado durante a reconciliação.',
+          })
+
+          return null
+        }
+
+        await finishDeleteConfirmed(
+          pending,
+          'A exclusão do concurso foi confirmada, mas a lista não pôde ser atualizada. Atualize a lista para conferir o resultado.',
+          `Exclusão confirmada: o concurso “${pending.nome}” não existe mais.`,
+        )
 
         return null
       }
 
+      // A consulta falhou: a pendência é preservada e qualquer
+      // correspondência ou dado atual anterior é invalidado, para
+      // nenhuma decisão ser tomada com base em consulta antiga.
       setState((previous) => ({
         status: 'uncertain',
         mode: pending.mode,
+        contestId: pending.mode === 'delete' ? pending.id : undefined,
+        contestNome: pending.mode === 'delete' ? pending.nome : undefined,
         message:
           previous.status === 'uncertain'
             ? previous.message
@@ -420,7 +611,7 @@ export function useContestManagementMutations({
       reconciliationInProgressRef.current = false
       setIsReconciling(false)
     }
-  }, [requestGet])
+  }, [finishDeleteConfirmed, requestGet])
 
   const acceptPossibleMatch = useCallback((): ConcursoGerenciado | null => {
     const pending = pendingMutationRef.current
@@ -453,6 +644,7 @@ export function useContestManagementMutations({
       submissionInProgressRef.current ||
       reconciliationInProgressRef.current ||
       pendingMutationRef.current === null ||
+      pendingMutationRef.current.mode === 'delete' ||
       state.status !== 'uncertain'
     ) {
       return false
@@ -463,6 +655,173 @@ export function useContestManagementMutations({
 
     return true
   }, [state.status])
+
+  // Decisões explícitas da exclusão incerta. Ambas exigem uma
+  // consulta de reconciliação prévia que tenha encontrado o
+  // concurso (`current`) e fazem uma nova consulta individual
+  // antes de resolver; qualquer falha preserva a pendência,
+  // invalida o resultado anterior e exige nova consulta.
+  const uncertainDeleteCurrent =
+    state.status === 'uncertain' && state.mode === 'delete'
+      ? state.current
+      : undefined
+
+  const runDeleteDecision = useCallback(
+    async (
+      decide: (pending: PendingDelete) => Promise<boolean>,
+    ): Promise<boolean> => {
+      const pending = pendingMutationRef.current
+
+      if (submissionInProgressRef.current) {
+        throw new Error('Aguarde a operação de concurso em andamento.')
+      }
+
+      if (reconciliationInProgressRef.current) {
+        throw new Error('Já existe uma reconciliação em andamento.')
+      }
+
+      if (
+        pending?.mode !== 'delete' ||
+        !uncertainDeleteCurrent
+      ) {
+        throw new Error(
+          'Consulte o concurso antes de decidir como resolver a exclusão.',
+        )
+      }
+
+      reconciliationInProgressRef.current = true
+      setIsReconciling(true)
+
+      try {
+        return await decide(pending)
+      } finally {
+        reconciliationInProgressRef.current = false
+        setIsReconciling(false)
+      }
+    },
+    [uncertainDeleteCurrent],
+  )
+
+  const preservePendingAfterDecisionFailure = useCallback(
+    (pending: PendingDelete, error: unknown): false => {
+      setState((previous) => ({
+        status: 'uncertain',
+        mode: 'delete',
+        contestId: pending.id,
+        contestNome: pending.nome,
+        message:
+          previous.status === 'uncertain'
+            ? previous.message
+            : 'A exclusão ainda não foi confirmada.',
+        reconciliationError: `${getErrorMessage(
+          error,
+          'Não foi possível concluir a decisão.',
+        )} Consulte o concurso novamente antes de decidir.`,
+      }))
+
+      return false
+    },
+    [],
+  )
+
+  const fetchCurrentContest = useCallback(
+    async (pending: PendingDelete): Promise<ConcursoGerenciado> => {
+      const current = await requestGet<ConcursoGerenciado>(
+        `/api/concursos/${pending.id}`,
+      )
+
+      if (current.id !== pending.id) {
+        throw new Error(
+          'A API retornou um concurso diferente do solicitado.',
+        )
+      }
+
+      return current
+    },
+    [requestGet],
+  )
+
+  const keepAfterUncertainDelete = useCallback(
+    async (): Promise<boolean> => {
+      return runDeleteDecision(async (pending) => {
+        try {
+          const current = await fetchCurrentContest(pending)
+
+          pendingMutationRef.current = null
+          setState({
+            status: 'reconciled',
+            contest: current,
+            message:
+              'Você optou por manter o concurso. Nenhuma nova exclusão foi enviada; a requisição original ainda pode ser concluída depois pelo servidor.',
+          })
+
+          return true
+        } catch (error: unknown) {
+          if (isNotFound(error)) {
+            await finishDeleteConfirmed(
+              pending,
+              'A exclusão do concurso foi confirmada, mas a lista não pôde ser atualizada. Atualize a lista para conferir o resultado.',
+              `Exclusão confirmada: o concurso “${pending.nome}” não existe mais.`,
+            )
+
+            return true
+          }
+
+          if (error instanceof MutationSyncError) throw error
+
+          return preservePendingAfterDecisionFailure(pending, error)
+        }
+      })
+    },
+    [
+      fetchCurrentContest,
+      finishDeleteConfirmed,
+      preservePendingAfterDecisionFailure,
+      runDeleteDecision,
+    ],
+  )
+
+  const deleteAgainAfterUncertain = useCallback(
+    async (): Promise<boolean> => {
+      return runDeleteDecision(async (pending) => {
+        try {
+          await fetchCurrentContest(pending)
+          await requestDelete(`/api/concursos/${pending.id}`)
+
+          await finishDeleteConfirmed(
+            pending,
+            'O concurso foi excluído, mas a lista não pôde ser atualizada. Atualize a lista para conferir o resultado.',
+            `Concurso “${pending.nome}” excluído.`,
+          )
+
+          return true
+        } catch (error: unknown) {
+          if (error instanceof MutationSyncError) throw error
+
+          if (isNotFound(error)) {
+            // A reconfirmação (ou a nova tentativa) encontrou o
+            // concurso já excluído: resolve sem outro DELETE.
+            await finishDeleteConfirmed(
+              pending,
+              'A exclusão do concurso foi confirmada, mas a lista não pôde ser atualizada. Atualize a lista para conferir o resultado.',
+              `Exclusão confirmada: o concurso “${pending.nome}” não existe mais.`,
+            )
+
+            return true
+          }
+
+          return preservePendingAfterDecisionFailure(pending, error)
+        }
+      })
+    },
+    [
+      fetchCurrentContest,
+      finishDeleteConfirmed,
+      preservePendingAfterDecisionFailure,
+      requestDelete,
+      runDeleteDecision,
+    ],
+  )
 
   const reset = useCallback(() => {
     if (
@@ -482,7 +841,10 @@ export function useContestManagementMutations({
     isReconciling,
     createContest,
     updateContest,
+    deleteContest,
     reconcile,
+    keepAfterUncertainDelete,
+    deleteAgainAfterUncertain,
     acceptPossibleMatch,
     stopTrackingUncertainMutation,
     reset,

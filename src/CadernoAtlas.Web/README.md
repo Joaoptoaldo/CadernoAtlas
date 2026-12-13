@@ -95,7 +95,16 @@ sessões planejadas da semana e da distribuição por demanda.
 
 - Busca local por nome, órgão ou banca, cadastro manual e edição de
   concursos, com detalhe mostrando a proveniência (origens externas com
-  links, ou cadastro manual). Não há exclusão de concurso na interface.
+  links, ou cadastro manual).
+- Exclusão de concurso a partir dos detalhes, com confirmação que
+  explica os efeitos em cascata: a remoção local alcança disciplinas,
+  tópicos e subtópicos e os metadados de proveniência associados; o
+  registro do catálogo externo de um concurso importado não é excluído.
+  Resultado incerto de exclusão nunca é repetido automaticamente: a
+  reconciliação consulta o concurso individualmente e as decisões de
+  manter ou excluir novamente exigem nova consulta antes de executar,
+  com acompanhamento somente em memória enquanto a página permanece
+  montada.
 - Sub-visão de **disciplinas do edital**, com cadastro, edição e exclusão.
 - Dentro de cada disciplina, sub-visão de **tópicos e subtópicos** em árvore,
   com criação, edição, exclusão (incluindo descendentes) e status de estudo
@@ -125,8 +134,7 @@ sessões planejadas da semana e da distribuição por demanda.
 
 ### O que ainda não existe na Web
 
-- Edição e exclusão de disponibilidades, exclusão de demandas e exclusão de
-  concursos.
+- Edição e exclusão de disponibilidades e exclusão de demandas.
 - Login e contas de usuário: a interface funciona sem autenticação.
 - URLs por seção: sem roteador, não há endereços próprios nem links diretos
   para cada seção; recarregar a página volta à seção inicial.

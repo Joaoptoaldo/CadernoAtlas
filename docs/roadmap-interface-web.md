@@ -96,9 +96,16 @@ referências externas retornadas pela API. Em operações com resultado incerto,
 o usuário pode tentar reconciliar o resultado ou encerrar explicitamente o
 acompanhamento local. O encerramento não cancela nem desfaz a operação no
 servidor; a interface alerta que a mutação pode ter sido aplicada e que uma
-nova tentativa pode gerar duplicidade ou sobrescrever dados. A interface
-ainda não oferece exclusão de concursos. A integração foi concluída pela
-PR #30, mesclada em 2026-12-11.
+nova tentativa pode gerar duplicidade ou sobrescrever dados. A integração
+foi concluída pela PR #30, mesclada em 2026-12-11. A exclusão de
+concursos foi implementada a partir dos detalhes, com confirmação que
+explica os efeitos em cascata (disciplinas, tópicos, subtópicos e
+metadados de proveniência locais; o registro do catálogo externo não é
+excluído), resultado incerto acompanhado em memória sem repetição
+automática, reconciliação por consulta individual e decisões explícitas
+de manter ou excluir novamente precedidas de nova consulta; falha de
+atualização da lista após exclusão confirmada gera `MutationSyncError`,
+sem novo DELETE. A validação contra a API real segue pendente (Fase 4).
 
 **Implementada e integrada à `main` — tópicos e subtópicos do edital:**
 dentro de cada disciplina, a sub-visão de tópicos exibe a árvore
@@ -208,7 +215,7 @@ endpoints. Os contratos detalhados devem ser consultados em
 | Sessões de estudo: listar, criar, editar, iniciar, concluir, cancelar e excluir | **Implementada** para as operações atualmente disponíveis: listagem com filtros, consulta de detalhes, criação/edição de planejadas, iniciar/concluir/cancelar respeitando estados, exclusão apenas de planejadas; concorrência bloqueada, incerteza persistente e reconciliação via GET individual; validação integrada ponta a ponta ainda pendente | Validar contra a API real o ciclo completo de estados, reconciliação de exclusão e bloqueio de concorrência; confirmar consistência de situações e ações habilitadas | Usuário consulta, filtra, cria, edita e altera situação de sessões; exclusão permitida somente quando `situacao === 0`; `400`, `404`, `409`, `5xx`, rede e concorrência tratados; `MutationSyncError` evita reenvio de exclusão confirmada | Contratos e regras de ciclo de vida de sessões; confirmação do planejamento |
 | Planejamento semanal: prévia e confirmação | **Implementada** na primeira fatia local | Validar ponta a ponta com API real e concluir revisão de UX, acessibilidade e estados raros | Prévia não persiste; confirmação usa a proposta original; conflito ou erro não reapresenta sucesso nem reenvia payload obsoleto | Demandas, disponibilidades, sessões existentes e decisões do ADR |
 | Descoberta externa de concursos | **Implementada e integrada à `main` pelas PRs #28 e #29**: consulta, filtros, paginação, proveniência, revisão humana, importação explícita e identificação de origens já importadas | Validar os estados contra a API real e revisar a experiência em navegador real | Consulta não cria cadastros automaticamente; o usuário revisa e confirma; duplicidade é identificada; resultado incerto exige reconciliação antes de nova tentativa | GET `/api/concursos/descobertas`; GET `/api/concursos` para identificação/reconciliação; POST `/api/concursos/descobertas/{identificadorExterno}/importar`; backend e proveniência integrados pelas PRs #26 e #27 |
-| Gestão de concursos cadastrados internamente | **Implementada e integrada à `main` (PR #30)**: consulta, pesquisa, detalhes, cadastro e edição, com preservação da proveniência | Validar ponta a ponta contra a API real e revisar a experiência em navegador real; avaliar futuramente a exclusão pela interface | Usuário consulta, pesquisa, cadastra e edita concursos; resultados incertos podem ser reconciliados ou ter o acompanhamento encerrado explicitamente, mediante aviso de risco; referências externas são preservadas | GET `/api/concursos`, GET `/api/concursos/{id}`, POST `/api/concursos` e PUT `/api/concursos/{id}` |
+| Gestão de concursos cadastrados internamente | **Implementada e integrada à `main` (PR #30)**: consulta, pesquisa, detalhes, cadastro e edição, com preservação da proveniência; exclusão implementada nesta branch a partir dos detalhes, com aviso de cascata sobre disciplinas, tópicos, subtópicos e proveniência local (catálogo externo não é excluído) e resultado incerto reconciliado por consulta individual, com decisões explícitas precedidas de nova consulta | Validar ponta a ponta contra a API real e revisar a experiência em navegador real | Usuário consulta, pesquisa, cadastra, edita e exclui concursos; resultados incertos de cadastro/edição podem ser reconciliados ou ter o acompanhamento encerrado explicitamente, mediante aviso de risco, e o de exclusão só se encerra pela decisão de manter após nova consulta; referências externas são preservadas na edição e removidas localmente na exclusão | GET `/api/concursos`, GET `/api/concursos/{id}`, POST `/api/concursos`, PUT `/api/concursos/{id}` e DELETE `/api/concursos/{id}` |
 | Disciplinas de edital | **Implementada e integrada à `main`** (PRs #31, #32 e #34): consulta, cadastro, edição e exclusão, com cadastro liberado durante exclusão/edição incerta de outra disciplina, resolução explícita por disciplina e tratamento de falha de persistência do acompanhamento (aviso global, bloqueio até reconhecimento e proteção em memória) | Validar ponta a ponta contra a API real e revisar a experiência em navegador real | Disciplinas são gerenciáveis dentro de um concurso quando incluídas | Concursos; contratos de disciplinas |
 | Tópicos e subtópicos de edital | **Implementada e integrada à `main` (PR #35)**: árvore hierárquica a partir da lista plana da API, cadastro de tópicos/subtópicos, edição com mudança de hierarquia, exclusão em cascata com aviso, resultados incertos acompanhados por registro (região protegida delimitada, liberação explícita de exclusões e resolução explícita de edições — usar dados atuais ou reaplicar, sempre com nova consulta) e `MutationSyncError` sem reenvio | Validar ponta a ponta contra a API real e revisar a experiência em navegador real | Usuário consegue consultar e alterar a árvore sem violar as validações da API; pendências incertas são resolvidas explicitamente, sem repetição automática | Disciplinas; contratos de tópicos; enum textual específico do contrato |
 | Cadernos de estudo | **Implementada**: decisão registrada em 13/12/2026 de incluir os cadernos no escopo da Web como seção independente de gestão (consulta, cadastro, edição e exclusão com confirmação), sem conteúdo interno nem vínculo com concursos, disciplinas ou tópicos; resultados incertos acompanhados em memória, sem repetição automática e com decisões explícitas precedidas de nova consulta | Validar ponta a ponta contra a API real e revisar a experiência em navegador real; conteúdo interno e vínculos dependem de decisão de produto e de novos contratos | Usuário consulta, cadastra, edita e exclui cadernos respeitando os limites do contrato; incerteza exige reconciliação e decisão explícita antes de qualquer nova mutação | Endpoints de cadernos (`GET/POST /api/cadernos`, `GET/PUT/DELETE /api/cadernos/{id}`) |
@@ -335,8 +342,14 @@ resultados incertos por registro: exclusões com região protegida
 delimitada e liberação mediante aviso de risco, e edições com as
 decisões de usar os dados atuais do servidor ou reaplicar as
 alterações, sempre com nova consulta e revalidação da hierarquia.
-Exclusão de concursos permanece pendente; sincronização automática é
-evolução futura. A validação ponta a ponta contra a API real e a
+A exclusão de concursos foi implementada a partir dos detalhes, com
+confirmação dos efeitos em cascata sobre disciplinas, tópicos,
+subtópicos e proveniência local (sem excluir o registro do catálogo
+externo), acompanhamento em memória de resultado incerto sem repetição
+automática, reconciliação por consulta individual, decisões de manter ou
+excluir novamente precedidas de nova consulta e `MutationSyncError` sem
+novo DELETE quando a lista falha após a confirmação; sincronização
+automática é evolução futura. A validação ponta a ponta contra a API real e a
 revisão em navegador real continuam pendentes (Fase 4); a interface
 não está declarada concluída.
 Em 13/12/2026 foi registrada a decisão de incluir os cadernos de estudo

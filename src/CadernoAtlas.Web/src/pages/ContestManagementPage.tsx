@@ -10,6 +10,7 @@ import type {
   ConcursoGerenciado,
   ConcursoGerenciadoRequest,
 } from '../features/contest-management/contestManagementTypes'
+import { isMutationSyncError } from '../features/shared/mutationOutcome'
 
 interface ContestManagementPageProps {
   active: boolean
@@ -27,8 +28,14 @@ export default function ContestManagementPage({
   const [editingContest, setEditingContest] =
     useState<ConcursoGerenciado | null>(null)
 
+  const mutationBlocksNewOperation =
+    mutations.isSubmitting ||
+    mutations.isReconciling ||
+    (mutations.state.status === 'uncertain' &&
+      mutations.state.mode === 'delete')
+
   function startCreate(): void {
-    if (state.status !== 'success') return
+    if (state.status !== 'success' || mutationBlocksNewOperation) return
 
     mutations.reset()
     setEditingContest(null)
@@ -36,7 +43,7 @@ export default function ContestManagementPage({
   }
 
   function startEdit(contest: ConcursoGerenciado): void {
-    if (state.status !== 'success') return
+    if (state.status !== 'success' || mutationBlocksNewOperation) return
 
     mutations.reset()
     setEditingContest(contest)
@@ -59,14 +66,65 @@ export default function ContestManagementPage({
     retry()
   }
 
+  async function handleDelete(contest: ConcursoGerenciado): Promise<void> {
+    try {
+      await mutations.deleteContest(contest)
+      retry()
+    } catch (error: unknown) {
+      if (isMutationSyncError(error)) {
+        // Exclusão confirmada, lista desatualizada: somente uma
+        // nova consulta da lista, nunca outro DELETE.
+        retry()
+      }
+      // Incerteza e erro definido ficam no estado da mutação,
+      // apresentados pelo painel sem repetir a exclusão.
+    }
+  }
+
   async function handleReconcile(): Promise<void> {
-    const reconciledContest = await mutations.reconcile()
+    const wasUncertainDelete =
+      mutations.state.status === 'uncertain' &&
+      mutations.state.mode === 'delete'
 
-    if (!reconciledContest) return
+    try {
+      const reconciledContest = await mutations.reconcile()
 
-    setFormMode(null)
-    setEditingContest(null)
-    retry()
+      if (!reconciledContest && !wasUncertainDelete) return
+
+      retry()
+
+      if (!reconciledContest) return
+
+      setFormMode(null)
+      setEditingContest(null)
+    } catch (error: unknown) {
+      if (isMutationSyncError(error)) {
+        setFormMode(null)
+        setEditingContest(null)
+        retry()
+        return
+      }
+
+      throw error
+    }
+  }
+
+  async function handleDeleteDecision(
+    decision: 'keep' | 'delete-again',
+  ): Promise<void> {
+    try {
+      const resolved = decision === 'keep'
+        ? await mutations.keepAfterUncertainDelete()
+        : await mutations.deleteAgainAfterUncertain()
+
+      if (resolved) retry()
+    } catch (error: unknown) {
+      if (isMutationSyncError(error)) {
+        retry()
+      }
+      // Decisão recusada ou falha preserva a pendência; o estado
+      // da mutação apresenta o motivo e exige nova consulta.
+    }
   }
 
   function handleAcceptPossibleMatch(): ConcursoGerenciado | null {
@@ -121,6 +179,8 @@ export default function ContestManagementPage({
         isReconciling={mutations.isReconciling}
         onStartCreate={startCreate}
         onStartEdit={startEdit}
+        onDelete={handleDelete}
+        onDeleteDecision={handleDeleteDecision}
         onSubmit={handleSubmit}
         onCancelForm={handleCancelForm}
         onReconcile={handleReconcile}
