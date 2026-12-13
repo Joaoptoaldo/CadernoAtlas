@@ -97,6 +97,10 @@ sessões planejadas da semana e da distribuição por demanda.
 - Dentro de cada disciplina, sub-visão de **tópicos e subtópicos** em árvore,
   com criação, edição, exclusão (incluindo descendentes) e status de estudo
   (`Pendente`, `Estudando`, `Estudado`, `Revisar`).
+  Resultados incertos de exclusão e edição são acompanhados por tópico e
+  resolvidos explicitamente (liberar a região protegida, usar os dados
+  atuais do servidor ou reaplicar as alterações), sempre com nova
+  consulta antes da decisão.
 
 ### O que ainda não existe na Web
 
