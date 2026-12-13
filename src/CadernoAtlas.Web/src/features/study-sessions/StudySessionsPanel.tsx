@@ -1,3 +1,4 @@
+import './study-sessions.css'
 import { useStudySessionUncertainEdits } from './useStudySessionUncertainEdits'
 import { useMemo, useState, useCallback, useRef } from 'react'
 import StatusMessage from '../../components/ui/StatusMessage'
