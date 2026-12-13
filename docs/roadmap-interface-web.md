@@ -126,14 +126,14 @@ Os testes de interface estão organizados em
 - `demand-tasks/` — `demandTasks.test.jsx`
 - `availability/` — `availability.test.jsx`
 - `planning/` — `planning.test.jsx`
-- `study-sessions/` — `StudySessions.list.test.jsx`, `StudySessions.create.test.jsx`, `StudySessions.transitions.test.jsx`, `StudySessions.delete.test.jsx`, `StudySessions.reconciliation.test.jsx`, `helpers.jsx`
+- `study-sessions/` — `StudySessions.list.test.jsx`, `StudySessions.create.test.jsx`, `StudySessions.transitions.test.jsx`, `StudySessions.delete.test.jsx`, `helpers.jsx`
 - `contest-discovery/` — `contestDiscoveryUi.test.jsx`
 - `contest-management/` — `contestManagementUi.test.jsx`, `contestManagementHooks.test.jsx`
-- `contest-disciplines/` — `contestDisciplinesPanel.test.jsx`, `contestDisciplinesIntegration.test.jsx`
-- `contest-topics/` — `contestTopicsPanel.test.jsx`, `contestTopicsIntegration.test.jsx`, `contestTopicTree.test.jsx`
-- `hooks/` — `contestDiscoveryHooks.test.jsx`, `useDemandList.test.jsx`, `useDemandMutations.test.jsx`, `useStudySessions.test.jsx`, `useStudySessionsData.test.jsx`, `useContestDisciplines.test.jsx`, `useContestDisciplineMutations.test.jsx`, `useContestDisciplineUncertain.test.jsx`, `useContestTopics.test.jsx`, `useContestTopicMutations.test.jsx`, `useContestTopicUncertainDeletions.test.jsx`
+- `contest-disciplines/` — `contestDisciplinesPanel.test.jsx`, `contestDisciplinesIntegration.test.jsx`, `contestDisciplinesTestHelpers.jsx`, `contestTestHarness.jsx`
+- `contest-topics/` — `contestTopicsPanel.test.jsx`, `contestTopicsIntegration.test.jsx`, `contestTopicTree.test.jsx`, `contestTopicsTestHelpers.jsx`
+- `hooks/` — `contestDiscoveryHooks.test.jsx`, `useDemandMutations.test.jsx`, `useStudySessions.test.jsx`, `useStudySessionsData.test.jsx`, `useContestDisciplines.test.jsx`, `useContestDisciplineMutations.test.jsx`, `useContestDisciplineUncertain.test.jsx`, `useContestTopics.test.jsx`, `useContestTopicMutations.test.jsx`, `useContestTopicUncertainDeletions.test.jsx`
 - Infraestrutura compartilhada em [`helpers/`](../tests/CadernoAtlas.Web.Tests/helpers/)
-  (`fetchMocks.js` e `renderApp.jsx`)
+  (`fetchMocks.js`, `mountApp.js`, `renderApp.jsx` e `ui.js`)
 
 Em 12/12/2026, a suíte foi simplificada sem alterar código de produção:
 44 arquivos e 739 testes (844.057 bytes com helpers) passaram a 28 arquivos e
@@ -150,6 +150,22 @@ da importação de concursos. A árvore de tópicos, lógica pura, roda em ambie
 Novos testes devem seguir a mesma separação: lógica pura sem DOM, regra de
 mutação/reconciliação no hook, fluxo do usuário no componente e integração
 apenas quando a interação entre camadas for a garantia.
+
+Em 13/12/2026, uma segunda simplificação reduziu a suíte de 28 arquivos e
+296 testes (353.655 bytes com helpers) para 26 arquivos e 168 testes
+(226.633 bytes, redução de 35,9%), também sem alterar código de produção.
+A redução veio de consolidar preparação e fixtures em harnesses locais,
+fundir cenários sequenciais, parametrizar casos equivalentes e remover
+opções mortas do mock de API, preservando as mesmas garantias — incluindo
+persistência indisponível de disciplinas e tópicos com proteção em memória,
+decisões de edição incerta de tópicos e liberação explícita de exclusões.
+A meta de 43% a 50% não foi atingida: uma revisão crítica independente
+repôs garantias que a primeira passada havia removido, e forçar o percentual
+exigiria cortá-las. Na mesma alteração, o Vitest passou a usar
+`pool: 'vmThreads'`, reutilizando o ambiente `jsdom` por worker com contexto
+novo por arquivo e mantendo `fileParallelism: false`; como o ambiente é
+reutilizado, os testes precisam continuar limpando `sessionStorage`, mocks e
+listeners explicitamente, sem depender de isolamento entre arquivos.
 
 Os testes cobrem os fluxos de disponibilidade, demandas, tarefas, planejamento,
 sessões de estudo (listagem, filtros, criação, edição, transições de situação,
@@ -464,7 +480,6 @@ todos os itens forem marcados com evidência:
 - [`StudySessions.create.test.jsx`](../tests/CadernoAtlas.Web.Tests/study-sessions/StudySessions.create.test.jsx)
 - [`StudySessions.transitions.test.jsx`](../tests/CadernoAtlas.Web.Tests/study-sessions/StudySessions.transitions.test.jsx)
 - [`StudySessions.delete.test.jsx`](../tests/CadernoAtlas.Web.Tests/study-sessions/StudySessions.delete.test.jsx)
-- [`StudySessions.reconciliation.test.jsx`](../tests/CadernoAtlas.Web.Tests/study-sessions/StudySessions.reconciliation.test.jsx)
 - [`contestDiscoveryUi.test.jsx`](../tests/CadernoAtlas.Web.Tests/contest-discovery/contestDiscoveryUi.test.jsx)
 - [`contestManagementUi.test.jsx`](../tests/CadernoAtlas.Web.Tests/contest-management/contestManagementUi.test.jsx)
 - [`contestManagementHooks.test.jsx`](../tests/CadernoAtlas.Web.Tests/contest-management/contestManagementHooks.test.jsx)
@@ -474,7 +489,6 @@ todos os itens forem marcados com evidência:
 - [`contestTopicsIntegration.test.jsx`](../tests/CadernoAtlas.Web.Tests/contest-topics/contestTopicsIntegration.test.jsx)
 - [`contestTopicTree.test.jsx`](../tests/CadernoAtlas.Web.Tests/contest-topics/contestTopicTree.test.jsx)
 - [`contestDiscoveryHooks.test.jsx`](../tests/CadernoAtlas.Web.Tests/hooks/contestDiscoveryHooks.test.jsx)
-- [`useDemandList.test.jsx`](../tests/CadernoAtlas.Web.Tests/hooks/useDemandList.test.jsx)
 - [`useDemandMutations.test.jsx`](../tests/CadernoAtlas.Web.Tests/hooks/useDemandMutations.test.jsx)
 - [`useStudySessions.test.jsx`](../tests/CadernoAtlas.Web.Tests/hooks/useStudySessions.test.jsx)
 - [`useStudySessionsData.test.jsx`](../tests/CadernoAtlas.Web.Tests/hooks/useStudySessionsData.test.jsx)

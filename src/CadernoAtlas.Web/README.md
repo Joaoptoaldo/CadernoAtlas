@@ -231,8 +231,10 @@ A configuração em `vitest.config.js`:
   matchers do jest-dom; testes de lógica pura sem DOM podem declarar o
   ambiente `node` no próprio arquivo (é o caso do teste da árvore de
   tópicos);
-- executa os arquivos sem paralelismo entre eles (`fileParallelism: false`)
-  e limpa os mocks entre testes;
+- executa os arquivos sem paralelismo entre eles (`fileParallelism: false`),
+  com `pool: 'vmThreads'` reutilizando o ambiente por worker e contexto novo
+  por arquivo, e limpa os mocks entre testes; como o ambiente é reutilizado,
+  cada teste deve limpar `sessionStorage`, mocks e listeners que criar;
 - resolve React e Testing Library a partir deste projeto, mesmo com os
   testes fora dele.
 

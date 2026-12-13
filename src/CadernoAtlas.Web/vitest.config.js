@@ -60,6 +60,7 @@ export default defineConfig({
       '../../tests/CadernoAtlas.Web.Tests/**/*.test.{js,jsx}',
     ],
     fileParallelism: false,
+    pool: 'vmThreads',
     environment: 'jsdom',
     setupFiles: ['./vitest.setup.js'],
     clearMocks: true,

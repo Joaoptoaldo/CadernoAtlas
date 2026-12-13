@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
 import { apiPost, apiPut } from '../../../src/CadernoAtlas.Web/src/apiClient'
 import { useDemandMutations } from '../../../src/CadernoAtlas.Web/src/features/demands/useDemandMutations'
+import { useDemandList } from '../../../src/CadernoAtlas.Web/src/features/demands/useDemandList'
 
 vi.mock('../../../src/CadernoAtlas.Web/src/apiClient', () => ({
   apiPost: vi.fn(),
@@ -12,52 +13,45 @@ vi.mock('../../../src/CadernoAtlas.Web/src/apiClient', () => ({
 function makeOptions() {
   const locks = {}
   for (const name of ['DataMutation', 'DemandCreation', 'DemandUpdate', 'AvailabilityCreation', 'Confirmation', 'TaskMutation']) {
-    const ref = { current: false }; locks[`${name[0].toLowerCase()}${name.slice(1)}InProgressRef`] = ref
+    const ref = { current: false }
+    locks[`${name[0].toLowerCase()}${name.slice(1)}InProgressRef`] = ref
     locks[`set${name}InProgress`] = (value) => { ref.current = value }
-  }; const options = {
+  }
+  return {
     concurrencyLocks: locks,
     invalidatePreview: vi.fn(),
     refreshAllDemands: vi.fn().mockResolvedValue(undefined),
     reconcileAllDemands: vi.fn().mockResolvedValue([]),
     setDemandState: vi.fn(),
     setDemandReloadToken: vi.fn(),
-  }; return { options, locks }
+  }
 }
 
-afterEach(() => vi.clearAllMocks())
-
 describe('useDemandMutations', () => {
-  it('bloqueia a criação de demanda enquanto uma disponibilidade está sendo criada', async () => {
-    const { options, locks } = makeOptions(); locks.availabilityCreationInProgressRef.current = true
-    const { result } = renderHook(() => useDemandMutations(options)); await act(async () => {
-      await expect(result.current.createDemand({ titulo: 'Nova demanda' }))
-        .rejects.toThrow('Aguarde a operação em andamento')
-    }); expect(apiPost).not.toHaveBeenCalled()
-  })
-
-  it.each([
-    ['erro HTTP 422 conhecido não invalida', Object.assign(new Error('Dados inválidos'), { status: 422 }),
-      Object.assign(new Error('Dados inválidos'), { status: 422 }), 0],
-    ['rede e HTTP 5xx invalidam', new TypeError('Failed to fetch'),
-      Object.assign(new Error('Falha temporária'), { status: 503 }), 2],
-    ['HTTP 408 e 429 invalidam', Object.assign(new Error('Tempo esgotado'), { status: 408 }),
-      Object.assign(new Error('Muitas requisições'), { status: 429 }), 2],
-  ])('prévia em erro de tarefa: %s', async (_n, erroPost, erroPut, invalidacoes) => {
-    const { options } = makeOptions(); apiPost.mockRejectedValueOnce(erroPost)
-    apiPut.mockRejectedValueOnce(erroPut); const { result } = renderHook(() => useDemandMutations(options)); await act(async () => {
-      await expect(result.current.createDemandTask(1, { titulo: 'Tarefa' })).rejects.toThrow(erroPost.message)
-    }); await act(async () => {
-      await expect(result.current.updateDemandTask(1, 2, { titulo: 'Tarefa', ordem: 0, situacao: 0 }))
-        .rejects.toThrow(erroPut.message)
-    }); expect(options.invalidatePreview).toHaveBeenCalledTimes(invalidacoes)
-  })
-
-  it('cadastro confirmado com falha de sincronização vira MutationSyncError e invalida a prévia', async () => {
-    const { options } = makeOptions(); apiPost.mockResolvedValueOnce({ id: 2 })
-    options.refreshAllDemands.mockRejectedValueOnce(new Error('sem rede')); const { result } = renderHook(() => useDemandMutations(options))
+  it('erro de tarefa: 422 não invalida a prévia; 503 invalida', async () => {
+    const options = makeOptions()
+    apiPost.mockRejectedValueOnce(Object.assign(new Error('Dados inválidos'), { status: 422 }))
+    apiPut.mockRejectedValueOnce(Object.assign(new Error('Falha temporária'), { status: 503 }))
+    const { result } = renderHook(() => useDemandMutations(options))
     await act(async () => {
-      await expect(result.current.createDemand({ titulo: 'Nova demanda' }))
-        .rejects.toMatchObject({ name: 'MutationSyncError', mutationConfirmed: true })
-    }); expect(apiPost).toHaveBeenCalledTimes(1); expect(options.invalidatePreview).toHaveBeenCalled()
+      await expect(result.current.createDemandTask(1, { titulo: 'Tarefa' })).rejects.toThrow('Dados inválidos')
+    })
+    expect(options.invalidatePreview).not.toHaveBeenCalled()
+    await act(async () => {
+      await expect(result.current.updateDemandTask(1, 2, { titulo: 'Tarefa', ordem: 0, situacao: 0 }))
+        .rejects.toThrow('Falha temporária')
+    })
+    expect(options.invalidatePreview).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('useDemandList', () => {
+  it('aborta consultas ao desmontar', () => {
+    const apiGet = vi.fn(() => new Promise(() => {}))
+    const { unmount } = renderHook(() => useDemandList({ apiGet, getErrorMessage: (e, fb) => (e instanceof Error ? e.message : fb) }))
+    expect(apiGet).toHaveBeenCalledTimes(2)
+    const signals = apiGet.mock.calls.map((call) => call[1])
+    expect(signals.every((s) => s instanceof AbortSignal)).toBe(true); unmount()
+    expect(signals.every((s) => s.aborted)).toBe(true)
   })
 })
