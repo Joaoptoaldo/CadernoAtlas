@@ -170,6 +170,7 @@ function ExternalOrigin({
               href={safeUrl}
               target="_blank"
               rel="noreferrer"
+              aria-label={`${link.label} (abre em nova aba)`}
             >
               {link.label}
             </a>
@@ -508,7 +509,7 @@ export default function ContestManagementPanel({
             Cadastrar concurso
           </button>
 
-          <span className="count-badge">
+          <span className="count-badge" role="img" aria-label={`${state.data?.length ?? 0} concursos`}>
             {state.data?.length ?? 0}
           </span>
         </div>
@@ -532,7 +533,7 @@ export default function ContestManagementPanel({
         </label>
 
         {state.data && (
-          <span className="contest-management-result-count">
+          <span className="contest-management-result-count" aria-live="polite">
             {filteredContests.length} de {state.data.length} concursos
           </span>
         )}
@@ -736,6 +737,7 @@ export default function ContestManagementPanel({
                       type="button"
                       aria-pressed={selected}
                       onClick={() => handleSelectContest(contest.id)}
+                      aria-label={`${selected ? 'Selecionado' : 'Ver detalhes de'} ${contest.nome}`}
                       disabled={disciplinesContestId !== null}
                     >
                       {selected ? 'Selecionado' : 'Ver detalhes'}

@@ -543,7 +543,7 @@ export default function ContestDisciplinesPanel({
           </button>
 
           {state.data && (
-            <span className="count-badge">{state.data.length}</span>
+            <span className="count-badge" role="img" aria-label={`${state.data.length} ${state.data.length === 1 ? 'disciplina' : 'disciplinas'}`}>{state.data.length}</span>
           )}
         </div>
       </div>
@@ -930,6 +930,7 @@ export default function ContestDisciplinesPanel({
                     className="button button-secondary button-small"
                     type="button"
                     onClick={() => handleOpenTopics(discipline)}
+                    aria-label={`Gerenciar tópicos de ${discipline.nome}`}
                     disabled={topicsBlockedFor(discipline.id)}
                   >
                     Gerenciar tópicos
@@ -939,6 +940,7 @@ export default function ContestDisciplinesPanel({
                     className="button button-secondary button-small"
                     type="button"
                     onClick={() => startEdit(discipline)}
+                    aria-label={`Editar disciplina ${discipline.nome}`}
                     disabled={
                       editDeleteBlockedFor(discipline.id) ||
                       formMode !== null
@@ -951,6 +953,7 @@ export default function ContestDisciplinesPanel({
                     className="button button-danger button-small"
                     type="button"
                     onClick={() => setDeleteTarget(discipline)}
+                    aria-label={`Excluir disciplina ${discipline.nome}`}
                     disabled={
                       editDeleteBlockedFor(discipline.id) ||
                       formMode !== null

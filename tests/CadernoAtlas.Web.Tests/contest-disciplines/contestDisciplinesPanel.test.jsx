@@ -142,7 +142,7 @@ describe('navegação disciplinas → tópicos', () => {
   it('abre, volta e respeita bloqueios por pendência', () => {
     mocks.useContestTopics.mockReturnValue({ state: { status: 'success', data: [], error: null }, retry: vi.fn() })
     mocks.useContestTopicMutations.mockReturnValue(muts())
-    const topicos = () => btns('Gerenciar tópicos'); const heading = (name) => screen.getByRole('heading', { name })
+    const topicos = () => btns(/^Gerenciar tópicos de /); const heading = (name) => screen.getByRole('heading', { name })
     const painel = mount(); click(topicos()[1])
     expect(heading('Tópicos do edital')).toBeInTheDocument()
     called(mocks.useContestTopics, { concursoId: 10, disciplinaId: 2, active: true })

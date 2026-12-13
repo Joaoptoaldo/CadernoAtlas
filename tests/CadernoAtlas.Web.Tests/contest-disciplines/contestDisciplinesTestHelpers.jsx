@@ -9,7 +9,7 @@ export const requestedDC = { nome: 'Constitucional Atualizado', ordem: 5 }
 export const CADASTRAR = 'Cadastrar disciplina'
 export const cadastrarBtn = () => btn(CADASTRAR); export const voltarBtn = () => btn('Voltar ao concurso')
 export const fbtn = (form, name) => form.getByRole('button', { name })
-export const ed = (i) => btns('Editar')[i]; export const ex = (i) => btns('Excluir')[i]
+export const ed = (i) => btns(/^Editar disciplina /)[i]; export const ex = (i) => btns(/^Excluir disciplina /)[i]
 export const CREATE_FORM = 'Formulário de cadastro de disciplina'; export const EDIT_FORM = 'Formulário de edição de disciplina'
 export const createForm = () => formOf(CREATE_FORM); export const editForm = () => formOf(EDIT_FORM)
 export const setNome = (form, v) => setField(form, 'Nome da disciplina', v)

@@ -47,7 +47,7 @@ function renderPage(partials = {}) {
   const setOriginsState = (state) => { origins.state = state; rerender() }
   return { discovery, importState, origins, rerender, setImportState, setOriginsState }
 }
-const review = () => buttons('Revisar para importar')
+const review = () => buttons(/^Revisar para importar concurso de /)
 const openReview = (index = 0) => fireEvent.click(review()[index])
 const expectReviewDisabled = () => expect(review().every((b) => b.disabled)).toBe(true)
 function selectWithState(page, state) {
@@ -60,10 +60,10 @@ describe('ContestDiscoveryPage', () => {
     expectText(/Fonte dos dados: Vagalix/)
     expectText(/Licença: CC BY 4\.0/)
     expectText('Dados da Vagalix.')
-    const origem = screen.getAllByRole('link', { name: 'Abrir página de origem' })
+    const origem = screen.getAllByRole('link', { name: /^Abrir página de origem de / })
     expect(origem).toHaveLength(1)
     expect(origem[0]).toHaveAttribute('href', concurso.urlOrigem)
-    expect(role('link', 'Consultar edital ou página oficial'))
+    expect(role('link', /^Consultar edital ou página oficial de /))
       .toHaveAttribute('href', concurso.urlEditalOuPaginaOficial)
   })
 
@@ -167,6 +167,6 @@ describe('ContestDiscoveryPage', () => {
     expectText('Concurso importado com sucesso.')
     const card = screen.getAllByText(concurso.orgao).find((el) => el.closest('article')).closest('article')
     expectRoleText('status', 'Já importado', card)
-    expectNoRole('button', 'Revisar para importar', card)
+    expectNoRole('button', /^Revisar para importar/, card)
   })
 })

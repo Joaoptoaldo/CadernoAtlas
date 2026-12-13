@@ -54,11 +54,10 @@ export function Dashboard({ sessionsState, weekStart, onNavigateToSessions, onRe
   if (isLoading) {
     return (
       <div className="dashboard-scope">
-        <div className="container-fluid py-3" role="status" aria-label="Carregando dashboard">
+        <div className="container-fluid py-3" role="status">
+          <span className="visually-hidden">Carregando dashboard…</span>
           <div className="d-flex justify-content-center py-5">
-            <div className="spinner-border text-primary" role="status">
-              <span className="visually-hidden">Carregando dashboard</span>
-            </div>
+            <div className="spinner-border text-primary" aria-hidden="true" />
           </div>
         </div>
       </div>
@@ -86,7 +85,7 @@ export function Dashboard({ sessionsState, weekStart, onNavigateToSessions, onRe
         <h2 className="h3 mb-3">Visão geral</h2>
 
         {/* Linha de KPIs */}
-        <div className="row g-3 mb-4" aria-label="Indicadores principais">
+        <div className="row g-3 mb-4" role="group" aria-label="Indicadores principais">
           <div className="col-12 col-sm-6 col-lg-3">
             <div className="card h-100">
               <div className="card-body">
@@ -148,7 +147,8 @@ export function Dashboard({ sessionsState, weekStart, onNavigateToSessions, onRe
                   />
                 ) : (
                   <div className="table-responsive">
-                    <table className="table table-hover align-middle mb-0" aria-label="Próximas sessões planejadas">
+                    <table className="table table-hover align-middle mb-0">
+                      <caption className="visually-hidden">Próximas sessões planejadas</caption>
                       <thead className="table-light">
                         <tr>
                           <th scope="col">Sessão</th>
@@ -188,7 +188,7 @@ export function Dashboard({ sessionsState, weekStart, onNavigateToSessions, onRe
               <div className="card-header">Distribuição por demanda</div>
               <div className="card-body">
                 {distributionByDemand.length === 0 ? (
-                  <div className="text-center text-muted py-3">
+                  <div className="text-center text-muted py-3" role="status">
                     Nenhuma sessão planejada para distribuir.
                   </div>
                 ) : (

@@ -80,7 +80,7 @@ describe('ContestManagementPage', () => {
     mocks.mutations.mockReturnValue(allMutations)
     render(<ContestManagementPage active />); return { onRetry, mutations: allMutations }
   }
-  const details = () => buttons('Ver detalhes')
+  const details = () => buttons(/^Ver detalhes de /)
   const openDetails = (index) => fireEvent.click(details()[index])
   const contestForm = (kind = 'cadastro') => queryRole('form', new RegExp(`${kind} de concurso`))
   const region = (contest) => role('region', contest.nome)
@@ -91,12 +91,12 @@ describe('ContestManagementPage', () => {
     expectText('Importado', region(contests[0]))
     expectText('Vagalix', region(contests[0]))
     expectText(origem.atribuicao, region(contests[0]))
-    expect(role('link', 'Registro de origem', region(contests[0]))).toHaveAttribute('href', origem.urlOrigem)
-    expect(role('link', 'Consultar edital ou página oficial', region(contests[0])))
+    expect(role('link', /^Registro de origem/, region(contests[0]))).toHaveAttribute('href', origem.urlOrigem)
+    expect(role('link', /^Consultar edital ou página oficial/, region(contests[0])))
       .toHaveAttribute('href', 'https://exemplo.com/edital')
     openDetails(0); click('Gerenciar disciplinas')
     expect(role('region', `Disciplinas de ${contests[1].nome}`)).toBeInTheDocument()
-    expectBtnDisabled('Ver detalhes'); click('Ver detalhes')
+    expectBtnDisabled(/^Ver detalhes de /); click(/^Ver detalhes de /)
     expectNoRole('region', `Disciplinas de ${contests[0].nome}`)
     click('Voltar ao concurso')
     expect(region(contests[1])).toBeInTheDocument()
@@ -106,8 +106,8 @@ describe('ContestManagementPage', () => {
     expectNoRole('region', contests[1].nome)
     renderPage({ data: [{ ...contests[0],
       origensExternas: [{ ...origem, urlOrigem: 'javascript:alert(1)' }] }] })
-    click('Ver detalhes')
-    expectNoRole('link', 'Registro de origem')
+    click(/^Ver detalhes de /)
+    expectNoRole('link', /^Registro de origem/)
     renderPage({ status: 'loading' })
     expectBtnDisabled('Cadastrar concurso'); openDetails(0)
     expect(role('button', 'Editar concurso', region(contests[0]))).toBeDisabled()
@@ -169,7 +169,7 @@ describe('ContestManagementPage', () => {
     openDetails(0)
     expectText('Concurso excluído.')
     expectNoRole('region', contests[0].nome)
-    expect(queryRole('button', 'Selecionado')).not.toBeInTheDocument()
+    expect(queryRole('button', /^Selecionado /)).not.toBeInTheDocument()
     const sync = renderPage({}, { state: { status: 'sync-failed', mode: 'delete', contestId: 1,
       contestNome: contests[0].nome,
       message: 'O concurso foi excluído, mas a lista não pôde ser atualizada.' } })

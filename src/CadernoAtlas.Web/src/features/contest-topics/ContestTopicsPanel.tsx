@@ -109,7 +109,7 @@ function TopicTreeNode({
       </div>
 
       {children.length > 0 && (
-        <ul className="contest-topic-children">
+        <ul className="contest-topic-children" role="list">
           {children.map((child) => (
             <TopicTreeNode
               key={child.topic.id}
@@ -682,7 +682,7 @@ export default function ContestTopicsPanel({
           </button>
 
           {state.data && (
-            <span className="count-badge">{state.data.length}</span>
+            <span className="count-badge" role="img" aria-label={`${state.data.length} ${state.data.length === 1 ? 'tópico' : 'tópicos'}`}>{state.data.length}</span>
           )}
         </div>
       </div>
@@ -1062,7 +1062,7 @@ export default function ContestTopicsPanel({
             // A árvore é derivada da lista plana da API por
             // buildContestTopicTree, preservando a ordem dos irmãos
             // recebida. Não reordenar aqui.
-            <ul className="contest-topic-tree">
+            <ul className="contest-topic-tree" role="list">
               {topicTree.map((node) => (
                 <TopicTreeNode
                   key={node.topic.id}

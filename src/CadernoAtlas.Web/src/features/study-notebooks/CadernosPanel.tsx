@@ -175,7 +175,7 @@ export default function CadernosPanel({
           >
             Cadastrar caderno
           </button>
-          <span className="count-badge">{state.data?.length ?? '—'}</span>
+          <span className="count-badge" role="img" aria-label={state.data ? `${state.data.length} ${state.data.length === 1 ? 'caderno' : 'cadernos'}` : undefined}>{state.data?.length ?? '—'}</span>
         </div>
       </div>
 

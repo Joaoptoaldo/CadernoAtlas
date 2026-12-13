@@ -160,8 +160,8 @@
 
 .button-danger {
   color: #fff;
-  background: #b46051;
-  border-color: #b46051;
+  background: #9a5144;
+  border-color: #9a5144;
   box-shadow: 0 2px 5px rgba(180, 96, 81, .12);
 }
 
@@ -222,7 +222,7 @@
 }
 
 .form-field input:focus, .form-field select:focus, .form-field textarea:focus {
-  outline: 2px solid #cde3d8;
+  outline: 2px solid #2d776d;
   border-color: #78a899;
 }
 
