@@ -1,3 +1,4 @@
+import './availability.css'
 import { useMemo, useState } from 'react'
 import Icon from '../../components/ui/Icon'
 import StatusMessage from '../../components/ui/StatusMessage'

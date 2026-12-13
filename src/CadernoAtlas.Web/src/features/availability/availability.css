@@ -1,0 +1,209 @@
+
+.availability-panel {
+  padding: 21px 20px 18px;
+}
+
+/* Nos breakpoints, o padding responsivo de .panel vencia o de
+   .availability-panel no App.css; preservado aqui. */
+@media (min-width: 1600px) {
+  .availability-panel {
+    padding: 25px;
+  }
+}
+
+@media (max-width: 1200px) {
+  .availability-panel {
+    padding: 18px;
+  }
+}
+
+@media (max-width: 620px) {
+  .availability-panel {
+    padding: 15px;
+  }
+}
+
+.availability-total {
+  display: grid;
+  gap: 5px;
+  margin-top: 1px;
+}
+
+.availability-total-number {
+  color: var(--green-deep);
+  font-size: 28px;
+  font-weight: 650;
+  letter-spacing: -1px;
+}
+
+.availability-total-label {
+  color: #8a958e;
+  font-size: 10px;
+}
+
+.weekly-bars {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  align-items: end;
+  gap: 9px;
+  height: 101px;
+  margin-top: 19px;
+  padding: 0 1px 7px;
+  border-bottom: 1px solid #edf0eb;
+}
+
+.weekly-bar-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: end;
+  gap: 6px;
+  min-width: 0;
+  height: 100%;
+}
+
+.bar-track {
+  display: flex;
+  align-items: end;
+  justify-content: center;
+  width: 100%;
+  height: 51px;
+}
+
+.bar-fill {
+  width: min(21px, 70%);
+  min-height: 3px;
+  background: #e5ebe6;
+  border-radius: 5px 5px 2px 2px;
+  transition: height .2s ease;
+}
+
+.bar-fill.has-time {
+  background: #7fb4a5;
+}
+
+.weekly-bar-day.is-today .bar-fill.has-time {
+  background: var(--green);
+}
+
+.bar-day-label {
+  color: #89948d;
+  font-size: 9px;
+}
+
+.weekly-bar-day.is-today .bar-day-label {
+  color: var(--green);
+  font-weight: 700;
+}
+
+.bar-day-hours {
+  overflow: hidden;
+  max-width: 100%;
+  color: #61766c;
+  font-size: 8px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.availability-list {
+  display: grid;
+  gap: 2px;
+  margin-top: 18px;
+}
+
+.list-label {
+  margin: 0 0 8px;
+  color: #9aa39e;
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 1px;
+}
+
+.availability-day-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 0;
+}
+
+.availability-day-date {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 48px;
+  flex: 0 0 auto;
+  color: #829089;
+  font-size: 9.5px;
+}
+
+.availability-day-date strong {
+  color: #50665a;
+  font-weight: 700;
+}
+
+.availability-day-date span {
+  color: #909c95;
+}
+
+.availability-day-slots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.time-slot {
+  display: inline-block;
+  padding: 5px 7px;
+  color: #47796d;
+  background: #eef6f2;
+  border: 1px solid #e2efe8;
+  border-radius: 5px;
+  font-size: 9px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.panel-footnote {
+  margin: 16px 0 0;
+  padding-top: 12px;
+  color: #929c95;
+  border-top: 1px solid #edf0eb;
+  font-size: 9.5px;
+  line-height: 1.6;
+}
+
+.inline-empty {
+  display: flex;
+  align-items: start;
+  gap: 10px;
+  margin-top: 20px;
+  padding: 13px 11px;
+  background: #f8faf7;
+  border: 1px dashed #dfe8df;
+  border-radius: 10px;
+}
+
+.inline-empty-icon {
+  display: grid;
+  width: 29px;
+  height: 29px;
+  flex: 0 0 auto;
+  place-items: center;
+  color: #668779;
+  background: #eaf3ed;
+  border-radius: 8px;
+}
+
+.inline-empty strong {
+  display: block;
+  color: #506258;
+  font-size: 10.5px;
+  font-weight: 650;
+}
+
+.inline-empty p {
+  margin: 5px 0 0;
+  color: #87938c;
+  font-size: 9.5px;
+  line-height: 1.55;
+}
