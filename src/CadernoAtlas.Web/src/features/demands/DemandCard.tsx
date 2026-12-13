@@ -1,3 +1,4 @@
+import './demands.css'
 import Icon from '../../components/ui/Icon'
 import { formatMinutes } from '../../utils/planningFormatters'
 
