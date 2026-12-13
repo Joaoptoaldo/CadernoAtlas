@@ -207,3 +207,11 @@
   font-size: 9.5px;
   line-height: 1.55;
 }
+
+/* O formulário vive na coluna estreita do planejamento: uma coluna
+   evita campos de hora esmagados nas larguras médias. */
+@media (min-width: 621px) and (max-width: 1200px) {
+  .availability-panel .create-demand-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

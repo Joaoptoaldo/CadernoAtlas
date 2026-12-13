@@ -1,3 +1,4 @@
+import './Dashboard.css'
 import { useStudySessionsData } from '../features/study-sessions/useStudySessionsData'
 import type { LoadState } from '../features/shared/loadState'
 import type { StudySessionListItem } from '../features/study-sessions/studySessionTypes'

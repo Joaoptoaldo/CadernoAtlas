@@ -105,6 +105,7 @@
 
 .study-session-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -215,6 +216,8 @@
 
 .study-session-detail-actions {
   display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   justify-content: flex-end;
   margin-top: 22px;
   padding-top: 16px;
@@ -229,4 +232,24 @@
   border-top-color: var(--green);
   border-radius: 50%;
   animation: planning-spin 0.8s linear infinite;
+}
+
+.study-sessions-filters .form-field {
+  flex: 1 1 150px;
+  max-width: 200px;
+}
+
+@media (max-width: 620px) {
+  .study-session-detail-content {
+    padding: 16px;
+  }
+
+  .study-session-detail-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .study-session-form,
+  .study-session-card {
+    padding: 14px;
+  }
 }
