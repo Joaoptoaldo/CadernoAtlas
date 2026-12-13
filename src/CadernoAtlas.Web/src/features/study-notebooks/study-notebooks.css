@@ -1,0 +1,144 @@
+
+/*Cadernos de estudo (study-notebooks)*/
+
+.study-notebooks-panel {
+  display: grid;
+  gap: 17px;
+}
+
+.study-notebooks-panel-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.study-notebooks-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 76px;
+  color: #687a70;
+  font-size: 12px;
+}
+
+.study-notebooks-loading .planning-spinner {
+  width: 19px;
+  height: 19px;
+  margin: 0;
+}
+
+.study-notebooks-refresh-status {
+  margin: 0;
+  color: #728278;
+  font-size: 11px;
+}
+
+.study-notebooks-success {
+  margin: 0;
+  padding: 9px 10px;
+  color: #2e6b57;
+  background: #eef7f2;
+  border: 1px solid #d7eadf;
+  border-radius: 7px;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.study-notebooks-list {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.study-notebooks-card {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 15px;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.study-notebooks-card-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.study-notebooks-card h3 {
+  margin: 0;
+  color: #35483e;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.study-notebooks-card-date {
+  color: #718078;
+  font-size: 10px;
+}
+
+.study-notebooks-card-description {
+  margin: 0;
+  color: #5c6f64;
+  font-size: 11px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.study-notebooks-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 0.75rem;
+}
+
+.study-notebooks-form .study-notebooks-actions {
+  justify-content: flex-end;
+}
+
+.study-notebooks-uncertain {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin-top: 1rem;
+  padding: 12px;
+  background: #fff8ec;
+  border: 1px solid #f0dfba;
+  border-radius: 9px;
+  font-size: 11px;
+  line-height: 1.6;
+  color: #5c5340;
+}
+
+.study-notebooks-uncertain p {
+  margin: 0;
+}
+
+.study-notebooks-possible-match {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  background: #fff;
+  border: 1px solid #eadfc4;
+  border-radius: 8px;
+}
+
+.study-notebooks-possible-match p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.study-notebooks-hint {
+  color: #78857d;
+  font-size: 10px;
+  line-height: 1.6;
+}
