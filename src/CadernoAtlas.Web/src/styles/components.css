@@ -1,0 +1,248 @@
+/* Primitivas visuais legadas compartilhadas entre funcionalidades. */
+
+.eyebrow {
+  margin: 0 0 9px;
+  color: #87958f;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 1.25px;
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 0 13px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background .15s ease, border-color .15s ease;
+}
+
+.button-secondary {
+  color: #48625a;
+  background: #fff;
+  border-color: #dfe5df;
+  box-shadow: 0 1px 2px rgba(26, 50, 41, .025);
+}
+
+.button-secondary:hover, .button-week:hover {
+  background: #f4f8f5;
+  border-color: #cbdad1;
+}
+
+.icon-button {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  color: #6e7c75;
+  background: white;
+  border: 1px solid #e6eae5;
+  border-radius: 8px;
+}
+
+.icon-button:hover {
+  color: var(--green-deep);
+  background: #f5f8f5;
+}
+
+.panel {
+  min-width: 0;
+  padding: 22px;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  box-shadow: 0 3px 14px rgba(28, 53, 45, .018);
+}
+
+.panel-heading {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.panel-heading .eyebrow {
+  margin-bottom: 7px;
+  font-size: 9px;
+}
+
+.panel-heading h2, .next-step-panel h2 {
+  margin: 0;
+  color: var(--green-deep);
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -.35px;
+}
+
+.panel-description {
+  margin: 7px 0 0;
+  color: #89928d;
+  font-size: 10.5px;
+  line-height: 1.6;
+}
+
+.count-badge {
+  display: grid;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 8px;
+  place-items: center;
+  color: #3a786c;
+  background: #e8f3ef;
+  border-radius: 8px;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.panel-heading-icon {
+  display: grid;
+  width: 33px;
+  height: 33px;
+  flex: 0 0 auto;
+  place-items: center;
+  color: #4a8275;
+  background: #e9f3ef;
+  border-radius: 9px;
+}
+
+.text-button {
+  margin-top: 8px;
+  padding: 0;
+  color: #33786b;
+  background: none;
+  border: 0;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.text-button:hover {
+  text-decoration: underline;
+}
+
+@media (min-width: 1600px) {
+  .panel {
+    padding: 25px;
+  }
+}
+
+@media (max-width: 1200px) {
+  .panel {
+    padding: 18px;
+  }
+}
+
+@media (max-width: 620px) {
+  .panel {
+    padding: 15px;
+  }
+}
+
+.button-primary {
+  color: #fff;
+  background: var(--green);
+  border-color: var(--green);
+  box-shadow: 0 2px 5px rgba(34, 98, 83, .12);
+}
+
+.button-primary:hover:not(:disabled) {
+  background: #23675d;
+  border-color: #23675d;
+}
+
+.button-danger {
+  color: #fff;
+  background: #b46051;
+  border-color: #b46051;
+  box-shadow: 0 2px 5px rgba(180, 96, 81, .12);
+}
+
+.button-danger:hover:not(:disabled) {
+  background: #9a5144;
+  border-color: #9a5144;
+}
+
+.button:disabled, .icon-button:disabled {
+  cursor: not-allowed;
+  opacity: .6;
+}
+
+.planning-spinner {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+  border: 2px solid #cfe0d6;
+  border-top-color: var(--green);
+  border-radius: 50%;
+  animation: planning-spin .8s linear infinite;
+}
+
+@keyframes planning-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.form-field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  color: #586b61;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.form-field-full {
+  grid-column: 1 / -1;
+}
+
+.form-field input, .form-field select, .form-field textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 9px 10px;
+  color: #34483e;
+  background: #fff;
+  border: 1px solid #dfe7df;
+  border-radius: 7px;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.form-field textarea {
+  resize: vertical;
+}
+
+.form-field input:focus, .form-field select:focus, .form-field textarea:focus {
+  outline: 2px solid #cde3d8;
+  border-color: #78a899;
+}
+
+.form-error {
+  margin: 0;
+  padding: 9px 10px;
+  color: #9a4e40;
+  background: #fff3ef;
+  border: 1px solid #f1dcd4;
+  border-radius: 7px;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+@media (max-width: 620px) {
+  .form-field-full {
+    grid-column: auto;
+  }
+}
+
+.button-small {
+  min-height: 28px;
+  padding: 0 10px;
+  font-size: 10.5px;
+}
