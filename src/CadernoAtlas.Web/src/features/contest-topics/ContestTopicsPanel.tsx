@@ -1,3 +1,4 @@
+import './contest-topics.css'
 import { useState } from 'react'
 import ConfirmActionModal from '../../components/ui/ConfirmActionModal'
 import EmptyState from '../../components/ui/EmptyState'

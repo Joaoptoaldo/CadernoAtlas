@@ -131,7 +131,8 @@ Os testes de interface estão organizados em
 - `contest-management/` — `contestManagementUi.test.jsx`, `contestManagementHooks.test.jsx`
 - `contest-disciplines/` — `contestDisciplinesPanel.test.jsx`, `contestDisciplinesIntegration.test.jsx`, `contestDisciplinesTestHelpers.jsx`, `contestTestHarness.jsx`
 - `contest-topics/` — `contestTopicsPanel.test.jsx`, `contestTopicsIntegration.test.jsx`, `contestTopicTree.test.jsx`, `contestTopicsTestHelpers.jsx`
-- `hooks/` — `contestDiscoveryHooks.test.jsx`, `useDemandMutations.test.jsx`, `useStudySessions.test.jsx`, `useStudySessionsData.test.jsx`, `useContestDisciplines.test.jsx`, `useContestDisciplineMutations.test.jsx`, `useContestDisciplineUncertain.test.jsx`, `useContestTopics.test.jsx`, `useContestTopicMutations.test.jsx`, `useContestTopicUncertainDeletions.test.jsx`
+- `cadernos/` — `cadernosPanel.test.jsx`, `cadernosIntegration.test.jsx`
+- `hooks/` — `contestDiscoveryHooks.test.jsx`, `useDemandMutations.test.jsx`, `useStudySessions.test.jsx`, `useStudySessionsData.test.jsx`, `useContestDisciplines.test.jsx`, `useContestDisciplineMutations.test.jsx`, `useContestDisciplineUncertain.test.jsx`, `useContestTopics.test.jsx`, `useContestTopicMutations.test.jsx`, `useContestTopicUncertainDeletions.test.jsx`, `useCadernoMutations.test.jsx`
 - Infraestrutura compartilhada em [`helpers/`](../tests/CadernoAtlas.Web.Tests/helpers/)
   (`fetchMocks.js`, `mountApp.js`, `renderApp.jsx` e `ui.js`)
 
@@ -210,7 +211,7 @@ endpoints. Os contratos detalhados devem ser consultados em
 | Gestão de concursos cadastrados internamente | **Implementada e integrada à `main` (PR #30)**: consulta, pesquisa, detalhes, cadastro e edição, com preservação da proveniência | Validar ponta a ponta contra a API real e revisar a experiência em navegador real; avaliar futuramente a exclusão pela interface | Usuário consulta, pesquisa, cadastra e edita concursos; resultados incertos podem ser reconciliados ou ter o acompanhamento encerrado explicitamente, mediante aviso de risco; referências externas são preservadas | GET `/api/concursos`, GET `/api/concursos/{id}`, POST `/api/concursos` e PUT `/api/concursos/{id}` |
 | Disciplinas de edital | **Implementada e integrada à `main`** (PRs #31, #32 e #34): consulta, cadastro, edição e exclusão, com cadastro liberado durante exclusão/edição incerta de outra disciplina, resolução explícita por disciplina e tratamento de falha de persistência do acompanhamento (aviso global, bloqueio até reconhecimento e proteção em memória) | Validar ponta a ponta contra a API real e revisar a experiência em navegador real | Disciplinas são gerenciáveis dentro de um concurso quando incluídas | Concursos; contratos de disciplinas |
 | Tópicos e subtópicos de edital | **Implementada e integrada à `main` (PR #35)**: árvore hierárquica a partir da lista plana da API, cadastro de tópicos/subtópicos, edição com mudança de hierarquia, exclusão em cascata com aviso, resultados incertos acompanhados por registro (região protegida delimitada, liberação explícita de exclusões e resolução explícita de edições — usar dados atuais ou reaplicar, sempre com nova consulta) e `MutationSyncError` sem reenvio | Validar ponta a ponta contra a API real e revisar a experiência em navegador real | Usuário consegue consultar e alterar a árvore sem violar as validações da API; pendências incertas são resolvidas explicitamente, sem repetição automática | Disciplinas; contratos de tópicos; enum textual específico do contrato |
-| Cadernos de estudo | **Não iniciada** | Decidir se cadernos terão uma tela no frontend atual e implementar o conjunto escolhido | Operações incluídas são acessíveis e seus estados são verificáveis | Decisão de escopo; endpoints de cadernos |
+| Cadernos de estudo | **Implementada**: decisão registrada em 13/12/2026 de incluir os cadernos no escopo da Web como seção independente de gestão (consulta, cadastro, edição e exclusão com confirmação), sem conteúdo interno nem vínculo com concursos, disciplinas ou tópicos; resultados incertos acompanhados em memória, sem repetição automática e com decisões explícitas precedidas de nova consulta | Validar ponta a ponta contra a API real e revisar a experiência em navegador real; conteúdo interno e vínculos dependem de decisão de produto e de novos contratos | Usuário consulta, cadastra, edita e exclui cadernos respeitando os limites do contrato; incerteza exige reconciliação e decisão explícita antes de qualquer nova mutação | Endpoints de cadernos (`GET/POST /api/cadernos`, `GET/PUT/DELETE /api/cadernos/{id}`) |
 | Endpoints de desenvolvimento e suporte, como `/_dev/database-check` | **Adiada deliberadamente** | Não expor infraestrutura na interface de usuário; documentar qualquer uso operacional separadamente | Nenhuma tela de produto depende de endpoint de suporte ou revela detalhes de infraestrutura | Ambiente de desenvolvimento e operação da API |
 
 Nenhuma ausência foi tratada silenciosamente como irrelevante. Os grupos
@@ -338,6 +339,27 @@ Exclusão de concursos permanece pendente; sincronização automática é
 evolução futura. A validação ponta a ponta contra a API real e a
 revisão em navegador real continuam pendentes (Fase 4); a interface
 não está declarada concluída.
+Em 13/12/2026 foi registrada a decisão de incluir os cadernos de estudo
+no escopo da Web e implementada a gestão de cadernos como seção
+independente: consulta na ordenação da API, cadastro, edição e exclusão
+com confirmação, respeitando os limites do contrato (título de 2 a 150
+caracteres após aparar espaços, descrição opcional de até 1000
+caracteres enviada como `null` quando vazia). Resultados incertos de
+cadastro (linha de base de IDs e candidatos sem escolha automática),
+edição (usar dados atuais do servidor ou reaplicar as alterações) e
+exclusão (manter o caderno ou excluir novamente) são acompanhados
+somente em memória, com a página montada ao navegar entre seções e
+aviso de que recarregar encerra o acompanhamento local sem cancelar a
+requisição original; as decisões de edição e exclusão exigem nova
+consulta individual, o aceite de uma possível correspondência de
+cadastro reconfirma o candidato na lista, e falha de atualização da
+lista após mutação confirmada gera
+`MutationSyncError`, sem repetição. Não foram implementados conteúdo
+interno, anexos, pastas, tags, favoritos, vínculo com concursos,
+disciplinas ou tópicos, nem separação por usuário — dependem de
+decisão de produto e, em parte, de novos contratos da API. A validação
+contra a API real e a revisão em navegador real seguem pendentes
+(Fase 4).
 
 **Pré-requisitos:** Fase 0; decisões de navegação; dependências entre
 concurso, disciplina e tópico; definição de como cadernos se relacionam com
@@ -461,6 +483,12 @@ todos os itens forem marcados com evidência:
 - [`contestManagementTypes.ts`](../src/CadernoAtlas.Web/src/features/contest-management/contestManagementTypes.ts)
 - [`useContestManagement.ts`](../src/CadernoAtlas.Web/src/features/contest-management/useContestManagement.ts)
 - [`useContestManagementMutations.ts`](../src/CadernoAtlas.Web/src/features/contest-management/useContestManagementMutations.ts)
+- [`CadernosPage.tsx`](../src/CadernoAtlas.Web/src/pages/CadernosPage.tsx)
+- [`CadernosPanel.tsx`](../src/CadernoAtlas.Web/src/features/study-notebooks/CadernosPanel.tsx)
+- [`CadernoForm.tsx`](../src/CadernoAtlas.Web/src/features/study-notebooks/CadernoForm.tsx)
+- [`cadernoTypes.ts`](../src/CadernoAtlas.Web/src/features/study-notebooks/cadernoTypes.ts)
+- [`useCadernos.ts`](../src/CadernoAtlas.Web/src/features/study-notebooks/useCadernos.ts)
+- [`useCadernoMutations.ts`](../src/CadernoAtlas.Web/src/features/study-notebooks/useCadernoMutations.ts)
 - [`PlanningPreview.tsx`](../src/CadernoAtlas.Web/src/features/planning/PlanningPreview.tsx)
 - [`ManageDemandsPanel.tsx`](../src/CadernoAtlas.Web/src/features/demands/ManageDemandsPanel.tsx)
 - [`CreateDemandForm.tsx`](../src/CadernoAtlas.Web/src/features/demands/CreateDemandForm.tsx)
@@ -494,6 +522,9 @@ todos os itens forem marcados com evidência:
 - [`useStudySessionsData.test.jsx`](../tests/CadernoAtlas.Web.Tests/hooks/useStudySessionsData.test.jsx)
 - [`useContestDisciplineMutations.test.jsx`](../tests/CadernoAtlas.Web.Tests/hooks/useContestDisciplineMutations.test.jsx)
 - [`useContestTopicMutations.test.jsx`](../tests/CadernoAtlas.Web.Tests/hooks/useContestTopicMutations.test.jsx)
+- [`useCadernoMutations.test.jsx`](../tests/CadernoAtlas.Web.Tests/hooks/useCadernoMutations.test.jsx)
+- [`cadernosPanel.test.jsx`](../tests/CadernoAtlas.Web.Tests/cadernos/cadernosPanel.test.jsx)
+- [`cadernosIntegration.test.jsx`](../tests/CadernoAtlas.Web.Tests/cadernos/cadernosIntegration.test.jsx)
 - [`helpers/`](../tests/CadernoAtlas.Web.Tests/helpers/)
 
 ### API e decisões

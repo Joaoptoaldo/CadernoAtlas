@@ -1,3 +1,4 @@
+import './AppLayout.css'
 import type { ReactNode } from 'react'
 import Navigation from './navigation/Navigation'
 import type { NavigationSection } from './navigation/navigationItems'
@@ -15,6 +16,7 @@ const breadcrumbBySection: Record<NavigationSection, ReactNode> = {
   'study-sessions': <>Sessões de estudo <span>/</span> Consulta</>,
   'contest-discovery': <>Concursos <span>/</span> Descoberta</>,
   'contest-management': <>Concursos <span>/</span> Meus concursos</>,
+  'study-notebooks': <>Cadernos de estudo <span>/</span> Gestão</>,
 }
 
 export default function AppLayout({ activeSection, onNavigate, children }: AppLayoutProps) {

@@ -1,0 +1,113 @@
+/* Tema Bootstrap 5.3 (ADR 001): sobrescritas via variáveis CSS.
+   Carregado depois do Bootstrap e antes dos estilos específicos. */
+
+.btn-primary {
+  --bs-btn-bg: #2d776d;
+  --bs-btn-border-color: #2d776d;
+  --bs-btn-color: #fff;
+  --bs-btn-hover-bg: #23675d;
+  --bs-btn-hover-border-color: #23675d;
+  --bs-btn-hover-color: #fff;
+  --bs-btn-active-bg: #1c564f;
+  --bs-btn-active-border-color: #1c564f;
+  --bs-btn-active-color: #fff;
+  --bs-btn-disabled-bg: #2d776d;
+  --bs-btn-disabled-border-color: #2d776d;
+  --bs-btn-disabled-color: rgba(255, 255, 255, 0.65);
+  --bs-btn-focus-box-shadow: 0 0 0 0.25rem rgba(45, 119, 109, 0.4);
+}
+
+.btn-danger {
+  --bs-btn-bg: #b46051;
+  --bs-btn-border-color: #b46051;
+  --bs-btn-color: #fff;
+  --bs-btn-hover-bg: #9a5144;
+  --bs-btn-hover-border-color: #9a5144;
+  --bs-btn-hover-color: #fff;
+  --bs-btn-active-bg: #84463a;
+  --bs-btn-active-border-color: #84463a;
+  --bs-btn-active-color: #fff;
+  --bs-btn-disabled-bg: #b46051;
+  --bs-btn-disabled-border-color: #b46051;
+  --bs-btn-disabled-color: rgba(255, 255, 255, 0.65);
+  --bs-btn-focus-box-shadow: 0 0 0 0.25rem rgba(180, 96, 81, 0.4);
+}
+
+.btn-secondary {
+  --bs-btn-bg: #fff;
+  --bs-btn-border-color: #dfe5df;
+  --bs-btn-color: #48625a;
+  --bs-btn-hover-bg: #f4f8f5;
+  --bs-btn-hover-border-color: #cbdad1;
+  --bs-btn-hover-color: #48625a;
+  --bs-btn-active-bg: #e8f0eb;
+  --bs-btn-active-border-color: #b8cbc2;
+  --bs-btn-active-color: #48625a;
+  --bs-btn-disabled-bg: #fff;
+  --bs-btn-disabled-border-color: #dfe5df;
+  --bs-btn-disabled-color: rgba(72, 98, 90, 0.65);
+  --bs-btn-focus-box-shadow: 0 0 0 0.25rem rgba(72, 98, 90, 0.4);
+}
+
+.btn-outline-secondary {
+  --bs-btn-color: #48625a;
+  --bs-btn-border-color: #dfe5df;
+  --bs-btn-hover-bg: #e8f0eb;
+  --bs-btn-hover-border-color: #b8cbc2;
+  --bs-btn-hover-color: #48625a;
+  --bs-btn-active-bg: #dceadc;
+  --bs-btn-active-border-color: #a8bca8;
+  --bs-btn-active-color: #48625a;
+  --bs-btn-focus-box-shadow: 0 0 0 0.25rem rgba(72, 98, 90, 0.4);
+}
+
+.progress-bar {
+  --bs-progress-bar-bg: #2d776d;
+}
+
+a {
+  color: inherit;
+  --bs-link-color: #2d776d;
+  --bs-link-hover-color: #1c564f;
+}
+
+.form-control, .form-select {
+  --bs-form-control-border-color: #dce2dc;
+  --bs-form-control-focus-border-color: #78a899;
+  --bs-form-control-focus-box-shadow: 0 0 0 0.25rem rgba(45, 119, 109, 0.25);
+}
+
+.form-control:focus, .form-select:focus {
+  border-color: var(--bs-form-control-focus-border-color);
+  box-shadow: var(--bs-form-control-focus-box-shadow);
+  outline: none;
+}
+
+.form-control:disabled,
+.form-select:disabled,
+.form-control[readonly],
+.form-select[readonly] {
+  background-color: #f6f7f5;
+  border-color: var(--bs-form-control-border-color);
+  opacity: 0.65;
+}
+
+.form-control[readonly]:focus,
+.form-select[readonly]:focus {
+  border-color: var(--bs-form-control-focus-border-color);
+  box-shadow: var(--bs-form-control-focus-box-shadow);
+}
+
+.alert-danger {
+  --bs-alert-color: var(--bs-danger-text-emphasis);
+  --bs-alert-bg: var(--bs-danger-bg-subtle);
+  --bs-alert-border-color: var(--bs-danger-border-subtle);
+  --bs-alert-link-color: var(--bs-danger-text-emphasis);
+}
+
+.alert-warning {
+  --bs-alert-color: var(--bs-warning-text-emphasis, #5c4015);
+  --bs-alert-bg: var(--bs-warning-bg-subtle, #fef3e2);
+  --bs-alert-border-color: var(--bs-warning-border-subtle, #e8c98e);
+  --bs-alert-link-color: var(--bs-warning-text-emphasis, #5c4015);
+}

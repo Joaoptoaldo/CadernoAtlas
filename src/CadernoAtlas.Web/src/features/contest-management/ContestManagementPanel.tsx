@@ -1,3 +1,4 @@
+import './contest-management.css'
 import { useMemo, useState } from 'react'
 import EmptyState from '../../components/ui/EmptyState'
 import StatusMessage from '../../components/ui/StatusMessage'

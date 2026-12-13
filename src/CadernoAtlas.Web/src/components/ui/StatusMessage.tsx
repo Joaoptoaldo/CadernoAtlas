@@ -1,3 +1,4 @@
+import './StatusMessage.css'
 import Icon from './Icon'
 
 type StatusMessageVariant = 'danger' | 'warning'

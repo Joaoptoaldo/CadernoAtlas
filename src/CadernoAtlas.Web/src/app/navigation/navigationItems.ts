@@ -5,6 +5,7 @@ export type NavigationSection =
   | 'study-sessions'
   | 'contest-discovery'
   | 'contest-management'
+  | 'study-notebooks'
 
 export interface NavigationItem {
   section: NavigationSection
@@ -20,4 +21,5 @@ export const navigationItems: NavigationItem[] = [
   { section: 'study-sessions', label: 'Sessões de estudo', ariaLabel: 'Sessões de estudo', icon: 'clock' },
   { section: 'contest-discovery', label: 'Descobrir concursos', ariaLabel: 'Descobrir concursos', icon: 'search' },
   { section: 'contest-management', label: 'Meus concursos', ariaLabel: 'Meus concursos', icon: 'book' },
+  { section: 'study-notebooks', label: 'Cadernos de estudo', ariaLabel: 'Cadernos de estudo', icon: 'book' },
 ]

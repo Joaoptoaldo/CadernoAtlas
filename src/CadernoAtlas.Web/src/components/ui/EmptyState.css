@@ -1,0 +1,33 @@
+/* EmptyState: estado vazio compartilhado. */
+
+.empty-state {
+  display: grid;
+  justify-items: center;
+  padding: 35px 17px 38px;
+  text-align: center;
+}
+
+.empty-state-icon {
+  display: grid;
+  width: 48px;
+  height: 48px;
+  place-items: center;
+  color: #4e8677;
+  background: #eaf4ef;
+  border-radius: 15px;
+}
+
+.empty-state h3 {
+  margin: 13px 0 5px;
+  color: #455b50;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.empty-state p {
+  max-width: 285px;
+  margin: 0;
+  color: #89958d;
+  font-size: 10.5px;
+  line-height: 1.65;
+}

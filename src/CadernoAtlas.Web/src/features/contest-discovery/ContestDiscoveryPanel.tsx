@@ -1,3 +1,4 @@
+import './contest-discovery.css'
 import { useEffect, useRef } from 'react'
 import EmptyState from '../../components/ui/EmptyState'
 import StatusMessage from '../../components/ui/StatusMessage'

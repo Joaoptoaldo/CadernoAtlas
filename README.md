@@ -64,10 +64,12 @@ resultado incerto na interface.
   (`Pendente`, `Estudando`, `Estudado`, `Revisar`), validação contra ciclos e
   garantia de que o tópico pai pertence à mesma disciplina.
 
-### Somente na API, por enquanto
+### Cadernos de estudo
 
-- **Cadernos de estudo** têm CRUD completo na API, mas ainda não possuem
-  interface na Web.
+- **Gestão de cadernos de estudo** em seção própria da Web, com consulta,
+  cadastro, edição e exclusão com confirmação sobre o CRUD da API. Nesta
+  versão o caderno tem somente título e descrição: não há páginas, notas,
+  anexos nem vínculo com concursos, disciplinas ou tópicos.
 
 ## Arquitetura
 
@@ -278,7 +280,9 @@ indica a fonte oficial de cada assunto. Os principais são:
   desse acompanhamento.
 - Ainda não há autenticação nem contas de usuário: a API e a Web funcionam
   sem login e sem isolamento de dados entre usuários.
-- Cadernos de estudo existem somente na API, sem tela na Web.
+- Cadernos de estudo têm tela de gestão na Web, mas ainda não possuem
+  conteúdo interno (páginas ou notas) nem vínculo com concursos,
+  disciplinas ou tópicos.
 - A descoberta de concursos externos depende de um catálogo de terceiros e
   vem desabilitada por padrão; sem ativação, ela responde `503` de forma
   controlada, e o restante da plataforma continua funcionando.

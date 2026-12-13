@@ -1,3 +1,4 @@
+import './demands.css'
 import { useMemo, useRef, useState, type FormEvent } from 'react'
 import StatusMessage from '../../components/ui/StatusMessage'
 import EmptyState from '../../components/ui/EmptyState'
