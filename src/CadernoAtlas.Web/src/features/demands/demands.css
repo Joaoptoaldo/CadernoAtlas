@@ -285,16 +285,6 @@
 /* Inputs do formulário de tarefas usam .form-field (styles/components.css),
    que já vencia esta regra no App.css original. */
 
-.task-uncertain-guidance {
-  color: #7a6547;
-  font-size: 11px;
-  line-height: 1.55;
-}
-
-.task-uncertain-guidance p {
-  margin: 0 0 6px;
-}
-
 .task-create-success {
   margin: 0;
   color: #456c54;
@@ -336,69 +326,11 @@
   font-size: 10px;
 }
 
-.create-demand-form {
-  display: grid;
-  gap: 15px;
-  margin: 0 0 18px;
-  padding: 16px;
-  background: #f8fbf8;
-  border: 1px solid #e2ebe3;
-  border-radius: 11px;
-}
-
-.create-demand-form-heading h3 {
-  margin: 0;
-  color: var(--green-deep);
-  font-size: 13px;
-  font-weight: 650;
-}
-
-.create-demand-form-heading p {
-  margin: 5px 0 0;
-  color: #7b8982;
-  font-size: 10px;
-  line-height: 1.6;
-}
-
-.create-demand-form-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
-
-.create-demand-form-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-}
-
-.create-demand-form-actions .button {
-  min-height: 34px;
-  font-size: 10px;
-}
-
 @media (max-width: 620px) {
   .new-demand-button {
     min-height: 29px;
     padding: 0 7px;
     font-size: 9px;
-  }
-
-  .create-demand-form {
-    padding: 12px;
-  }
-
-  .create-demand-form-grid {
-    grid-template-columns: 1fr;
-    gap: 10px;
-  }
-
-  .create-demand-form-actions {
-    flex-direction: column-reverse;
-  }
-
-  .create-demand-form-actions .button {
-    width: 100%;
   }
 }
 
