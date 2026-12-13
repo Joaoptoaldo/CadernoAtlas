@@ -1,3 +1,4 @@
+import './planning.css'
 
 import {
   formatClockEnd,
