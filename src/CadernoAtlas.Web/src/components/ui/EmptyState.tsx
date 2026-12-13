@@ -1,3 +1,4 @@
+import './EmptyState.css'
 import Icon from './Icon'
 import type { IconName } from './Icon'
 
