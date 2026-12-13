@@ -14,6 +14,9 @@ const seed = (ids) => sessionStorage.setItem(DEL_KEY, JSON.stringify(ids.map((id
   concursoId: 10, disciplinaId: 2, topicoId: id, descricao: initial[id - 1].descricao,
   ordem: initial[id - 1].ordem, operation: 'delete', timestamp: Date.now() }))))
 const stored = () => JSON.parse(sessionStorage.getItem(DEL_KEY) ?? '[]')
+const EDIT_KEY = 'cadernoatlas:uncertain-topic-edits'
+const seedEdits = (edits) => sessionStorage.setItem(EDIT_KEY, JSON.stringify(edits))
+const storedEdits = () => JSON.parse(sessionStorage.getItem(EDIT_KEY) ?? '[]')
 function api(handler) {
   const calls = []
   vi.stubGlobal('fetch', vi.fn(async (input, init = {}) => {
@@ -154,5 +157,66 @@ describe('integração tópicos (hooks reais)', () => {
     await findTxt(DEL_BANNER)
     consultar(DF)
     dis(ed(DF))
+  })
+
+  it('edições incertas: PUT incerto, cancelar, keep só GET e retry um PUT', async () => {
+    let putFails = true; let applied = false
+    const { count } = api((m, url, body) => {
+      if (m === 'GET' && url === PATH) return [applied
+        ? initial.map((x) => x.id === 5 ? { ...x, descricao: 'Direitos revisados', status: 'Revisar' } : x)
+        : initial]
+      if (m === 'GET' && url === `${PATH}/1`) return [initial[0]]
+      if (m === 'GET' && url === `${PATH}/5`) return [applied
+        ? { ...initial[4], descricao: 'Direitos revisados', status: 'Revisar' } : initial[4]]
+      if (m === 'PUT' && url === `${PATH}/1`) netFail()
+      if (m === 'PUT' && url === `${PATH}/5`) {
+        if (putFails) netFail()
+        applied = true; return [{ ...initial[4], ...body }]
+      }
+    })
+    mount(); await findTxt(CC); click(ed(CC))
+    const form = within(screen.getByRole('form', { name: 'Formulário de edição de tópico' }))
+    fireEvent.change(form.getByLabelText('Descrição do tópico'), { target: { value: 'Controle revisado' } })
+    click(fbtn(form, 'Salvar alterações'))
+    await screen.findAllByText('Resultado da edição ainda não confirmado')
+    expect(storedEdits()).toHaveLength(1); expect(count('PUT', `${PATH}/1`)).toBe(1)
+    click(fbtn(form, 'Cancelar')) // cancelar preserva a pendência
+    await until(() => expect(screen.queryByRole('form', { name: 'Formulário de edição de tópico' })).not.toBeInTheDocument())
+    expect(screen.getAllByText('Resultado da edição ainda não confirmado')).toHaveLength(1)
+    // segunda edição incerta coexistindo
+    click(ed(DF))
+    const form2 = within(screen.getByRole('form', { name: 'Formulário de edição de tópico' }))
+    fireEvent.change(form2.getByLabelText('Descrição do tópico'), { target: { value: 'Direitos revisados' } })
+    fireEvent.change(form2.getByLabelText('Status de estudo'), { target: { value: 'Revisar' } })
+    click(fbtn(form2, 'Salvar alterações'))
+    await until(() => expect(storedEdits()).toHaveLength(2))
+    click(fbtn(form2, 'Cancelar')); expect(storedEdits()).toHaveLength(2)
+    // consultar as duas: different nas duas
+    click(btn(`Consultar novamente a edição de ${CC}`))
+    await screen.findByRole('button', { name: `Usar dados atuais do servidor para ${CC}` })
+    click(btn(`Consultar novamente a edição de ${DF}`))
+    await screen.findByRole('button', { name: `Reaplicar minhas alterações em ${DF}` })
+    // keep: só GET, resolve só a selecionada
+    const putsBefore = count('PUT')
+    await until(() => en(btn(`Usar dados atuais do servidor para ${CC}`)))
+    click(btn(`Usar dados atuais do servidor para ${CC}`)); dlgClick('Usar dados atuais')
+    await until(() => expect(storedEdits()).toHaveLength(1))
+    expect(count('PUT')).toBe(putsBefore); expect(storedEdits()).toEqual([expect.objectContaining({ topicoId: 5 })])
+    await until(() => en(ed(CC))); dis(ed(DF))
+    // retry com nova falha: preserva e exige nova consulta
+    await until(() => en(btn(`Reaplicar minhas alterações em ${DF}`)))
+    click(btn(`Reaplicar minhas alterações em ${DF}`)); dlgClick('Reaplicar alterações')
+    await findTxt(/Não foi possível confirmar o resultado da reaplicação/)
+    expect(storedEdits()).toHaveLength(1)
+    expect(screen.queryByRole('button', { name: `Reaplicar minhas alterações em ${DF}` })).not.toBeInTheDocument()
+    click(btn(`Consultar novamente a edição de ${DF}`))
+    await screen.findByRole('button', { name: `Reaplicar minhas alterações em ${DF}` })
+    putFails = false
+    await until(() => en(btn(`Reaplicar minhas alterações em ${DF}`)))
+    click(btn(`Reaplicar minhas alterações em ${DF}`)); dlgClick('Reaplicar alterações')
+    await until(() => noTxt('Resultado da edição ainda não confirmado'))
+    expect(storedEdits()).toEqual([]); await until(() => en(ed('Direitos revisados')))
+    expect(count('PUT', `${PATH}/5`)).toBe(3) // original + reaplicação falha + reaplicação ok
+    expect(count('PUT', `${PATH}/1`)).toBe(1)
   })
 })

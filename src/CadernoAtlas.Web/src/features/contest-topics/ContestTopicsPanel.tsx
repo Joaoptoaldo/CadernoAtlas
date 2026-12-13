@@ -180,6 +180,15 @@ export default function ContestTopicsPanel({
   const [releaseTargetId, setReleaseTargetId] = useState<number | null>(
     null,
   )
+  // Edição incerta aguardando confirmação de uma das decisões
+  // explícitas (usar dados atuais ou reaplicar). A resolução em
+  // si pertence ao banner/hook, não ao formulário.
+  const [keepCurrentTargetId, setKeepCurrentTargetId] = useState<
+    number | null
+  >(null)
+  const [retryEditTargetId, setRetryEditTargetId] = useState<
+    number | null
+  >(null)
 
   const mutationState = mutations.state
   // Somente o cadastro incerto ocupa o estado global e bloqueia
@@ -200,6 +209,8 @@ export default function ContestTopicsPanel({
   const treeUnverified = mutations.unverifiedDeletionIds.length > 0
   const releaseInProgress =
     releaseTargetId !== null || mutations.isReleasingDeleteTracking
+  const editDecisionModalOpen =
+    keepCurrentTargetId !== null || retryEditTargetId !== null
   const globalBlocked =
     listNotReady ||
     mutations.isSubmitting ||
@@ -208,6 +219,7 @@ export default function ContestTopicsPanel({
     syncFailed ||
     treeUnverified ||
     releaseInProgress ||
+    editDecisionModalOpen ||
     persistenceWarningPending
 
   const topics = state.data ?? []
@@ -247,6 +259,19 @@ export default function ContestTopicsPanel({
   const topicPaths = new Map(
     buildParentOptions(topics).map((option) => [option.id, option.path]),
   )
+  // Rótulo do tópico pai nos valores enviados/atuais do banner de
+  // edição incerta, pelo caminho hierárquico quando conhecido.
+  const parentLabel = (parentId: number | null): string =>
+    parentId === null
+      ? 'nenhum (tópico principal)'
+      : (topicPaths.get(parentId) ?? `tópico ${parentId}`)
+  const describeValues = (values: {
+    descricao: string
+    ordem: number
+    topicoPaiId: number | null
+    status: string
+  }): string =>
+    `“${values.descricao}”, ordem ${values.ordem}, tópico pai ${parentLabel(values.topicoPaiId)}, status ${values.status}`
 
   function isAddSubtopicDisabled(topic: ConcursoTopico): boolean {
     return (
@@ -414,6 +439,68 @@ export default function ContestTopicsPanel({
       }
     } catch {
       // Pré-condição não atendida; a pendência permanece visível.
+    }
+  }
+
+  // Decisões explícitas da edição incerta: o hook reconfirma com
+  // nova consulta antes de resolver. Ao concluir, fecha somente o
+  // formulário do tópico resolvido e atualiza a lista; falha
+  // mantém o banner com a mensagem do resultado.
+  async function handleConfirmKeepCurrent(): Promise<void> {
+    if (keepCurrentTargetId === null) return
+    const topicoId = keepCurrentTargetId
+
+    try {
+      const result =
+        await mutations.keepCurrentTopicAfterUncertainEdit(topicoId)
+
+      if (result.status !== 'unavailable') {
+        if (editingTopic?.id === topicoId) {
+          setFormMode(null)
+          setEditingTopic(null)
+        }
+        retry()
+      }
+    } catch (error: unknown) {
+      // Falha de sincronização após resolução confirmada: o aviso
+      // próprio é exibido e a operação não é repetida.
+      if (isMutationSyncError(error)) {
+        if (editingTopic?.id === topicoId) {
+          setFormMode(null)
+          setEditingTopic(null)
+        }
+        retry()
+      }
+    } finally {
+      setKeepCurrentTargetId(null)
+    }
+  }
+
+  async function handleConfirmRetryEdit(): Promise<void> {
+    if (retryEditTargetId === null) return
+    const topicoId = retryEditTargetId
+
+    try {
+      const result =
+        await mutations.retryEditAfterUncertainOutcome(topicoId)
+
+      if (result.status !== 'unavailable') {
+        if (editingTopic?.id === topicoId) {
+          setFormMode(null)
+          setEditingTopic(null)
+        }
+        retry()
+      }
+    } catch (error: unknown) {
+      if (isMutationSyncError(error)) {
+        if (editingTopic?.id === topicoId) {
+          setFormMode(null)
+          setEditingTopic(null)
+        }
+        retry()
+      }
+    } finally {
+      setRetryEditTargetId(null)
     }
   }
 
@@ -586,7 +673,8 @@ export default function ContestTopicsPanel({
               mutations.isSubmitting ||
               mutations.isReconciling ||
               createOutcomeUnknown ||
-              releaseInProgress
+              releaseInProgress ||
+              editDecisionModalOpen
             }
           >
             Voltar às disciplinas
@@ -774,8 +862,26 @@ export default function ContestTopicsPanel({
       {mutations.uncertainEdits.map((edit) => {
         const result =
           mutations.editReconciliationResults[edit.topicoId]
-        const resolutionInProgress =
+        const resolution =
           mutations.editResolutionInProgress?.topicoId === edit.topicoId
+            ? mutations.editResolutionInProgress.action
+            : null
+        const path =
+          topicPaths.get(edit.topicoId) ?? edit.topicDescricao
+        // Decidir espera cadastro incerto, sync-failed/not-found,
+        // lista não pronta, árvore não verificada e o aviso de
+        // persistência; consultar continua liberado.
+        const decisionBlocked =
+          mutations.isSubmitting ||
+          mutations.isReconciling ||
+          releaseInProgress ||
+          editDecisionModalOpen ||
+          createOutcomeUnknown ||
+          syncFailed ||
+          notFound ||
+          listNotReady ||
+          treeUnverified ||
+          persistenceWarningPending
 
         return (
           <div
@@ -789,13 +895,44 @@ export default function ContestTopicsPanel({
               Somente este tópico está protegido: os demais podem ser
               gerenciados normalmente.
             </p>
-            <p>
-              Valores enviados: “{edit.requested.descricao}”, ordem{' '}
-              {edit.requested.ordem}, status {edit.requested.status}.
-            </p>
+            <p>Valores enviados: {describeValues(edit.requested)}.</p>
 
-            {result?.status === 'different' && result.message && (
-              <p>{result.message}</p>
+            {result?.status === 'different' && (
+              <>
+                <p>
+                  Dados atuais encontrados na consulta:{' '}
+                  {describeValues(result.topic)}. Esses são os dados
+                  no momento da consulta; isso não garante que a
+                  requisição de edição anterior não possa ser
+                  concluída depois. Decida explicitamente como
+                  resolver.
+                </p>
+                {result.message && <p>{result.message}</p>}
+
+                <button
+                  className="button button-primary"
+                  type="button"
+                  disabled={decisionBlocked}
+                  aria-label={`Usar dados atuais do servidor para ${path}`}
+                  onClick={() => setKeepCurrentTargetId(edit.topicoId)}
+                >
+                  {resolution === 'keep'
+                    ? 'Mantendo...'
+                    : 'Usar dados atuais do servidor'}
+                </button>
+
+                <button
+                  className="button button-primary"
+                  type="button"
+                  disabled={decisionBlocked}
+                  aria-label={`Reaplicar minhas alterações em ${path}`}
+                  onClick={() => setRetryEditTargetId(edit.topicoId)}
+                >
+                  {resolution === 'retry'
+                    ? 'Reaplicando...'
+                    : 'Reaplicar minhas alterações'}
+                </button>
+              </>
             )}
             {result?.status === 'unavailable' && <p>{result.message}</p>}
 
@@ -805,12 +942,13 @@ export default function ContestTopicsPanel({
               disabled={
                 mutations.isSubmitting ||
                 mutations.isReconciling ||
-                releaseInProgress
+                releaseInProgress ||
+                editDecisionModalOpen
               }
-              aria-label={`Consultar novamente a edição de ${topicPaths.get(edit.topicoId) ?? edit.topicDescricao}`}
+              aria-label={`Consultar novamente a edição de ${path}`}
               onClick={() => void handleReconcileEdit(edit.topicoId)}
             >
-              {resolutionInProgress
+              {resolution === 'reconcile'
                 ? 'Consultando...'
                 : 'Consultar novamente'}
             </button>
@@ -818,7 +956,7 @@ export default function ContestTopicsPanel({
             <p className="contest-management-form-note">
               {mutations.isEditPersistenceUnavailable
                 ? 'O acompanhamento desta edição está apenas em memória: o armazenamento da aba está indisponível, então a pendência pode não ser recuperada se a página for recarregada. A proteção continua valendo nesta tela. Não repita a edição automaticamente: ela pode já ter sido aplicada no servidor.'
-                : 'A edição permanece pendente nesta aba enquanto não for reconciliada, inclusive se a página for recarregada. Não repita a edição automaticamente: ela pode já ter sido aplicada no servidor.'}
+                : 'A edição permanece pendente nesta aba enquanto não for resolvida, inclusive se a página for recarregada. Não repita a edição automaticamente: ela pode já ter sido aplicada no servidor.'}
             </p>
           </div>
         )
@@ -951,6 +1089,56 @@ export default function ContestTopicsPanel({
         onConfirm={() => void handleConfirmDelete()}
         onCancel={() => {
           if (!mutations.isSubmitting) setDeleteTarget(null)
+        }}
+        busy={mutations.isSubmitting}
+      />
+
+      <ConfirmActionModal
+        open={keepCurrentTargetId !== null}
+        title="Usar dados atuais"
+        message={(() => {
+          const edit = mutations.uncertainEdits.find(
+            (candidate) => candidate.topicoId === keepCurrentTargetId,
+          )
+          if (!edit) return ''
+          const current =
+            mutations.editReconciliationResults[edit.topicoId]
+          const currentText =
+            current?.status === 'different'
+              ? ` Dados atuais encontrados: ${describeValues(current.topic)}.`
+              : ''
+          return `Usar os dados atuais de “${edit.topicDescricao}” e encerrar o acompanhamento da alteração enviada (${describeValues(edit.requested)})?${currentText} A alteração anterior não foi confirmada e não pode ser cancelada retroativamente: ela ainda pode ser concluída depois pelo servidor. Uma nova consulta será feita antes de remover a pendência, e nenhum PUT será enviado.`
+        })()}
+        confirmLabel="Usar dados atuais"
+        confirmVariant="primary"
+        onConfirm={() => void handleConfirmKeepCurrent()}
+        onCancel={() => {
+          if (!mutations.isReconciling) setKeepCurrentTargetId(null)
+        }}
+        busy={mutations.isReconciling}
+      />
+
+      <ConfirmActionModal
+        open={retryEditTargetId !== null}
+        title="Reaplicar alterações"
+        message={(() => {
+          const edit = mutations.uncertainEdits.find(
+            (candidate) => candidate.topicoId === retryEditTargetId,
+          )
+          if (!edit) return ''
+          const current =
+            mutations.editReconciliationResults[edit.topicoId]
+          const currentText =
+            current?.status === 'different'
+              ? ` Dados atuais encontrados: ${describeValues(current.topic)}.`
+              : ''
+          return `Reaplicar as alterações em “${edit.topicDescricao}”: ${describeValues(edit.requested)}?${currentText} Uma nova consulta será feita antes de enviar, a hierarquia atual será revalidada e no máximo uma nova tentativa será enviada. A requisição original ainda pode ser concluída depois pelo servidor.`
+        })()}
+        confirmLabel="Reaplicar alterações"
+        confirmVariant="primary"
+        onConfirm={() => void handleConfirmRetryEdit()}
+        onCancel={() => {
+          if (!mutations.isSubmitting) setRetryEditTargetId(null)
         }}
         busy={mutations.isSubmitting}
       />
