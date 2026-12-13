@@ -17,7 +17,10 @@ const ok = (v) => vi.fn().mockResolvedValue(v); const list = (over = {}) => ({ s
 function muts(over = {}) {
   return { state: { status: 'idle' }, uncertainDeletions: [], deleteReconciliationResults: {},
     unverifiedDeletionIds: [], uncertainEdits: [], editReconciliationResults: {}, createTopic: ok(), updateTopic: ok(), deleteTopic: ok(),
-    reconcileDelete: ok({ status: 'deleted' }), releaseDeleteTracking: vi.fn(), reset: vi.fn(), ...over }
+    reconcileDelete: ok({ status: 'deleted' }), reconcileEdit: ok({ status: 'different', topic: topicos[0] }),
+    keepCurrentTopicAfterUncertainEdit: ok({ status: 'kept', topic: topicos[0] }),
+    retryEditAfterUncertainOutcome: ok({ status: 'updated', topic: topicos[0] }),
+    releaseDeleteTracking: vi.fn(), reset: vi.fn(), ...over }
 }
 const pend = (topicoId = 1, descricao = CC) => ({ concursoId: 10, disciplinaId: 2, topicoId, descricao, ordem: 0 })
 const exists = (...ids) => ({ deleteReconciliationResults: Object.fromEntries( ids.map((id) => [id, { status: 'exists', topic: topicos[id - 1] }])) })
@@ -288,5 +291,55 @@ describe('painel de tópicos', () => {
       press('Entendi, continuar'); en(btn('Cadastrar tópico')); en(ed(DF))
       txt('Armazenamento da aba indisponível'); noBtn('Entendi, continuar')
     }
+  })
+
+  it('resolução de edição incerta: valores, decisões, modais, formulário', async () => {
+    const edit = { concursoId: 10, disciplinaId: 2, topicoId: 2, topicDescricao: 'Controle concentrado',
+      requested: { descricao: 'Controle revisado', ordem: 3, topicoPaiId: 5, status: 'Estudado' } }
+    const different = { editReconciliationResults: { 2: { status: 'different', topic: topicos[1] } } }
+    const keepBtn = () => btn(`Usar dados atuais do servidor para ${CC} › Controle concentrado`)
+    const retryBtn = () => btn(`Reaplicar minhas alterações em ${CC} › Controle concentrado`)
+    const { swap, onRetry } = mount({ m: muts({ uncertainEdits: [edit] }) })
+    txt(/Valores enviados: “Controle revisado”, ordem 3, tópico pai Direitos Fundamentais, status Estudado/)
+    noBtn(/Usar dados atuais do servidor/); noBtn(/Reaplicar minhas alterações/) // antes de different
+    const m = muts({ uncertainEdits: [edit], ...different }); swap(m)
+    txt(/Dados atuais encontrados na consulta: “Controle concentrado”, ordem 0, tópico pai Controle de Constitucionalidade, status Pendente/)
+    txt(/não garante que a requisição de edição anterior não possa ser concluída depois/)
+    en(keepBtn()); en(retryBtn()); en(btn(`Consultar novamente a edição de ${CC} › Controle concentrado`))
+    click(keepBtn()); let dialog = dlg()
+    hasText(dialog, /não pode ser cancelada retroativamente: ela ainda pode ser concluída depois/)
+    hasText(dialog, /nenhum PUT será enviado/); dis(btn('Cadastrar tópico')); dis(btn('Voltar às disciplinas'))
+    click(within(dialog).getByRole('button', { name: 'Cancelar' })); notCalled(m.keepCurrentTopicAfterUncertainEdit)
+    txt('Resultado da edição ainda não confirmado')
+    // formulário de outro tópico aberto: resolver não fecha
+    click(ed(DF)); formEl(EDIT_FORM); click(keepBtn())
+    click(within(dlg()).getByRole('button', { name: 'Usar dados atuais' }))
+    await until(() => called(m.keepCurrentTopicAfterUncertainEdit, 2)); wasCalled(onRetry); formEl(EDIT_FORM)
+    click(within(formEl(EDIT_FORM)).getByRole('button', { name: 'Cancelar' })); noForm(EDIT_FORM)
+    // reaplicar: modal com enviados x atuais e ressalva; cancelar não chama
+    click(retryBtn()); dialog = dlg()
+    hasText(dialog, /Reaplicar as alterações em “Controle concentrado”: “Controle revisado”, ordem 3/)
+    hasText(dialog, /Dados atuais encontrados: “Controle concentrado”/)
+    hasText(dialog, /no máximo uma nova tentativa será enviada/)
+    hasText(dialog, /requisição original ainda pode ser concluída depois/)
+    click(within(dialog).getByRole('button', { name: 'Cancelar' })); notCalled(m.retryEditAfterUncertainOutcome)
+    click(retryBtn()); click(within(dlg()).getByRole('button', { name: 'Reaplicar alterações' }))
+    await until(() => called(m.retryEditAfterUncertainOutcome, 2))
+    cleanup() // progresso só no aviso correspondente e bloqueios globais
+    mount({ m: muts({ uncertainEdits: [edit, editPend(5, DF, 1)], ...different,
+      editResolutionInProgress: { topicoId: 2, action: 'retry' }, isSubmitting: true }) })
+    hasText(retryBtn(), 'Reaplicando...'); dis(retryBtn()); dis(keepBtn()); dis(btn(`Consultar novamente a edição de ${DF}`)); dis(ed(DF))
+    cleanup()
+    for (const state of [{ status: 'uncertain', mode: 'create', message: 'Não confirmado.' },
+      { status: 'sync-failed', mode: 'edit', message: 'Lista desatualizada.' },
+      { status: 'not-found', message: 'Não encontrada.' }]) {
+      mount({ m: muts({ uncertainEdits: [edit], ...different, state }) })
+      dis(keepBtn()); dis(retryBtn()); en(btn(`Consultar novamente a edição de ${CC} › Controle concentrado`)); cleanup() }
+    // erro preserva aviso; formulário do tópico resolvido fecha
+    const m2 = muts({ uncertainEdits: [edit], ...different,
+      keepCurrentTopicAfterUncertainEdit: ok({ status: 'unavailable', message: 'Falha ao reconfirmar.' }) })
+    mount({ m: m2 }); click(keepBtn()); click(within(dlg()).getByRole('button', { name: 'Usar dados atuais' }))
+    await until(() => called(m2.keepCurrentTopicAfterUncertainEdit, 2))
+    txt('Resultado da edição ainda não confirmado'); en(keepBtn())
   })
 })
