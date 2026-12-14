@@ -82,7 +82,10 @@ resultado incerto na interface.
   perde o link, com aviso no formulário); nota de rodapé, entidade
   HTML nomeada e subscrito com `~` único só são preservados no modo
   Markdown, com aviso no formulário. Não há anexos nem vínculo
-  com concursos, disciplinas ou tópicos.
+  com concursos, disciplinas ou tópicos. O fluxo completo foi validado de
+  forma integrada (API, PostgreSQL real no banco descartável de testes e
+  Web no navegador) em 14/12/2026; teclado, leitor de tela e viewports
+  reais seguem pendentes de revisão.
 
 ## Arquitetura
 
