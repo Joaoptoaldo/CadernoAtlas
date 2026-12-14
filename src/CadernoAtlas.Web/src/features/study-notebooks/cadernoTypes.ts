@@ -46,6 +46,19 @@ export interface AnotacaoCaderno extends AnotacaoCadernoResumo {
   conteudoMarkdown: string
 }
 
+export interface AnotacaoCadernoRequest {
+  titulo: string
+  conteudoMarkdown: string
+}
+
+export type AnotacaoUncertainDecision =
+  | 'accept-match'
+  | 'stop-tracking'
+  | 'keep-current'
+  | 'reapply'
+  | 'keep-note'
+  | 'delete-again'
+
 export type SecaoUncertainDecision =
   | 'accept-match'
   | 'stop-tracking'

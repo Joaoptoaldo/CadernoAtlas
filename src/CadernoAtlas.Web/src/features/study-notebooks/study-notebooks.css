@@ -214,6 +214,26 @@
   cursor: pointer;
 }
 
+/* O seletor de seção precisa parecer clicável: sem fundo/borda ele
+   era idêntico a um título de texto e o clique que abre a seção
+   (e libera cadastrar anotação) ficava invisível. */
+.study-notebooks-section-select {
+  padding: 8px 10px;
+  background: #f7faf8;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+
+.study-notebooks-section-select:hover {
+  background: #eef5f1;
+  border-color: #2e6b57;
+}
+
+.study-notebooks-section-select[aria-pressed='true'] {
+  background: #e7f0eb;
+  border-color: #2e6b57;
+}
+
 .study-notebooks-note-select {
   padding: 12px;
   background: #fff;
@@ -273,8 +293,174 @@
   overflow-wrap: anywhere;
 }
 
+.study-notebooks-note-editor {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  resize: vertical;
+}
+
 @media (max-width: 820px) {
   .study-notebooks-workspace-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.study-notebooks-markdown-toggle {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.study-notebooks-markdown-toggle .button[aria-pressed='true'] {
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+.study-notebooks-markdown {
+  color: #35483e;
+  font-size: 14px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.study-notebooks-markdown h1 { font-size: 22px; }
+.study-notebooks-markdown h2 { font-size: 19px; }
+.study-notebooks-markdown h3 { font-size: 16px; }
+.study-notebooks-markdown h4,
+.study-notebooks-markdown h5,
+.study-notebooks-markdown h6 { font-size: 14px; }
+
+.study-notebooks-markdown pre {
+  padding: 10px 12px;
+  overflow-x: auto;
+  background: #f2f5f2;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.study-notebooks-markdown code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.92em;
+}
+
+.study-notebooks-markdown blockquote {
+  margin-left: 0;
+  padding-left: 12px;
+  border-left: 3px solid #c9d4cb;
+  color: #5a6d60;
+}
+
+.study-notebooks-markdown table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+
+.study-notebooks-markdown th,
+.study-notebooks-markdown td {
+  padding: 4px 10px;
+  border: 1px solid #d7ded8;
+  text-align: left;
+}
+
+.study-notebooks-markdown img {
+  max-width: 100%;
+  height: auto;
+}
+
+.study-notebooks-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.study-notebooks-toolbar-button[aria-pressed='true'] {
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+.study-notebooks-block-style {
+  width: auto;
+}
+
+.study-notebooks-visual-editor-content {
+  min-height: 280px;
+  padding: 12px 14px;
+  border: 1px solid #c9d4cb;
+  border-radius: 8px;
+  color: #35483e;
+  font-size: 14px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.study-notebooks-visual-editor-content:focus-visible {
+  outline: 2px solid #2f6f4e;
+  outline-offset: 2px;
+}
+
+.study-notebooks-visual-editor-content h1 { font-size: 22px; }
+.study-notebooks-visual-editor-content h2 { font-size: 19px; }
+.study-notebooks-visual-editor-content h3 { font-size: 16px; }
+
+.study-notebooks-visual-editor-content pre {
+  padding: 10px 12px;
+  overflow-x: auto;
+  background: #f2f5f2;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.study-notebooks-visual-editor-content code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.92em;
+}
+
+.study-notebooks-visual-editor-content blockquote {
+  margin-left: 0;
+  padding-left: 12px;
+  border-left: 3px solid #c9d4cb;
+  color: #5a6d60;
+}
+
+.study-notebooks-visual-editor-content table {
+  border-collapse: collapse;
+  max-width: 100%;
+}
+
+.study-notebooks-visual-editor-content th,
+.study-notebooks-visual-editor-content td {
+  padding: 4px 10px;
+  border: 1px solid #d7ded8;
+  text-align: left;
+  min-width: 60px;
+}
+
+.study-notebooks-visual-editor-content ul[data-type='taskList'] {
+  list-style: none;
+  padding-left: 4px;
+}
+
+.study-notebooks-visual-editor-content img {
+  max-width: 100%;
+  height: auto;
+}
+
+.study-notebooks-conversion-warning {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 1px solid #d8c58a;
+  border-radius: 6px;
+  background: #fdf6e0;
+  color: #5c4d1a;
+  font-size: 12px;
+  line-height: 1.6;
 }

@@ -5,13 +5,20 @@ import ConfirmActionModal from '../../components/ui/ConfirmActionModal'
 import EmptyState from '../../components/ui/EmptyState'
 import StatusMessage from '../../components/ui/StatusMessage'
 import { isMutationSyncError } from '../shared/mutationOutcome'
+import AnotacaoForm from './AnotacaoForm'
+import AnotacaoMarkdown from './AnotacaoMarkdown'
 import SecaoForm from './SecaoForm'
 import type {
+  AnotacaoCaderno,
+  AnotacaoCadernoRequest,
+  AnotacaoCadernoResumo,
+  AnotacaoUncertainDecision,
   Caderno,
   SecaoCaderno,
   SecaoCadernoRequest,
   SecaoUncertainDecision,
 } from './cadernoTypes'
+import { useAnotacaoCadernoMutations } from './useAnotacaoCadernoMutations'
 import { useAnotacaoDetalhe } from './useAnotacaoDetalhe'
 import { useAnotacoesSecao } from './useAnotacoesSecao'
 import { useSecaoCadernoMutations } from './useSecaoCadernoMutations'
@@ -26,6 +33,7 @@ interface CadernoConteudoWorkspaceProps {
 }
 
 type SecaoFormMode = 'create' | 'edit' | null
+type AnotacaoFormMode = 'create' | 'edit' | null
 
 function formatDateTime(value: string): string {
   const date = new Date(value)
@@ -89,6 +97,59 @@ const decisionModals: Record<
   },
 }
 
+const noteDecisionModals: Record<
+  AnotacaoUncertainDecision,
+  {
+    title: string
+    message: string
+    confirmLabel: string
+    confirmVariant: 'danger' | 'primary' | 'secondary'
+  }
+> = {
+  'accept-match': {
+    title: 'Usar cadastro existente',
+    message:
+      'Utilizar a anotação encontrada como resultado do cadastro? Não é possível confirmar que ela foi criada pela requisição original, e nenhuma nova requisição de cadastro será enviada.',
+    confirmLabel: 'Usar este cadastro',
+    confirmVariant: 'primary',
+  },
+  'stop-tracking': {
+    title: 'Encerrar acompanhamento',
+    message:
+      'Encerrar o acompanhamento local do cadastro incerto? Isso não cancela a requisição original nem altera os dados no servidor: ela pode ter sido aplicada mesmo sem confirmação, e uma nova tentativa pode gerar um cadastro duplicado.',
+    confirmLabel: 'Encerrar acompanhamento',
+    confirmVariant: 'secondary',
+  },
+  'keep-current': {
+    title: 'Usar dados atuais',
+    message:
+      'Usar os dados atuais do servidor e encerrar o acompanhamento da edição incerta? Uma nova consulta será feita antes de resolver, e nenhuma nova edição será enviada. A requisição original ainda pode ser concluída depois pelo servidor.',
+    confirmLabel: 'Usar dados atuais',
+    confirmVariant: 'primary',
+  },
+  reapply: {
+    title: 'Reaplicar alterações',
+    message:
+      'Reaplicar as alterações enviadas originalmente? Uma nova consulta será feita antes de enviar, e no máximo uma nova tentativa de edição será enviada. A requisição original ainda pode ser concluída depois pelo servidor.',
+    confirmLabel: 'Reaplicar alterações',
+    confirmVariant: 'primary',
+  },
+  'keep-note': {
+    title: 'Manter anotação',
+    message:
+      'Manter a anotação e encerrar o acompanhamento da exclusão incerta? Uma nova consulta será feita antes de resolver, e nenhuma nova exclusão será enviada. A requisição original ainda pode ser concluída depois pelo servidor.',
+    confirmLabel: 'Manter anotação',
+    confirmVariant: 'primary',
+  },
+  'delete-again': {
+    title: 'Excluir novamente',
+    message:
+      'Excluir novamente a anotação? Esta é uma nova tentativa manual de exclusão, irreversível pela interface. Uma nova consulta será feita antes de enviar a exclusão.',
+    confirmLabel: 'Excluir novamente',
+    confirmVariant: 'danger',
+  },
+}
+
 export default function CadernoConteudoWorkspace({
   caderno,
   active,
@@ -98,6 +159,9 @@ export default function CadernoConteudoWorkspace({
 }: CadernoConteudoWorkspaceProps) {
   const secoes = useSecoesCaderno({ active, cadernoId: caderno.id })
   const mutations = useSecaoCadernoMutations({ cadernoId: caderno.id })
+  const noteMutations = useAnotacaoCadernoMutations({
+    cadernoId: caderno.id,
+  })
 
   const [formMode, setFormMode] = useState<SecaoFormMode>(null)
   const [formDirty, setFormDirty] = useState(false)
@@ -109,6 +173,18 @@ export default function CadernoConteudoWorkspace({
   const [deleteTarget, setDeleteTarget] = useState<SecaoCaderno | null>(null)
   const [pendingDecision, setPendingDecision] =
     useState<SecaoUncertainDecision | null>(null)
+  const [noteFormMode, setNoteFormMode] = useState<AnotacaoFormMode>(null)
+  const [noteFormDirty, setNoteFormDirty] = useState(false)
+  const [editingAnotacao, setEditingAnotacao] =
+    useState<AnotacaoCaderno | null>(null)
+  const [deleteNoteTarget, setDeleteNoteTarget] =
+    useState<AnotacaoCadernoResumo | null>(null)
+  const [pendingNoteDecision, setPendingNoteDecision] =
+    useState<AnotacaoUncertainDecision | null>(null)
+  const [discardNoteConfirm, setDiscardNoteConfirm] = useState(false)
+  const [navigationWarning, setNavigationWarning] = useState<string | null>(
+    null,
+  )
 
   const headingRef = useRef<HTMLHeadingElement>(null)
   const wasActiveRef = useRef(false)
@@ -169,14 +245,31 @@ export default function CadernoConteudoWorkspace({
 
   const uncertain = mutations.state.status === 'uncertain'
   const busy = mutations.isSubmitting || mutations.isReconciling
+  const noteUncertain = noteMutations.state.status === 'uncertain'
+  const noteBusy = noteMutations.isSubmitting || noteMutations.isReconciling
   const actionsDisabled =
-    secoes.state.status !== 'success' || busy || uncertain || formMode !== null
+    secoes.state.status !== 'success' ||
+    busy ||
+    uncertain ||
+    formMode !== null ||
+    noteBusy ||
+    noteUncertain ||
+    noteFormMode !== null
+  const noteActionsDisabled =
+    effectiveSecaoId === null ||
+    anotacoes.state.status !== 'success' ||
+    busy ||
+    uncertain ||
+    formMode !== null ||
+    noteBusy ||
+    noteUncertain ||
+    noteFormMode !== null
 
   // A página precisa saber de qualquer operação em envio ou
   // incerta, não só da incerta: trocar de caderno desmonta este
   // workspace e perderia o acompanhamento, e excluir o caderno
   // aberto deixaria a pendência sem caminho de resolução.
-  const operationPending = busy || uncertain
+  const operationPending = busy || uncertain || noteBusy || noteUncertain
 
   useEffect(() => {
     onOperationPendingChange(operationPending)
@@ -185,7 +278,9 @@ export default function CadernoConteudoWorkspace({
   // Formulário de seção com alterações não salvas: a página trava
   // abrir outro caderno (desmontaria este workspace e perderia o
   // rascunho); voltar e reabrir o mesmo preserva o formulário.
-  const unsavedForm = formMode !== null && formDirty
+  const unsavedForm =
+    (formMode !== null && formDirty) ||
+    (noteFormMode !== null && noteFormDirty)
 
   useEffect(() => {
     onUnsavedFormChange(unsavedForm)
@@ -206,6 +301,12 @@ export default function CadernoConteudoWorkspace({
   useEffect(() => {
     selectedSecaoIdRef.current = selectedSecaoId
   }, [selectedSecaoId])
+
+  const selectedAnotacaoIdRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    selectedAnotacaoIdRef.current = selectedAnotacaoId
+  }, [selectedAnotacaoId])
 
   useEffect(() => {
     if (active && !wasActiveRef.current) {
@@ -228,10 +329,20 @@ export default function CadernoConteudoWorkspace({
     })
   }
 
-  function closeFormAndRefresh(): void {
+  function closeFormAndRefresh(secaoIdParaSelecionar?: number): void {
     setFormMode(null)
     setFormDirty(false)
     setEditingSecao(null)
+    // Seção recém-cadastrada (ou correspondência aceita) já vem
+    // selecionada: sem isso, o fluxo criar seção → criar anotação
+    // dependia de um clique intermediário sem affordance. Só chega
+    // aqui com o cadastro confirmado ou aceito explicitamente, e o
+    // formulário de seção não coexiste com rascunho/incerto de
+    // anotação (actionsDisabled), então nada é atropelado.
+    if (secaoIdParaSelecionar !== undefined) {
+      setSelectedSecaoId(secaoIdParaSelecionar)
+      setSelectedAnotacaoId(null)
+    }
     secoes.retry()
     focusHeading()
   }
@@ -251,9 +362,11 @@ export default function CadernoConteudoWorkspace({
   }
 
   async function handleSubmit(request: SecaoCadernoRequest): Promise<void> {
+    let createdSecaoId: number | undefined
     try {
       if (formMode === 'create') {
-        await mutations.createSecao(request)
+        const created = await mutations.createSecao(request)
+        createdSecaoId = created.id
       } else if (formMode === 'edit' && editingSecao) {
         await mutations.updateSecao(editingSecao.id, request)
       } else {
@@ -269,7 +382,10 @@ export default function CadernoConteudoWorkspace({
       }
       throw error
     }
-    closeFormAndRefresh()
+    // No sync-failed o ID criado não volta do hook (a exceção sobe
+    // antes do retorno): o banner pede atualizar a lista e o botão
+    // de anotação segue visível com a dica de selecionar a seção.
+    closeFormAndRefresh(createdSecaoId)
   }
 
   async function handleConfirmDelete(): Promise<void> {
@@ -321,6 +437,15 @@ export default function CadernoConteudoWorkspace({
   async function handleConfirmDecision(): Promise<void> {
     if (!pendingDecision) return
     const decision = pendingDecision
+    // Aceitar a correspondência de um cadastro incerto também
+    // seleciona a seção aceita, como o cadastro confirmado; o ID
+    // é o da correspondência exibida no momento da decisão.
+    const acceptedSecaoId =
+      decision === 'accept-match' &&
+      mutations.state.status === 'uncertain' &&
+      mutations.state.mode === 'create'
+        ? mutations.state.possibleMatch?.id
+        : undefined
     let resolved = false
     // O modal permanece aberto (com busy) até a decisão assentar.
     try {
@@ -347,7 +472,7 @@ export default function CadernoConteudoWorkspace({
       resolved = outcome.resolved
       if (resolved) {
         clearSelectionIfDeleted(outcome.deletedSecaoId)
-        closeFormAndRefresh()
+        closeFormAndRefresh(acceptedSecaoId)
       }
     } catch {
       // Decisão recusada ou falha de consulta preserva a pendência
@@ -370,14 +495,238 @@ export default function CadernoConteudoWorkspace({
     focusHeading()
   }
 
+  // Rascunho de anotação e operação de anotação em envio/incerta
+  // travam trocar de seção/anotação: o formulário e o
+  // acompanhamento pertencem ao contexto atual e não podem ser
+  // descartados silenciosamente. Voltar à listagem preserva o
+  // workspace montado; abrir outro caderno é travado pela página
+  // via onUnsavedFormChange/onOperationPendingChange.
+  function noteContextLocked(): boolean {
+    if (noteFormMode !== null && noteFormDirty) {
+      setNavigationWarning(
+        'Há alterações não salvas na anotação. Salve ou cancele o formulário antes de trocar de seção ou de anotação.',
+      )
+      return true
+    }
+    if (noteBusy || noteUncertain) {
+      setNavigationWarning(
+        'Há uma operação de anotação em andamento ou ainda não confirmada. Conclua ou reconcilie a operação antes de trocar de seção ou de anotação.',
+      )
+      return true
+    }
+    return false
+  }
+
+  // Formulário de anotação aberto e intocado não trava a troca de
+  // contexto (nada foi digitado), mas também não pode sobreviver a
+  // ela: mantido aberto, o salvamento miraria a seção nova com o
+  // ID da anotação antiga e geraria um 404 confuso da própria
+  // interface. Fechar o intocado ao trocar é a opção coerente com
+  // o padrão do workspace; rascunho alterado e operação
+  // pendente/incerta continuam travando em noteContextLocked.
+  function closeUntouchedNoteForm(): void {
+    if (noteFormMode === null || noteFormDirty) return
+    noteMutations.reset()
+    setNoteFormMode(null)
+    setNoteFormDirty(false)
+    setEditingAnotacao(null)
+    setDiscardNoteConfirm(false)
+  }
+
   function selectSecao(secaoId: number): void {
     if (secaoId === selectedSecaoId) return
+    if (noteContextLocked()) return
+    closeUntouchedNoteForm()
+    setNavigationWarning(null)
     setSelectedSecaoId(secaoId)
     setSelectedAnotacaoId(null)
   }
 
+  function selectAnotacao(anotacaoId: number): void {
+    if (anotacaoId === selectedAnotacaoId) return
+    if (noteContextLocked()) return
+    closeUntouchedNoteForm()
+    setNavigationWarning(null)
+    setSelectedAnotacaoId(anotacaoId)
+  }
+
+  function closeNoteFormAndRefresh(anotacaoId: number | null): void {
+    setNoteFormMode(null)
+    setNoteFormDirty(false)
+    setEditingAnotacao(null)
+    setNavigationWarning(null)
+    if (anotacaoId !== null) setSelectedAnotacaoId(anotacaoId)
+    anotacoes.retry()
+    secoes.retry()
+    detalhe.retry()
+    focusHeading()
+  }
+
+  function startCreateNote(): void {
+    if (noteActionsDisabled) return
+    noteMutations.reset()
+    setEditingAnotacao(null)
+    setNoteFormMode('create')
+  }
+
+  function startEditNote(): void {
+    if (noteActionsDisabled || !detalhe.state.data) return
+    if (detalhe.state.status === 'error') return
+    noteMutations.reset()
+    setEditingAnotacao(detalhe.state.data)
+    setNoteFormMode('edit')
+  }
+
+  async function handleNoteSubmit(
+    request: AnotacaoCadernoRequest,
+  ): Promise<void> {
+    if (effectiveSecaoId === null) {
+      throw new Error('Selecione uma seção antes de salvar a anotação.')
+    }
+    try {
+      const outcome =
+        noteFormMode === 'create'
+          ? await noteMutations.createAnotacao(effectiveSecaoId, request)
+          : noteFormMode === 'edit' && editingAnotacao
+            ? await noteMutations.updateAnotacao(
+                effectiveSecaoId,
+                editingAnotacao.id,
+                request,
+              )
+            : null
+      if (!outcome) {
+        throw new Error('Não foi possível identificar a operação solicitada.')
+      }
+      // Edição com 404: invalida a seleção pelo ID do outcome,
+      // mesmo se o refresh da lista falhar e preservar os dados.
+      clearNoteSelectionIfUnavailable(outcome.unavailableAnotacaoId)
+      closeNoteFormAndRefresh(outcome.anotacaoId)
+    } catch (error: unknown) {
+      if (isHttpError(error) && error.status === 404) {
+        closeNoteFormAndRefresh(null)
+        return
+      }
+      throw error
+    }
+  }
+
+  function handleCancelNoteForm(): void {
+    if (noteMutations.state.status === 'uncertain') return
+    if (noteFormDirty) {
+      setDiscardNoteConfirm(true)
+      return
+    }
+    noteMutations.reset()
+    closeNoteFormAndRefresh(null)
+  }
+
+  function handleConfirmDiscardNote(): void {
+    setDiscardNoteConfirm(false)
+    noteMutations.reset()
+    closeNoteFormAndRefresh(null)
+  }
+
+  function clearNoteSelectionIfDeleted(
+    deletedAnotacaoId: number | null,
+  ): void {
+    if (
+      deletedAnotacaoId !== null &&
+      selectedAnotacaoIdRef.current === deletedAnotacaoId
+    ) {
+      setSelectedAnotacaoId(null)
+    }
+  }
+
+  // Edição com 404 (normal, reconciliada ou decidida): o contexto
+  // da anotação não está mais disponível — sem afirmar exclusão
+  // física, pois a seção ou o caderno também podem não existir.
+  // Limpa só a seleção correspondente ao ID afetado, sem depender
+  // de a lista atualizar; seleção diferente é preservada.
+  function clearNoteSelectionIfUnavailable(
+    unavailableAnotacaoId: number | null,
+  ): void {
+    if (
+      unavailableAnotacaoId !== null &&
+      selectedAnotacaoIdRef.current === unavailableAnotacaoId
+    ) {
+      setSelectedAnotacaoId(null)
+    }
+  }
+
+  async function handleConfirmDeleteNote(): Promise<void> {
+    if (!deleteNoteTarget || effectiveSecaoId === null) return
+    const target = deleteNoteTarget
+    try {
+      const outcome = await noteMutations.deleteAnotacao(
+        effectiveSecaoId,
+        target,
+      )
+      clearNoteSelectionIfDeleted(outcome.deletedAnotacaoId)
+      anotacoes.retry()
+      secoes.retry()
+    } catch {
+      // Incerteza ou erro definido: seleção preservada; o estado
+      // da mutação apresenta o acompanhamento ou o erro.
+    } finally {
+      setDeleteNoteTarget(null)
+      focusHeadingAfterModalClose()
+    }
+  }
+
+  async function handleNoteReconcile(): Promise<void> {
+    try {
+      const outcome = await noteMutations.reconcile()
+      if (outcome.resolved) {
+        clearNoteSelectionIfDeleted(outcome.deletedAnotacaoId)
+        clearNoteSelectionIfUnavailable(outcome.unavailableAnotacaoId)
+        closeNoteFormAndRefresh(outcome.anotacaoId)
+      }
+    } catch {
+      // Falha de consulta preserva a pendência e a seleção.
+    }
+  }
+
+  async function handleConfirmNoteDecision(): Promise<void> {
+    if (!pendingNoteDecision) return
+    const decision = pendingNoteDecision
+    let resolved = false
+    try {
+      const outcome = await (async () => {
+        switch (decision) {
+          case 'accept-match':
+            return noteMutations.acceptPossibleMatch()
+          case 'stop-tracking':
+            return noteMutations.stopTrackingUncertainMutation()
+          case 'keep-current':
+            return noteMutations.keepCurrentAfterUncertainEdit()
+          case 'reapply':
+            return noteMutations.reapplyAfterUncertainEdit()
+          case 'keep-note':
+            return noteMutations.keepAfterUncertainDelete()
+          case 'delete-again':
+            return noteMutations.deleteAgainAfterUncertain()
+        }
+      })()
+      resolved = outcome.resolved
+      if (resolved) {
+        clearNoteSelectionIfDeleted(outcome.deletedAnotacaoId)
+        clearNoteSelectionIfUnavailable(outcome.unavailableAnotacaoId)
+        closeNoteFormAndRefresh(outcome.anotacaoId)
+      }
+    } catch {
+      // Decisão recusada ou falha de consulta preserva a pendência.
+    } finally {
+      setPendingNoteDecision(null)
+      if (resolved) focusHeadingAfterModalClose()
+    }
+  }
+
   const mutationState = mutations.state
+  const noteMutationState = noteMutations.state
   const decisionModal = pendingDecision ? decisionModals[pendingDecision] : null
+  const noteDecisionModal = pendingNoteDecision
+    ? noteDecisionModals[pendingNoteDecision]
+    : null
   const selectedSecao =
     secoes.state.data?.find((secao) => secao.id === effectiveSecaoId) ?? null
 
@@ -397,7 +746,7 @@ export default function CadernoConteudoWorkspace({
             {caderno.titulo}
           </h2>
           <p className="panel-description">
-            Gerencie as seções deste caderno e consulte suas anotações.
+            Gerencie as seções e as anotações em Markdown deste caderno.
           </p>
         </div>
         <div className="study-notebooks-panel-actions">
@@ -540,6 +889,132 @@ export default function CadernoConteudoWorkspace({
         />
       )}
 
+      {(noteMutationState.status === 'success' ||
+        noteMutationState.status === 'reconciled' ||
+        noteMutationState.status === 'deleted') && (
+        <p className="study-notebooks-success" role="status">
+          {noteMutationState.message}
+        </p>
+      )}
+
+      {noteMutationState.status === 'not-found' && (
+        <StatusMessage
+          title="Registro não encontrado"
+          description={noteMutationState.message}
+          onRetry={() => {
+            anotacoes.retry()
+            secoes.retry()
+          }}
+          compact
+          variant="warning"
+        />
+      )}
+
+      {noteMutationState.status === 'sync-failed' && (
+        <StatusMessage
+          title="Operação realizada, lista não atualizada"
+          description={noteMutationState.message}
+          onRetry={() => {
+            anotacoes.retry()
+            secoes.retry()
+          }}
+          compact
+          variant="warning"
+        />
+      )}
+
+      {noteMutationState.status === 'error' && noteFormMode === null && (
+        <p className="form-error" role="alert">
+          {noteMutationState.message}
+        </p>
+      )}
+
+      {navigationWarning && (
+        <p className="form-error" role="alert">
+          {navigationWarning}
+        </p>
+      )}
+
+      {noteMutationState.status === 'uncertain' &&
+        noteMutationState.mode === 'delete' && (
+          <div className="study-notebooks-uncertain" role="alert">
+            <strong>Resultado da exclusão ainda não confirmado</strong>
+            <p>
+              Anotação: “{noteMutationState.titulo}”.{' '}
+              {noteMutationState.message}
+            </p>
+            {noteMutationState.reconciliationError && (
+              <p>{noteMutationState.reconciliationError}</p>
+            )}
+            {noteMutationState.current && (
+              <p>
+                <strong>Dados atuais do servidor:</strong> “
+                {noteMutationState.current.titulo}”
+              </p>
+            )}
+            <div className="study-notebooks-actions">
+              <button
+                className="button button-primary"
+                type="button"
+                disabled={noteMutations.isReconciling}
+                onClick={() => void handleNoteReconcile()}
+              >
+                {noteMutations.isReconciling
+                  ? 'Consultando...'
+                  : 'Consultar antes de decidir'}
+              </button>
+              <button
+                className="button button-secondary"
+                type="button"
+                disabled={
+                  noteMutations.isReconciling || !noteMutationState.current
+                }
+                onClick={() => setPendingNoteDecision('keep-note')}
+              >
+                Manter anotação
+              </button>
+              <button
+                className="button button-secondary"
+                type="button"
+                disabled={
+                  noteMutations.isReconciling || !noteMutationState.current
+                }
+                onClick={() => setPendingNoteDecision('delete-again')}
+              >
+                Excluir novamente
+              </button>
+            </div>
+          </div>
+        )}
+
+      {noteFormMode === 'create' && (
+        <AnotacaoForm
+          mode="create"
+          mutationState={noteMutationState}
+          isReconciling={noteMutations.isReconciling}
+          onSubmit={handleNoteSubmit}
+          onCancel={handleCancelNoteForm}
+          onReconcile={handleNoteReconcile}
+          onRequestDecision={setPendingNoteDecision}
+          onDirtyChange={setNoteFormDirty}
+        />
+      )}
+
+      {noteFormMode === 'edit' && editingAnotacao && (
+        <AnotacaoForm
+          key={`edit-note-${editingAnotacao.id}`}
+          mode="edit"
+          initialValue={editingAnotacao}
+          mutationState={noteMutationState}
+          isReconciling={noteMutations.isReconciling}
+          onSubmit={handleNoteSubmit}
+          onCancel={handleCancelNoteForm}
+          onReconcile={handleNoteReconcile}
+          onRequestDecision={setPendingNoteDecision}
+          onDirtyChange={setNoteFormDirty}
+        />
+      )}
+
       <div className="study-notebooks-workspace-grid">
         <section
           className="study-notebooks-workspace-column"
@@ -651,12 +1126,52 @@ export default function CadernoConteudoWorkspace({
               : 'Anotações'}
           </h3>
 
+          {/* A ação principal fica sempre visível: escondê-la sem
+              seção selecionada fazia a entrega parecer inexistente.
+              Sem seção, ela desabilita com a dica do que falta. */}
+          <div className="study-notebooks-actions">
+            <button
+              className="button button-primary"
+              type="button"
+              onClick={startCreateNote}
+              disabled={noteActionsDisabled}
+              aria-describedby={
+                effectiveSecaoId === null
+                  ? 'study-notebooks-create-note-hint'
+                  : undefined
+              }
+            >
+              Cadastrar anotação
+            </button>
+            <button
+              className="button button-secondary"
+              type="button"
+              onClick={anotacoes.retry}
+              disabled={
+                effectiveSecaoId === null ||
+                noteBusy ||
+                (anotacoes.state.status === 'loading' &&
+                  !anotacoes.state.data)
+              }
+            >
+              Atualizar anotações
+            </button>
+          </div>
+
           {effectiveSecaoId === null && (
-            <EmptyState
-              title="Nenhuma seção selecionada"
-              description="Selecione uma seção para consultar suas anotações."
-              icon="book"
-            />
+            <>
+              <p
+                className="study-notebooks-hint"
+                id="study-notebooks-create-note-hint"
+              >
+                Selecione uma seção para cadastrar anotações.
+              </p>
+              <EmptyState
+                title="Nenhuma seção selecionada"
+                description="Clique no título de uma seção na coluna Seções para abrir suas anotações e cadastrar uma nova."
+                icon="book"
+              />
+            </>
           )}
 
           {effectiveSecaoId !== null &&
@@ -696,7 +1211,7 @@ export default function CadernoConteudoWorkspace({
             (anotacoes.state.data.length === 0 ? (
               <EmptyState
                 title="Nenhuma anotação nesta seção"
-                description="As anotações desta seção aparecerão aqui quando forem cadastradas."
+                description="Cadastre a primeira anotação desta seção em Markdown."
                 icon="book"
               />
             ) : (
@@ -712,7 +1227,7 @@ export default function CadernoConteudoWorkspace({
                         type="button"
                         aria-pressed={selected}
                         aria-label={`Abrir anotação ${anotacao.titulo} (ID ${anotacao.id})`}
-                        onClick={() => setSelectedAnotacaoId(anotacao.id)}
+                        onClick={() => selectAnotacao(anotacao.id)}
                       >
                         <span className="study-notebooks-section-title">
                           {anotacao.titulo}
@@ -770,9 +1285,32 @@ export default function CadernoConteudoWorkspace({
               <p className="study-notebooks-card-date">
                 Atualizada em {formatDateTime(detalhe.state.data.atualizadoEm)}
               </p>
-              <pre className="study-notebooks-note-content">
-                {detalhe.state.data.conteudoMarkdown}
-              </pre>
+              <AnotacaoMarkdown
+                conteudoMarkdown={detalhe.state.data.conteudoMarkdown}
+              />
+              <div className="study-notebooks-actions">
+                <button
+                  className="button button-secondary"
+                  type="button"
+                  aria-label={`Editar anotação ${detalhe.state.data.titulo} (ID ${detalhe.state.data.id})`}
+                  onClick={startEditNote}
+                  disabled={
+                    noteActionsDisabled ||
+                    detalhe.state.status === 'error'
+                  }
+                >
+                  Editar anotação
+                </button>
+                <button
+                  className="button button-secondary"
+                  type="button"
+                  aria-label={`Excluir anotação ${detalhe.state.data.titulo} (ID ${detalhe.state.data.id})`}
+                  onClick={() => setDeleteNoteTarget(detalhe.state.data)}
+                  disabled={noteActionsDisabled}
+                >
+                  Excluir anotação
+                </button>
+              </div>
             </article>
           )}
         </section>
@@ -799,6 +1337,42 @@ export default function CadernoConteudoWorkspace({
         busy={mutations.isSubmitting}
         onConfirm={() => void handleConfirmDelete()}
         onCancel={() => setDeleteTarget(null)}
+      />
+
+      <ConfirmActionModal
+        open={deleteNoteTarget !== null}
+        title="Excluir anotação"
+        message={
+          deleteNoteTarget
+            ? `Excluir a anotação “${deleteNoteTarget.titulo}” (ID ${deleteNoteTarget.id}) e todo o seu conteúdo em Markdown? Esta ação é irreversível pela interface.`
+            : ''
+        }
+        confirmLabel="Excluir anotação"
+        confirmVariant="danger"
+        busy={noteMutations.isSubmitting}
+        onConfirm={() => void handleConfirmDeleteNote()}
+        onCancel={() => setDeleteNoteTarget(null)}
+      />
+
+      <ConfirmActionModal
+        open={discardNoteConfirm}
+        title="Descartar alterações"
+        message="Descartar as alterações não salvas desta anotação? O rascunho será perdido e nenhuma alteração será enviada ao servidor."
+        confirmLabel="Descartar alterações"
+        confirmVariant="danger"
+        onConfirm={handleConfirmDiscardNote}
+        onCancel={() => setDiscardNoteConfirm(false)}
+      />
+
+      <ConfirmActionModal
+        open={noteDecisionModal !== null}
+        title={noteDecisionModal?.title ?? ''}
+        message={noteDecisionModal?.message ?? ''}
+        confirmLabel={noteDecisionModal?.confirmLabel ?? ''}
+        confirmVariant={noteDecisionModal?.confirmVariant ?? 'primary'}
+        busy={noteMutations.isReconciling}
+        onConfirm={() => void handleConfirmNoteDecision()}
+        onCancel={() => setPendingNoteDecision(null)}
       />
 
       <ConfirmActionModal

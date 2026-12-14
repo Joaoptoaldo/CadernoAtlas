@@ -108,11 +108,15 @@ Resumo das áreas atendidas; o contrato detalhado de cada rota está em
   espaços e o conteúdo Markdown, de 1 a 50.000 caracteres preservados
   como enviados; os limites contam caracteres Unicode (code points) e
   o caractere nulo é inválido (`400`). A migration
-  `20261213213535_AdicionarSecoesEAnotacoesCaderno` existe, mas ainda
-  não foi aplicada no banco de desenvolvimento. A Web expõe o
-  workspace de conteúdo com gestão de seções e anotações em modo de
-  leitura; criação, edição e exclusão de anotações e o editor Markdown
-  são a próxima entrega. Contratos completos na seção 8 de
+  `20261213213535_AdicionarSecoesEAnotacoesCaderno` foi aplicada no
+  banco de desenvolvimento. A Web expõe o workspace de conteúdo com
+  gestão de seções e de anotações, com editor visual (Tiptap) como modo padrão, edição direta em
+  Markdown como alternativa e leitura formatada; imagens em
+  Markdown são preservadas na edição visual (imagem dentro de
+  link perde o link, com aviso no formulário), e nota de rodapé,
+  entidade HTML nomeada e subscrito com `~` único só no modo
+  Markdown, com aviso no formulário. Contratos completos
+  na seção 8 de
   [docs/endpoints.md](../../docs/endpoints.md).
 
 Convenções gerais do contrato: requisições e respostas em JSON, datas
@@ -308,12 +312,12 @@ registrados a partir de uma execução verificável.
 - Disponibilidades de estudo não têm edição nem exclusão; demandas não têm
   exclusão física.
 - Cadernos de estudo têm gestão na Web (consulta, cadastro, edição e
-  exclusão) e workspace de conteúdo com gestão de seções e anotações
-  em modo de leitura. O conteúdo interno (seções e anotações em
-  Markdown) está integrado à `main` (PR #44), ainda sem a migration
-  aplicada no desenvolvimento, sem criação/edição/exclusão de
-  anotações nem editor Markdown na Web e sem vínculo com concursos,
-  disciplinas ou tópicos.
+  exclusão) e workspace de conteúdo com gestão de seções e de
+  anotações em Markdown (editor visual como modo padrão, edição direta em Markdown
+  como alternativa e leitura formatada, com as limitações de
+  conversão registradas no README da Web). O conteúdo interno está integrado à `main` (PRs #44 e
+  #45), com a migration aplicada no desenvolvimento e sem vínculo
+  com concursos, disciplinas ou tópicos.
 
 ## Referências
 

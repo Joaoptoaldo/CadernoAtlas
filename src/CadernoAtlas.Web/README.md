@@ -134,22 +134,38 @@ sessões planejadas da semana e da distribuição por demanda.
   confirmação explicando a cascata sobre as anotações, usando a
   `quantidadeAnotacoes` retornada pela API. Ao selecionar uma seção, a
   Web lista os resumos das anotações e, ao selecionar uma anotação,
-  consulta o detalhe sob demanda e apresenta o conteúdo Markdown
-  original em modo de leitura, preservando quebras de linha e espaços.
-  Voltar à listagem preserva a seleção e o acompanhamento de operações
-  incertas de seção, que seguem o mesmo padrão dos cadernos: nunca são
-  repetidas automaticamente e exigem consulta e decisão explícita. A
-  confirmação de exclusão do caderno avisa que seções e anotações
-  também serão removidas. Criação, edição e exclusão de anotações e o
-  editor Markdown são a próxima entrega; não há anexos, pastas, tags
+  consulta o detalhe sob demanda e apresenta o conteúdo formatado.
+  Anotações podem ser criadas, editadas e excluídas no workspace: o
+  editor visual (Tiptap) é o modo padrão, com barra de formatação, e
+  a edição direta em Markdown em textarea monoespaçado continua
+  disponível como alternativa; o formato persistido continua sendo
+  Markdown (título aparado; limites em code points), rascunhos não
+  salvos travam trocar de seção/anotação ou abrir outro caderno e
+  cancelar com alterações pede confirmação. Voltar à listagem
+  preserva a seleção e o acompanhamento de operações incertas de
+  seção e de anotação, que seguem o mesmo padrão dos cadernos:
+  nunca são repetidas automaticamente e exigem consulta e decisão
+  explícita. A confirmação de exclusão do caderno avisa que seções
+  e anotações também serão removidas. A leitura é formatada
+  (react-markdown + remark-gfm, sem HTML arbitrário). Abrir ou
+  alternar de modo sem editar preserva o Markdown original
+  exatamente; editar no editor visual gera Markdown equivalente,
+  com sintaxe normalizada, preservando imagens em Markdown (URL,
+  texto alternativo, título e posição no texto; URL com protocolo
+  perigoso não é renderizada; imagem dentro de link perde o link,
+  com aviso no formulário). HTML arbitrário no conteúdo não é executado e
+  bloqueia a edição visual da anotação (o conteúdo só é editado no
+  modo Markdown, onde o original é mantido exatamente); nota de rodapé,
+  entidade HTML nomeada (como `&copy;`) e subscrito com `~` único
+  (como `H~2~O`) também não são preservados nessa regeneração: o
+  formulário avisa quando o conteúdo usa essas construções, e o
+  modo Markdown as mantém exatamente. Não há
+  anexos, pastas, tags
   nem vínculo com concursos, disciplinas ou tópicos, e os registros
   não são separados por usuário.
 
 ### O que ainda não existe na Web
 
-- Criação, edição e exclusão de anotações e o editor Markdown com
-  pré-visualização formatada; nesta entrega as anotações são somente
-  leitura no workspace de conteúdo.
 - Edição e exclusão de disponibilidades e exclusão de demandas.
 - Login e contas de usuário: a interface funciona sem autenticação.
 - URLs por seção: sem roteador, não há endereços próprios nem links diretos
