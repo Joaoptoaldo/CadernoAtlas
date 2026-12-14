@@ -162,7 +162,14 @@ sessões planejadas da semana e da distribuição por demanda.
   modo Markdown as mantém exatamente. Não há
   anexos, pastas, tags
   nem vínculo com concursos, disciplinas ou tópicos, e os registros
-  não são separados por usuário.
+  não são separados por usuário. O fluxo foi validado de forma integrada
+  em 14/12/2026, com a API apontada ao banco descartável de testes e a
+  interface executada no navegador (criação, edição, persistência após
+  recarregar e exclusões em cascata). Pendências conhecidas: revisão com
+  teclado e leitor de tela reais, conferência de viewports reais, bundle
+  sem lazy loading (cerca de 1,3 MB), título de nível 1 da anotação na
+  hierarquia de cabeçalhos e carregamento de imagens externas
+  referenciadas no Markdown.
 
 ### O que ainda não existe na Web
 

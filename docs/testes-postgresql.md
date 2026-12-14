@@ -22,7 +22,7 @@ $env:CADERNOATLAS_POSTGRES_TEST_CONNECTION_STRING = "<connection-string-do-banco
 dotnet test .\CadernoAtlas.slnx --filter "Category=PostgreSql"
 ```
 
-O comando usa o trait `[Trait("Category", "PostgreSql")]`, definido nos arquivos de teste dessa categoria (por exemplo `PostgreSqlSessoesEstudoTests.cs` e, nesta branch, `PostgreSqlSecoesAnotacoesCadernoTests.cs`, que cobre índices, cascata e FK de seções e anotações de caderno). Não use o banco de desenvolvimento `cadernoatlas` como banco descartável. A separação entre o banco local de desenvolvimento e um banco dedicado de testes deve ser mantida também no CI.
+O comando usa o trait `[Trait("Category", "PostgreSql")]`, definido nos arquivos de teste dessa categoria (por exemplo `PostgreSqlSessoesEstudoTests.cs` e `PostgreSqlSecoesAnotacoesCadernoTests.cs`, que cobre índices, cascata e FK de seções e anotações de caderno). Não use o banco de desenvolvimento `cadernoatlas` como banco descartável. A separação entre o banco local de desenvolvimento e um banco dedicado de testes deve ser mantida também no CI.
 
 ## Comportamento da fixture
 

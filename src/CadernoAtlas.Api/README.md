@@ -315,9 +315,11 @@ registrados a partir de uma execução verificável.
   exclusão) e workspace de conteúdo com gestão de seções e de
   anotações em Markdown (editor visual como modo padrão, edição direta em Markdown
   como alternativa e leitura formatada, com as limitações de
-  conversão registradas no README da Web). O conteúdo interno está integrado à `main` (PRs #44 e
-  #45), com a migration aplicada no desenvolvimento e sem vínculo
-  com concursos, disciplinas ou tópicos.
+  conversão registradas no README da Web). O conteúdo interno está
+  integrado à `main` (PRs #44, #45 e #46), com a migration aplicada no
+  desenvolvimento, validação integrada aprovada em 14/12/2026 contra o
+  banco descartável de testes e sem vínculo com concursos, disciplinas
+  ou tópicos.
 
 ## Referências
 
