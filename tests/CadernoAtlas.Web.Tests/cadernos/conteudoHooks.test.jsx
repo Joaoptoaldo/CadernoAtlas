@@ -4,6 +4,8 @@ import { useAnotacaoDetalhe } from '../../../src/CadernoAtlas.Web/src/features/s
 import { useAnotacoesSecao } from '../../../src/CadernoAtlas.Web/src/features/study-notebooks/useAnotacoesSecao'
 import { useSecoesCaderno } from '../../../src/CadernoAtlas.Web/src/features/study-notebooks/useSecoesCaderno'
 import { useSecaoCadernoMutations } from '../../../src/CadernoAtlas.Web/src/features/study-notebooks/useSecaoCadernoMutations'
+import { useAnotacaoCadernoMutations } from '../../../src/CadernoAtlas.Web/src/features/study-notebooks/useAnotacaoCadernoMutations'
+import { HttpError } from '../../../src/CadernoAtlas.Web/src/apiClient'
 import { gate } from '../helpers/ui.js'
 
 afterEach(() => { cleanup(); vi.clearAllMocks() })
@@ -196,5 +198,87 @@ describe('hooks de consulta do conteúdo dos cadernos', () => {
     })
     expect(outcome).toEqual({ resolved: true, deletedSecaoId: 11 })
     expect(apiDeleteExcluir).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('mutações de anotações (Entrega 3)', () => {
+  const completa = { ...resumo, conteudoMarkdown: '# Funções\n\nTexto' }
+  const request = { titulo: 'Funções', conteudoMarkdown: '# Novo\n\n  espaços  ' }
+
+  it('edição incerta reconhece payload já aplicado sem repetir o PUT', async () => {
+    const apiGet = vi.fn(async (path) => path.endsWith('/anotacoes')
+      ? [resumo] : { ...completa, ...request })
+    const apiPut = vi.fn(async () => { throw new HttpError('Erro.', 503) })
+    const { result } = renderHook(() =>
+      useAnotacaoCadernoMutations({ cadernoId: 1, apiGet, apiPut }))
+    await act(async () => {
+      await expect(result.current.updateAnotacao(10, 100, request)).rejects.toThrow()
+    })
+    expect(result.current.state.status).toBe('uncertain')
+    let outcome
+    await act(async () => { outcome = await result.current.reconcile() })
+    expect(outcome).toEqual({ resolved: true, anotacaoId: 100, deletedAnotacaoId: null })
+    expect(result.current.state.message).toMatch(/já são os enviados/)
+    expect(apiPut).toHaveBeenCalledTimes(1)
+  })
+
+  it('edição incerta divergente reaplica só após nova consulta', async () => {
+    const apiGet = vi.fn(async (path) => path.endsWith('/anotacoes')
+      ? [resumo] : completa)
+    const apiPut = vi.fn()
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce({ ...completa, ...request })
+    const { result } = renderHook(() =>
+      useAnotacaoCadernoMutations({ cadernoId: 1, apiGet, apiPut }))
+    await act(async () => {
+      await expect(result.current.updateAnotacao(10, 100, request)).rejects.toThrow()
+    })
+    await act(async () => { await result.current.reconcile() })
+    expect(result.current.state.current.conteudoMarkdown).toBe(completa.conteudoMarkdown)
+    let outcome
+    await act(async () => { outcome = await result.current.reapplyAfterUncertainEdit() })
+    expect(outcome.anotacaoId).toBe(100)
+    expect(apiPut).toHaveBeenCalledTimes(2)
+    // Consulta individual antes da decisão: reconcile + decisão.
+    expect(apiGet.mock.calls.filter(([path]) => path.endsWith('/100'))).toHaveLength(2)
+  })
+
+  it('falha só da lista após criação confirmada vira sync-failed sem repetir o POST', async () => {
+    const criada = { ...completa, id: 101, titulo: 'Limites' }
+    const apiGet = vi.fn()
+      .mockResolvedValueOnce([resumo])
+      .mockRejectedValueOnce(new Error('Lista indisponível.'))
+    const apiPost = vi.fn(async () => criada)
+    const { result } = renderHook(() =>
+      useAnotacaoCadernoMutations({ cadernoId: 1, apiGet, apiPost }))
+    let outcome
+    await act(async () => {
+      outcome = await result.current.createAnotacao(10,
+        { titulo: 'Limites', conteudoMarkdown: '# Limites' })
+    })
+    expect(outcome).toEqual({ resolved: true, anotacaoId: 101, deletedAnotacaoId: null })
+    expect(result.current.state.status).toBe('sync-failed')
+    expect(apiPost).toHaveBeenCalledTimes(1)
+  })
+
+  it('manter após exclusão incerta com consulta 404 confirma a exclusão', async () => {
+    let gets = 0
+    const apiGet = vi.fn(async (path) => {
+      if (path.endsWith('/anotacoes')) return []
+      gets += 1
+      if (gets === 1) return completa
+      throw new HttpError('Não encontrada.', 404)
+    })
+    const apiDelete = vi.fn(async () => { throw new TypeError('Failed to fetch') })
+    const { result } = renderHook(() =>
+      useAnotacaoCadernoMutations({ cadernoId: 1, apiGet, apiDelete }))
+    await act(async () => {
+      await expect(result.current.deleteAnotacao(10, resumo)).rejects.toThrow()
+    })
+    await act(async () => { await result.current.reconcile() })
+    let outcome
+    await act(async () => { outcome = await result.current.keepAfterUncertainDelete() })
+    expect(outcome).toEqual({ resolved: true, anotacaoId: null, deletedAnotacaoId: 100 })
+    expect(apiDelete).toHaveBeenCalledTimes(1)
   })
 })

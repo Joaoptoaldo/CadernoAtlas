@@ -20,6 +20,7 @@ const anotacao = { id: 100, cadernoId: 1, secaoCadernoId: 10, titulo: 'Funções
 // { status, data } (resposta forçada) ou undefined (fluxo normal).
 function setupApi({ cadernos = [caderno], secoes = [secaoAlgebra, secaoGeo], anotacoes = [anotacao], intercept } = {}) {
   let secoesData = [...secoes]
+  let anotacoesData = [...anotacoes]
   const counts = {}
   const json = (payload, status = 200) =>
     ({ ok: status >= 200 && status < 300, status, json: async () => payload })
@@ -39,7 +40,18 @@ function setupApi({ cadernos = [caderno], secoes = [secaoAlgebra, secaoGeo], ano
     const applyDelete = (id) => {
       secoesData = secoesData.filter((secao) => secao.id !== id)
     }
-    const forced = intercept?.({ method, path, body, counts, applyCreate, applyDelete })
+    const applyCreateAnotacao = () => {
+      const created = { id: Math.max(0, ...anotacoesData.map((a) => a.id)) + 1,
+        cadernoId: 1, secaoCadernoId: Number(path.split('/')[5]),
+        titulo: body.titulo, conteudoMarkdown: body.conteudoMarkdown,
+        criadoEm: '2026-12-03T10:00:00Z', atualizadoEm: '2026-12-03T10:00:00Z' }
+      anotacoesData = [...anotacoesData, created]
+      return created
+    }
+    const applyDeleteAnotacao = (id) => {
+      anotacoesData = anotacoesData.filter((a) => a.id !== id)
+    }
+    const forced = intercept?.({ method, path, body, counts, applyCreate, applyDelete, applyCreateAnotacao, applyDeleteAnotacao })
     if (forced === 'network') throw new TypeError('Failed to fetch')
     if (forced && typeof forced.then === 'function') return forced
     if (forced) return json(forced.data, forced.status)
@@ -77,13 +89,34 @@ function setupApi({ cadernos = [caderno], secoes = [secaoAlgebra, secaoGeo], ano
     if (anotacoesMatch && method === 'GET') {
       const secaoId = Number(anotacoesMatch[2])
       if (!findSecao(secaoId)) return json({ title: 'Seção não encontrada.' }, 404)
-      return json(anotacoes.filter((a) => a.secaoCadernoId === secaoId)
+      return json(anotacoesData.filter((a) => a.secaoCadernoId === secaoId)
         .map(({ conteudoMarkdown, ...resumo }) => resumo))
     }
+    if (anotacoesMatch && method === 'POST') {
+      if (!findSecao(Number(anotacoesMatch[2]))) return json({ title: 'Seção não encontrada.' }, 404)
+      return json(applyCreateAnotacao(), 201)
+    }
     if (anotacaoMatch && method === 'GET') {
-      const found = anotacoes.find((a) => a.id === Number(anotacaoMatch[3])
+      const found = anotacoesData.find((a) => a.id === Number(anotacaoMatch[3])
         && a.secaoCadernoId === Number(anotacaoMatch[2]))
       return found ? json(found) : json({ title: 'Anotação não encontrada.' }, 404)
+    }
+    if (anotacaoMatch && method === 'PUT') {
+      const id = Number(anotacaoMatch[3])
+      const found = anotacoesData.find((a) => a.id === id
+        && a.secaoCadernoId === Number(anotacaoMatch[2]))
+      if (!found) return json({ title: 'Anotação não encontrada.' }, 404)
+      anotacoesData = anotacoesData.map((a) => (a.id === id
+        ? { ...a, titulo: body.titulo, conteudoMarkdown: body.conteudoMarkdown } : a))
+      return json(anotacoesData.find((a) => a.id === id))
+    }
+    if (anotacaoMatch && method === 'DELETE') {
+      const id = Number(anotacaoMatch[3])
+      if (!anotacoesData.some((a) => a.id === id)) {
+        return json({ title: 'Anotação não encontrada.' }, 404)
+      }
+      applyDeleteAnotacao(id)
+      return json(null, 204)
     }
     return json({ title: 'Rota não configurada.' }, 404)
   })
@@ -186,6 +219,9 @@ describe('workspace de conteúdo dos cadernos (página e hooks reais)', () => {
     dialogClick('Usar cadastro existente', 'Usar este cadastro')
     await screen.findByText(/Você optou por utilizar o registro existente/)
     await screen.findByText('Probabilidade')
+    // Correspondência aceita já vem selecionada, como cadastro confirmado.
+    expect(btn('Abrir seção Probabilidade (ID 12)'))
+      .toHaveAttribute('aria-pressed', 'true')
     expect(counts['POST /api/cadernos/1/secoes']).toBe(1)
   })
 
@@ -495,7 +531,7 @@ describe('workspace de conteúdo dos cadernos (página e hooks reais)', () => {
     // Com rascunho, outro caderno trava e o aviso aparece na listagem.
     change('Título da seção', 'Probabilidade')
     click('Voltar aos cadernos')
-    await screen.findByText(/Há alterações não salvas no formulário de seção/)
+    await screen.findByText(/Há alterações não salvas no formulário/)
     expect(btn('Abrir conteúdo do caderno História (ID 2)')).toBeDisabled()
     expect(btn('Editar caderno Matemática (ID 1)')).toBeDisabled()
     expect(btn('Excluir caderno Matemática (ID 1)')).toBeDisabled()
@@ -516,5 +552,187 @@ describe('workspace de conteúdo dos cadernos (página e hooks reais)', () => {
     click('Voltar aos cadernos')
     await waitFor(() =>
       expect(btn('Abrir conteúdo do caderno História (ID 2)')).toBeEnabled())
+  })
+})
+
+describe('anotações e editor Markdown (Entrega 3)', () => {
+  async function openSecao() {
+    await openWorkspace()
+    await screen.findByText('Álgebra')
+    click('Abrir seção Álgebra (ID 10)')
+    await screen.findByText('Funções afins')
+  }
+
+  it('botão de cadastrar anotação visível desabilitado sem seção e habilita ao selecionar', async () => {
+    setupApi()
+    await openWorkspace()
+    await screen.findByText('Álgebra')
+    // Sem seção selecionada a ação existe, desabilitada, com a dica.
+    expect(btn('Cadastrar anotação')).toBeDisabled()
+    expectText('Selecione uma seção para cadastrar anotações.')
+    expectText(/Clique no título de uma seção/)
+    click('Abrir seção Álgebra (ID 10)')
+    await screen.findByText('Funções afins')
+    await waitFor(() => expect(btn('Cadastrar anotação')).toBeEnabled())
+  })
+
+  it('cadastrar seção seleciona a nova e libera cadastrar anotação sem clique intermediário', async () => {
+    setupApi()
+    await openWorkspace()
+    await screen.findByText('Álgebra')
+    click('Cadastrar seção')
+    change('Título da seção', 'Trigonometria')
+    click('Cadastrar nova seção')
+    await screen.findByText('Seção cadastrada.')
+    expect(await screen.findByRole('button', { name: 'Abrir seção Trigonometria (ID 12)' }))
+      .toHaveAttribute('aria-pressed', 'true')
+    await screen.findByText('Nenhuma anotação nesta seção')
+    await waitFor(() => expect(btn('Cadastrar anotação')).toBeEnabled())
+  })
+
+  it('edição intocada fecha ao trocar de seção sem enviar PUT para a seção nova (M1)', async () => {
+    const { counts } = setupApi()
+    await openSecao()
+    click('Abrir anotação Funções afins (ID 100)')
+    await screen.findByText(/espaços preservados/)
+    click('Editar anotação Funções afins (ID 100)')
+    expect(screen.getByLabelText('Conteúdo em Markdown')).toBeInTheDocument()
+    // Sem digitar nada, trocar de seção fecha o formulário em vez
+    // de mantê-lo mirando a seção nova com o ID antigo.
+    click('Abrir seção Geometria (ID 11)')
+    await screen.findByText('Nenhuma anotação nesta seção')
+    expect(screen.queryByLabelText('Conteúdo em Markdown')).toBeNull()
+    expect(counts['PUT /api/cadernos/1/secoes/11/anotacoes/100']).toBeUndefined()
+    expect(counts['PUT /api/cadernos/1/secoes/10/anotacoes/100']).toBeUndefined()
+  })
+
+  it('cria anotação preservando o Markdown exatamente e seleciona a criada', async () => {
+    const bodies = []
+    const { counts } = setupApi({
+      intercept: ({ method, path, body }) => {
+        if (method === 'POST' && path.endsWith('/anotacoes')) bodies.push(body)
+      },
+    })
+    await openSecao()
+    click('Cadastrar anotação')
+    change('Título da anotação', '  Limites  ')
+    change('Conteúdo em Markdown', '  # Limites\n\n\tcódigo  \n')
+    click('Cadastrar nova anotação')
+    await screen.findByText('Anotação cadastrada.')
+    expect(bodies).toEqual([
+      { titulo: 'Limites', conteudoMarkdown: '  # Limites\n\n\tcódigo  \n' },
+    ])
+    expect(counts['POST /api/cadernos/1/secoes/10/anotacoes']).toBe(1)
+    // Criada selecionada: detalhe consultado sob demanda.
+    await screen.findByText(/código/)
+    expect(btn('Abrir anotação Limites (ID 101)'))
+      .toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('valida título e conteúdo em code points sem enviar', async () => {
+    const { counts } = setupApi()
+    await openSecao()
+    click('Cadastrar anotação')
+    change('Título da anotação', '😀')
+    change('Conteúdo em Markdown', '   ')
+    click('Cadastrar nova anotação')
+    await screen.findByText(/mínimo 2 e no máximo 150/)
+    expectText(/não pode ficar vazio/)
+    expect(counts['POST /api/cadernos/1/secoes/10/anotacoes']).toBeUndefined()
+    // Dois emojis = 2 code points: título válido.
+    change('Título da anotação', '😀😀')
+    change('Conteúdo em Markdown', 'texto')
+    click('Cadastrar nova anotação')
+    await screen.findByText('Anotação cadastrada.')
+  })
+
+  it('edita e exclui a anotação selecionada com confirmação', async () => {
+    const { counts } = setupApi()
+    await openSecao()
+    click('Abrir anotação Funções afins (ID 100)')
+    await screen.findByText(/espaços preservados/)
+    click('Editar anotação Funções afins (ID 100)')
+    expect(screen.getByLabelText('Conteúdo em Markdown'))
+      .toHaveValue('# Funções afins\n\n  espaços preservados\n- item')
+    change('Conteúdo em Markdown', '# Novo\n\n  mantém espaços  ')
+    click('Salvar alterações')
+    await screen.findByText('Anotação atualizada.')
+    await screen.findByText(/mantém espaços/)
+    expect(counts['PUT /api/cadernos/1/secoes/10/anotacoes/100']).toBe(1)
+    click('Excluir anotação Funções afins (ID 100)')
+    dialogClick('Excluir anotação', 'Excluir anotação')
+    await screen.findByText('Anotação excluída.')
+    await screen.findByText('Nenhuma anotação nesta seção')
+    expect(counts['DELETE /api/cadernos/1/secoes/10/anotacoes/100']).toBe(1)
+  })
+
+  it('rascunho trava trocar de seção/anotação e cancelar pede confirmação', async () => {
+    setupApi()
+    await openSecao()
+    click('Cadastrar anotação')
+    change('Conteúdo em Markdown', '# Rascunho')
+    click('Abrir seção Geometria (ID 11)')
+    await screen.findByText(/alterações não salvas na anotação/)
+    expect(screen.getByLabelText('Conteúdo em Markdown')).toHaveValue('# Rascunho')
+    click('Abrir anotação Funções afins (ID 100)')
+    expect(screen.getByLabelText('Conteúdo em Markdown')).toHaveValue('# Rascunho')
+    click('Cancelar')
+    dialogClick('Descartar alterações', 'Descartar alterações')
+    await waitFor(() =>
+      expect(screen.queryByLabelText('Conteúdo em Markdown')).toBeNull())
+    click('Abrir seção Geometria (ID 11)')
+    await screen.findByText('Nenhuma anotação nesta seção')
+  })
+
+  it('criação incerta não repete o POST e aceita correspondência explícita', async () => {
+    const { counts } = setupApi({
+      intercept: ({ method, path, applyCreateAnotacao }) => {
+        if (method === 'POST' && path.endsWith('/anotacoes')) {
+          applyCreateAnotacao()
+          return 'network'
+        }
+      },
+    })
+    await openSecao()
+    click('Cadastrar anotação')
+    change('Título da anotação', 'Limites')
+    change('Conteúdo em Markdown', '# Limites')
+    click('Cadastrar nova anotação')
+    await screen.findByText(/não confirmado/)
+    expect(counts['POST /api/cadernos/1/secoes/10/anotacoes']).toBe(1)
+    click('Consultar antes de decidir')
+    await screen.findByText('Registro encontrado')
+    click('Usar este cadastro existente')
+    dialogClick('Usar cadastro existente', 'Usar este cadastro')
+    await screen.findByText(/optou por utilizar o registro existente/)
+    expect(counts['POST /api/cadernos/1/secoes/10/anotacoes']).toBe(1)
+    await waitFor(() =>
+      expect(btn('Abrir anotação Limites (ID 101)'))
+        .toHaveAttribute('aria-pressed', 'true'))
+  })
+
+  it('exclusão incerta consulta antes de excluir novamente', async () => {
+    let deleteAttempts = 0
+    const { counts } = setupApi({
+      intercept: ({ method, path }) => {
+        if (method === 'DELETE' && path.endsWith('/anotacoes/100')) {
+          deleteAttempts += 1
+          if (deleteAttempts === 1) return 'network'
+        }
+      },
+    })
+    await openSecao()
+    click('Abrir anotação Funções afins (ID 100)')
+    await screen.findByText(/espaços preservados/)
+    click('Excluir anotação Funções afins (ID 100)')
+    dialogClick('Excluir anotação', 'Excluir anotação')
+    await screen.findByText(/Resultado da exclusão ainda não confirmado/)
+    expect(counts['DELETE /api/cadernos/1/secoes/10/anotacoes/100']).toBe(1)
+    click('Consultar antes de decidir')
+    await screen.findByText(/ainda existe/)
+    click('Excluir novamente')
+    dialogClick('Excluir novamente', 'Excluir novamente')
+    await screen.findByText('Anotação excluída.')
+    expect(counts['DELETE /api/cadernos/1/secoes/10/anotacoes/100']).toBe(2)
   })
 })
