@@ -766,7 +766,7 @@ Gerenciamento de cadernos temáticos para registro de anotações e consolidaç�
 | `GET` | `/api/cadernos/{id}` | Obter detalhes de um caderno de estudo. |
 | `POST` | `/api/cadernos` | Cadastrar um novo caderno. |
 | `PUT` | `/api/cadernos/{id}` | Atualizar título e descrição de um caderno. |
-| `DELETE` | `/api/cadernos/{id}` | Excluir um caderno de estudo. |
+| `DELETE` | `/api/cadernos/{id}` | Excluir um caderno de estudo, removendo em cascata suas seções e anotações. |
 
 ### Campos do DTO
 
@@ -799,6 +799,146 @@ Gerenciamento de cadernos temáticos para registro de anotações e consolidaç�
 - `204 NoContent`: Caderno excluído com sucesso.
 - `400 Bad Request`: Título ausente ou fora dos limites de caracteres.
 - `404 NotFound`: Caderno não encontrado pelo `id`.
+
+### Seções do caderno
+
+Cada caderno possui seções próprias. A exclusão de uma seção remove em
+cascata todas as suas anotações.
+
+#### Rotas
+
+| Método | Caminho | Finalidade |
+|---|---|---|
+| `GET` | `/api/cadernos/{cadernoId}/secoes` | Listar as seções do caderno, ordenadas por título crescente e `id` crescente como desempate. |
+| `GET` | `/api/cadernos/{cadernoId}/secoes/{secaoId}` | Obter uma seção do caderno. |
+| `POST` | `/api/cadernos/{cadernoId}/secoes` | Criar uma seção no caderno. |
+| `PUT` | `/api/cadernos/{cadernoId}/secoes/{secaoId}` | Atualizar o título da seção. |
+| `DELETE` | `/api/cadernos/{cadernoId}/secoes/{secaoId}` | Excluir a seção e, em cascata, suas anotações. |
+
+#### Campos do DTO
+
+Criação e atualização (`CriarSecaoCadernoRequest` /
+`AtualizarSecaoCadernoRequest`):
+
+- `titulo` (`string`, obrigatório, 2 a 150 caracteres após remover os
+  espaços das extremidades; título composto apenas por espaços é inválido;
+  títulos duplicados são permitidos). Os limites contam caracteres
+  Unicode (code points): um emoji fora do BMP vale 1 caractere. O
+  caractere nulo (`\u0000`) é inválido.
+
+Resposta (`SecaoCadernoResponse`):
+
+- `id` (`int`)
+- `cadernoId` (`int`)
+- `titulo` (`string`)
+- `criadoEm` (`DateTime`, UTC)
+- `atualizadoEm` (`DateTime`, UTC; igual a `criadoEm` na criação e
+  atualizado a cada edição confirmada)
+- `quantidadeAnotacoes` (`int`, calculado pela API)
+
+#### Exemplo de Criação (`POST /api/cadernos/1/secoes`)
+
+**Requisição:**
+```json
+{
+  "titulo": "Banco de Dados"
+}
+```
+
+**Resposta (`201 Created`, com `Location: /api/cadernos/1/secoes/1`):**
+```json
+{
+  "id": 1,
+  "cadernoId": 1,
+  "titulo": "Banco de Dados",
+  "criadoEm": "2026-12-13T15:00:00Z",
+  "atualizadoEm": "2026-12-13T15:00:00Z",
+  "quantidadeAnotacoes": 0
+}
+```
+
+#### Códigos de Retorno
+
+- `200 OK`: Consulta ou atualização bem-sucedida.
+- `201 Created`: Seção criada com sucesso.
+- `204 NoContent`: Seção excluída com sucesso.
+- `400 Bad Request`: Título ausente ou fora dos limites de caracteres.
+- `404 NotFound`: Caderno inexistente, seção inexistente ou seção
+  pertencente a outro caderno (inclui exclusão concorrente do caderno
+  ou da seção durante a operação).
+
+### Anotações da seção
+
+Cada seção possui anotações com conteúdo em Markdown. O conteúdo é
+armazenado exatamente como enviado, sem remoção de espaços das
+extremidades, preservando quebras de linha e formatação.
+
+#### Rotas
+
+| Método | Caminho | Finalidade |
+|---|---|---|
+| `GET` | `/api/cadernos/{cadernoId}/secoes/{secaoId}/anotacoes` | Listar resumos das anotações da seção, ordenados por `atualizadoEm` decrescente e `id` decrescente como desempate, sem o conteúdo. |
+| `GET` | `/api/cadernos/{cadernoId}/secoes/{secaoId}/anotacoes/{anotacaoId}` | Obter uma anotação completa, com o Markdown. |
+| `POST` | `/api/cadernos/{cadernoId}/secoes/{secaoId}/anotacoes` | Criar uma anotação na seção. |
+| `PUT` | `/api/cadernos/{cadernoId}/secoes/{secaoId}/anotacoes/{anotacaoId}` | Atualizar título e conteúdo da anotação. |
+| `DELETE` | `/api/cadernos/{cadernoId}/secoes/{secaoId}/anotacoes/{anotacaoId}` | Excluir a anotação. |
+
+#### Campos do DTO
+
+Criação e atualização (`CriarAnotacaoCadernoRequest` /
+`AtualizarAnotacaoCadernoRequest`):
+
+- `titulo` (`string`, obrigatório, 2 a 150 caracteres após remover os
+  espaços das extremidades; títulos duplicados são permitidos)
+- `conteudoMarkdown` (`string`, obrigatório, 1 a 50000 caracteres, não
+  pode ser vazio nem composto apenas por espaços; o formato enviado é
+  preservado)
+
+Os limites contam caracteres Unicode (code points): um emoji fora do
+BMP vale 1 caractere, tanto no título quanto no conteúdo. O caractere
+nulo (`\u0000`) é inválido no título e no conteúdo.
+
+Resposta resumida da listagem (`AnotacaoCadernoResumoResponse`):
+`id`, `cadernoId`, `secaoCadernoId`, `titulo`, `criadoEm` e
+`atualizadoEm` — sem `conteudoMarkdown`.
+
+Resposta completa (`AnotacaoCadernoResponse`): os campos do resumo mais
+`conteudoMarkdown`. `atualizadoEm` é igual a `criadoEm` na criação e é
+atualizado a cada edição confirmada. As datas são UTC.
+
+#### Exemplo de Criação (`POST /api/cadernos/1/secoes/1/anotacoes`)
+
+**Requisição:**
+```json
+{
+  "titulo": "Normalização de dados",
+  "conteudoMarkdown": "# Normalização\n\nA normalização organiza os dados..."
+}
+```
+
+**Resposta (`201 Created`, com `Location: /api/cadernos/1/secoes/1/anotacoes/1`):**
+```json
+{
+  "id": 1,
+  "cadernoId": 1,
+  "secaoCadernoId": 1,
+  "titulo": "Normalização de dados",
+  "conteudoMarkdown": "# Normalização\n\nA normalização organiza os dados...",
+  "criadoEm": "2026-12-13T15:00:00Z",
+  "atualizadoEm": "2026-12-13T15:00:00Z"
+}
+```
+
+#### Códigos de Retorno
+
+- `200 OK`: Consulta ou atualização bem-sucedida.
+- `201 Created`: Anotação criada com sucesso.
+- `204 NoContent`: Anotação excluída com sucesso.
+- `400 Bad Request`: Título ou conteúdo ausente ou fora dos limites.
+- `404 NotFound`: Caderno ou seção inexistente, seção pertencente a outro
+  caderno, anotação inexistente ou anotação pertencente a outra seção
+  (inclui exclusão concorrente de qualquer nível da cadeia durante a
+  operação).
 
 ---
 
