@@ -10,4 +10,7 @@ public class Caderno
     public string? Descricao { get; set; }
 
     public DateTime CriadoEm { get; set; } = DateTime.UtcNow;
+
+    public ICollection<SecaoCaderno> Secoes { get; set; }
+        = new List<SecaoCaderno>();
 }

@@ -22,6 +22,10 @@ public class AppDbContext : DbContext
 
     public DbSet<Caderno> Cadernos => Set<Caderno>();
 
+    public DbSet<SecaoCaderno> SecoesCaderno => Set<SecaoCaderno>();
+
+    public DbSet<AnotacaoCaderno> AnotacoesCaderno => Set<AnotacaoCaderno>();
+
     public DbSet<Concurso> Concursos => Set<Concurso>();
 
     public DbSet<DisciplinaEdital> DisciplinasEdital => Set<DisciplinaEdital>();
@@ -218,6 +222,42 @@ public class AppDbContext : DbContext
 
             entity.Property(x => x.Descricao)
                 .HasMaxLength(1000);
+        });
+
+        modelBuilder.Entity<SecaoCaderno>(entity =>
+        {
+            entity.Property(x => x.Titulo)
+                .HasMaxLength(150)
+                .IsRequired();
+
+            entity.HasOne(x => x.Caderno)
+                .WithMany(x => x.Secoes)
+                .HasForeignKey(x => x.CadernoId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasIndex(x => new { x.CadernoId, x.Titulo });
+        });
+
+        modelBuilder.Entity<AnotacaoCaderno>(entity =>
+        {
+            entity.Property(x => x.Titulo)
+                .HasMaxLength(150)
+                .IsRequired();
+
+            entity.Property(x => x.ConteudoMarkdown)
+                .HasMaxLength(50000)
+                .IsRequired();
+
+            entity.HasOne(x => x.SecaoCaderno)
+                .WithMany(x => x.Anotacoes)
+                .HasForeignKey(x => x.SecaoCadernoId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasIndex(x => new
+            {
+                x.SecaoCadernoId,
+                x.AtualizadoEm
+            });
         });
 
         modelBuilder.Entity<Concurso>(entity =>

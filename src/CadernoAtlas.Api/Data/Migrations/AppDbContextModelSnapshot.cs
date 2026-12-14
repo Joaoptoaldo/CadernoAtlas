@@ -22,6 +22,40 @@ namespace CadernoAtlas.Api.Data.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("CadernoAtlas.Api.Models.AnotacaoCaderno", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("AtualizadoEm")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ConteudoMarkdown")
+                        .IsRequired()
+                        .HasMaxLength(50000)
+                        .HasColumnType("character varying(50000)");
+
+                    b.Property<DateTime>("CriadoEm")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("SecaoCadernoId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Titulo")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SecaoCadernoId", "AtualizadoEm");
+
+                    b.ToTable("AnotacoesCaderno");
+                });
+
             modelBuilder.Entity("CadernoAtlas.Api.Models.Caderno", b =>
                 {
                     b.Property<int>("Id")
@@ -266,6 +300,35 @@ namespace CadernoAtlas.Api.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CadernoAtlas.Api.Models.SecaoCaderno", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("AtualizadoEm")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("CadernoId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CriadoEm")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Titulo")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CadernoId", "Titulo");
+
+                    b.ToTable("SecoesCaderno");
+                });
+
             modelBuilder.Entity("CadernoAtlas.Api.Models.SessaoEstudo", b =>
                 {
                     b.Property<int>("Id")
@@ -415,6 +478,17 @@ namespace CadernoAtlas.Api.Data.Migrations
                     b.ToTable("TopicosEdital");
                 });
 
+            modelBuilder.Entity("CadernoAtlas.Api.Models.AnotacaoCaderno", b =>
+                {
+                    b.HasOne("CadernoAtlas.Api.Models.SecaoCaderno", "SecaoCaderno")
+                        .WithMany("Anotacoes")
+                        .HasForeignKey("SecaoCadernoId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("SecaoCaderno");
+                });
+
             modelBuilder.Entity("CadernoAtlas.Api.Models.ConcursoOrigemExterna", b =>
                 {
                     b.HasOne("CadernoAtlas.Api.Models.Concurso", "Concurso")
@@ -435,6 +509,17 @@ namespace CadernoAtlas.Api.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Concurso");
+                });
+
+            modelBuilder.Entity("CadernoAtlas.Api.Models.SecaoCaderno", b =>
+                {
+                    b.HasOne("CadernoAtlas.Api.Models.Caderno", "Caderno")
+                        .WithMany("Secoes")
+                        .HasForeignKey("CadernoId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Caderno");
                 });
 
             modelBuilder.Entity("CadernoAtlas.Api.Models.SessaoEstudo", b =>
@@ -483,6 +568,11 @@ namespace CadernoAtlas.Api.Data.Migrations
                     b.Navigation("TopicoPai");
                 });
 
+            modelBuilder.Entity("CadernoAtlas.Api.Models.Caderno", b =>
+                {
+                    b.Navigation("Secoes");
+                });
+
             modelBuilder.Entity("CadernoAtlas.Api.Models.Concurso", b =>
                 {
                     b.Navigation("Disciplinas");
@@ -498,6 +588,11 @@ namespace CadernoAtlas.Api.Data.Migrations
             modelBuilder.Entity("CadernoAtlas.Api.Models.DisciplinaEdital", b =>
                 {
                     b.Navigation("Topicos");
+                });
+
+            modelBuilder.Entity("CadernoAtlas.Api.Models.SecaoCaderno", b =>
+                {
+                    b.Navigation("Anotacoes");
                 });
 
             modelBuilder.Entity("CadernoAtlas.Api.Models.TopicoEdital", b =>
