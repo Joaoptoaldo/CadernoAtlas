@@ -19,3 +19,37 @@ export type CadernoUncertainDecision =
   | 'reapply'
   | 'keep-notebook'
   | 'delete-again'
+
+export interface SecaoCaderno {
+  id: number
+  cadernoId: number
+  titulo: string
+  criadoEm: string
+  atualizadoEm: string
+  quantidadeAnotacoes: number
+}
+
+export interface SecaoCadernoRequest {
+  titulo: string
+}
+
+export interface AnotacaoCadernoResumo {
+  id: number
+  cadernoId: number
+  secaoCadernoId: number
+  titulo: string
+  criadoEm: string
+  atualizadoEm: string
+}
+
+export interface AnotacaoCaderno extends AnotacaoCadernoResumo {
+  conteudoMarkdown: string
+}
+
+export type SecaoUncertainDecision =
+  | 'accept-match'
+  | 'stop-tracking'
+  | 'keep-current'
+  | 'reapply'
+  | 'keep-section'
+  | 'delete-again'
