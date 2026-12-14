@@ -4,6 +4,7 @@ import type {
   AnotacaoCadernoRequest,
   AnotacaoUncertainDecision,
 } from './cadernoTypes'
+import AnotacaoEditorVisual from './AnotacaoEditorVisual'
 import {
   anotacaoUncertainReloadWarning,
   isDotNetWhitespaceOnly,
@@ -28,6 +29,41 @@ export type AnotacaoFormProps =
       initialValue: Pick<AnotacaoCaderno, 'titulo' | 'conteudoMarkdown'>
     })
 
+// Construções que o editor visual não preserva ao regenerar o
+// Markdown após uma edição: nota de rodapé vira link/texto
+// escapado, entidade HTML nomeada vira texto literal, subscrito
+// com ~ único vira tachado e imagem dentro de link perde o link
+// (a imagem em si é preservada). O formulário avisa antes da
+// edição; no modo Markdown o conteúdo continua exato. Código em
+// linha e bloco de código são ignorados, pois neles nada é
+// convertido.
+function detectarConstrucoesSemSuporteVisual(
+  conteudoMarkdown: string,
+): string[] {
+  const semCodigo = conteudoMarkdown
+    .replace(/```[\s\S]*?(?:```|$)/g, ' ')
+    .replace(/~~~[\s\S]*?(?:~~~|$)/g, ' ')
+    .replace(/`[^`\n]*`/g, ' ')
+  const construcoes: string[] = []
+  if (/\[\^[^\]\s][^\]]*\]/.test(semCodigo)) {
+    construcoes.push('nota de rodapé')
+  }
+  const entidades = semCodigo.matchAll(/&([a-zA-Z][a-zA-Z0-9]+);/g)
+  for (const entidade of entidades) {
+    // &amp;, &lt;, &gt; e &quot; regeneram equivalentes.
+    if (!['amp', 'lt', 'gt', 'quot'].includes(entidade[1])) {
+      construcoes.push('entidade HTML (como &copy;)')
+      break
+    }
+  }
+  if (/(^|[^~])~([^~\s]+)~(?![~])/.test(semCodigo)) {
+    construcoes.push('subscrito com ~ (como H~2~O)')
+  }
+  if (/\[\s*!\[[\s\S]*?\]\s*(?:\([^)]*\)|\[[^\]]*\])\s*\]\s*(?:\(|\[)/.test(semCodigo)) {
+    construcoes.push('imagem dentro de link')
+  }
+  return construcoes
+}
 interface FieldErrors {
   titulo: string | null
   conteudoMarkdown: string | null
@@ -88,6 +124,8 @@ export default function AnotacaoForm(props: AnotacaoFormProps) {
   })
   const [error, setError] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [viewMode, setViewMode] = useState<'visual' | 'markdown'>('visual')
+  const [conversionError, setConversionError] = useState(false)
   const submissionInProgressRef = useRef(false)
 
   // Rascunho: título comparado após trim (como no envio) e conteúdo
@@ -152,8 +190,8 @@ export default function AnotacaoForm(props: AnotacaoFormProps) {
           </h3>
           <p className="panel-description">
             {mode === 'create'
-              ? 'Informe o título e o conteúdo em Markdown da nova anotação.'
-              : 'Atualize o título e o conteúdo em Markdown da anotação.'}
+              ? 'Informe o título e o conteúdo da nova anotação.'
+              : 'Atualize o título e o conteúdo da anotação.'}
           </p>
         </div>
       </div>
@@ -221,7 +259,75 @@ export default function AnotacaoForm(props: AnotacaoFormProps) {
             >
               Conteúdo em Markdown
             </label>
+            <div
+              className="study-notebooks-markdown-toggle"
+              role="group"
+              aria-label="Modo de edição do conteúdo"
+            >
+              <button
+                className="button button-secondary"
+                type="button"
+                aria-pressed={viewMode === 'visual'}
+                aria-label="Editor visual do conteúdo"
+                onClick={() => setViewMode('visual')}
+              >
+                Editor visual
+              </button>
+              <button
+                className="button button-secondary"
+                type="button"
+                aria-pressed={viewMode === 'markdown'}
+                aria-label="Editar Markdown diretamente"
+                onClick={() => setViewMode('markdown')}
+              >
+                Markdown
+              </button>
+            </div>
+            {viewMode === 'visual' &&
+              detectarConstrucoesSemSuporteVisual(conteudoMarkdown)
+                .length > 0 && (
+                <p
+                  className="study-notebooks-conversion-warning"
+                  role="note"
+                >
+                  Este conteúdo usa{' '}
+                  {detectarConstrucoesSemSuporteVisual(
+                    conteudoMarkdown,
+                  ).join(', ')}
+                  , que o editor visual não preserva: editar aqui
+                  altera essas construções no Markdown salvo. Para
+                  mantê-las exatamente, edite no modo Markdown;
+                  alternar de modo sem editar não altera nada.
+                </p>
+              )}
+            {conversionError && (
+              <p className="form-error" role="alert">
+                Não foi possível converter o conteúdo para o editor
+                visual. O Markdown original foi mantido e pode ser
+                editado no modo Markdown.
+              </p>
+            )}
+            <div hidden={viewMode !== 'visual'}>
+              <AnotacaoEditorVisual
+                conteudoMarkdown={conteudoMarkdown}
+                active={viewMode === 'visual'}
+                disabled={controlsDisabled}
+                onChange={(markdown) => {
+                  setConteudoMarkdown(markdown)
+                  setFieldErrors((previous) => ({
+                    ...previous,
+                    conteudoMarkdown: null,
+                  }))
+                  setError(null)
+                }}
+                onConversionError={() => {
+                  setConversionError(true)
+                  setViewMode('markdown')
+                }}
+              />
+            </div>
             <textarea
+              hidden={viewMode !== 'markdown'}
               id="study-notebooks-note-content"
               name="conteudoMarkdown"
               className={`form-control study-notebooks-note-editor${
@@ -260,8 +366,8 @@ export default function AnotacaoForm(props: AnotacaoFormProps) {
                 className="study-notebooks-hint"
               >
                 {[...conteudoMarkdown].length} de 50.000 caracteres. O
-                conteúdo é salvo exatamente como digitado, sem
-                pré-visualização formatada nesta entrega.
+                conteúdo é salvo em Markdown; alterne para Markdown
+                para editar a sintaxe diretamente.
               </span>
             )}
           </div>

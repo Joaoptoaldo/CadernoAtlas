@@ -6,6 +6,7 @@ import EmptyState from '../../components/ui/EmptyState'
 import StatusMessage from '../../components/ui/StatusMessage'
 import { isMutationSyncError } from '../shared/mutationOutcome'
 import AnotacaoForm from './AnotacaoForm'
+import AnotacaoMarkdown from './AnotacaoMarkdown'
 import SecaoForm from './SecaoForm'
 import type {
   AnotacaoCaderno,
@@ -1284,9 +1285,9 @@ export default function CadernoConteudoWorkspace({
               <p className="study-notebooks-card-date">
                 Atualizada em {formatDateTime(detalhe.state.data.atualizadoEm)}
               </p>
-              <pre className="study-notebooks-note-content">
-                {detalhe.state.data.conteudoMarkdown}
-              </pre>
+              <AnotacaoMarkdown
+                conteudoMarkdown={detalhe.state.data.conteudoMarkdown}
+              />
               <div className="study-notebooks-actions">
                 <button
                   className="button button-secondary"
