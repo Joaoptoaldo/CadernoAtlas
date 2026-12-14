@@ -73,8 +73,10 @@ resultado incerto na interface.
   `/api/cadernos/{cadernoId}/secoes` e
   `/api/cadernos/{cadernoId}/secoes/{secaoId}/anotacoes`, exclusão em
   cascata e contratos em [docs/endpoints.md](docs/endpoints.md). A Web
-  ainda não expõe esse conteúdo: o workspace de seções/anotações e o
-  editor Markdown são as próximas entregas. Não há anexos nem vínculo
+  expõe esse conteúdo no workspace da seção de cadernos: gestão de
+  seções e consulta de anotações em modo de leitura, com o Markdown
+  original preservado. Criação, edição e exclusão de anotações e o
+  editor Markdown são a próxima entrega. Não há anexos nem vínculo
   com concursos, disciplinas ou tópicos.
 
 ## Arquitetura

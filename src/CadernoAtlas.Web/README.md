@@ -128,17 +128,28 @@ sessões planejadas da semana e da distribuição por demanda.
   encerra, sem cancelar a requisição original), e as decisões de usar os
   dados atuais, reaplicar alterações, manter o caderno ou excluir
   novamente exigem nova consulta antes de executar.
-- Na interface atual o caderno tem somente título e descrição. A API
-  já oferece seções e anotações em Markdown nesta branch (ainda não
-  integrada à `main`), mas a Web ainda não as expõe: o workspace de
-  conteúdo e o editor Markdown são entregas pendentes. Não há anexos,
-  pastas, tags nem vínculo com concursos, disciplinas ou tópicos, e os
-  registros não são separados por usuário.
+- Cada caderno oferece a ação **Abrir conteúdo**, que abre o workspace
+  dentro da própria seção (sem nova opção de navegação nem URLs
+  próprias): seções do caderno com cadastro, renomeação e exclusão com
+  confirmação explicando a cascata sobre as anotações, usando a
+  `quantidadeAnotacoes` retornada pela API. Ao selecionar uma seção, a
+  Web lista os resumos das anotações e, ao selecionar uma anotação,
+  consulta o detalhe sob demanda e apresenta o conteúdo Markdown
+  original em modo de leitura, preservando quebras de linha e espaços.
+  Voltar à listagem preserva a seleção e o acompanhamento de operações
+  incertas de seção, que seguem o mesmo padrão dos cadernos: nunca são
+  repetidas automaticamente e exigem consulta e decisão explícita. A
+  confirmação de exclusão do caderno avisa que seções e anotações
+  também serão removidas. Criação, edição e exclusão de anotações e o
+  editor Markdown são a próxima entrega; não há anexos, pastas, tags
+  nem vínculo com concursos, disciplinas ou tópicos, e os registros
+  não são separados por usuário.
 
 ### O que ainda não existe na Web
 
-- Workspace de conteúdo interno dos cadernos (seções, anotações e
-  editor Markdown), embora a API já ofereça os contratos nesta branch.
+- Criação, edição e exclusão de anotações e o editor Markdown com
+  pré-visualização formatada; nesta entrega as anotações são somente
+  leitura no workspace de conteúdo.
 - Edição e exclusão de disponibilidades e exclusão de demandas.
 - Login e contas de usuário: a interface funciona sem autenticação.
 - URLs por seção: sem roteador, não há endereços próprios nem links diretos

@@ -12,7 +12,7 @@ const tituloLabel = 'Título do caderno de estudo'; const descricaoLabel = 'Desc
 const ok = () => mockResolvedValue(undefined); function renderPanel(props = {}) {
   cleanup(); const all = { state: { status: 'success', data: [caderno, semDescricao], error: null },
     onRetry: vi.fn(), formMode: null, editingCaderno: null, mutationState: { status: 'idle' },
-    isSubmitting: false, isReconciling: false, onStartCreate: vi.fn(), onStartEdit: vi.fn(),
+    isSubmitting: false, isReconciling: false, onStartCreate: vi.fn(), onStartEdit: vi.fn(), onOpenContent: vi.fn(),
     onDelete: ok(), onSubmit: ok(), onCancelForm: vi.fn(), onReconcile: ok(), onDecision: ok(),
     ...props }; render(<CadernosPanel {...all} />); return all
 } function renderForm(props = {}) {
@@ -28,8 +28,17 @@ describe('CadernosPanel — listagem e estados', () => {
   it('exclusão exige confirmação com título; cancelar não exclui', async () => {
     const props = renderPanel(); click('Excluir caderno Matemática (ID 1)')
     expect(role('dialog', 'Excluir caderno de estudo')).toHaveTextContent(/“Matemática”/)
+    expect(role('dialog', 'Excluir caderno de estudo')).toHaveTextContent(/Todas as seções e anotações deste caderno também serão excluídas/)
     dialogClick('Excluir caderno de estudo', 'Cancelar'); expectNotCalled(props.onDelete)
     await waitFor(() => expect(queryRole('dialog', 'Excluir caderno de estudo')).not.toBeInTheDocument())
+  })
+  it('caderno travado por operação de seção: abrir outro e editar/excluir o aberto desabilitados (B1)', () => {
+    renderPanel({ lockedCadernoId: 1 })
+    expectBtnDisabled('Abrir conteúdo do caderno História (ID 2)')
+    expectBtnDisabled('Editar caderno Matemática (ID 1)')
+    expectBtnDisabled('Excluir caderno Matemática (ID 1)')
+    expect(buttons('Editar caderno História (ID 2)')[0]).toBeEnabled()
+    expect(buttons('Abrir conteúdo do caderno Matemática (ID 1)')[0]).toBeEnabled()
   })
   it('sync-failed oferece atualizar lista sem repetir a operação', () => {
     const props = renderPanel({ state: { status: 'error', data: [caderno], error: 'Lista indisponível.' },
