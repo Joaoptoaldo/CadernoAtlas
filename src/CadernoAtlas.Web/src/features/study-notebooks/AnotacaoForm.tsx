@@ -34,16 +34,79 @@ export type AnotacaoFormProps =
 // escapado, entidade HTML nomeada vira texto literal, subscrito
 // com ~ único vira tachado e imagem dentro de link perde o link
 // (a imagem em si é preservada). O formulário avisa antes da
-// edição; no modo Markdown o conteúdo continua exato. Código em
-// linha e bloco de código são ignorados, pois neles nada é
+// edição; no modo Markdown o conteúdo continua exato. HTML
+// arbitrário também não é preservado e, nesse caso, a edição
+// visual é bloqueada (detectarHtmlSemSuporteVisual), para nunca
+// descartar o conteúdo silenciosamente. Código em linha, bloco
+// cercado e bloco indentado são ignorados, pois neles nada é
 // convertido.
+// Bloco indentado só é código quando o Markdown o trata como
+// código: no início do documento ou após linha em branco, fora de
+// continuação de parágrafo, lista ou citação. Linha indentada em
+// continuação é conteúdo comum (HTML ali seria descartado ao
+// regenerar), então ela permanece para a detecção. Na dúvida, a
+// linha permanece: bloquear sem necessidade não perde conteúdo.
+function removerBlocosIndentados(texto: string): string {
+  const linhas = texto.split('\n')
+  let emCodigoIndentado = false
+  let emContinuacaoListaCitacao = false
+  let ultimoConteudo: string | null = null
+  let houveLinhaEmBranco = true
+  return linhas
+    .map((linha) => {
+      if (!linha.trim()) {
+        houveLinhaEmBranco = true
+        return linha
+      }
+      if (!/^(?: {4}|\t)/.test(linha)) {
+        emCodigoIndentado = false
+        emContinuacaoListaCitacao = false
+        ultimoConteudo = linha
+        houveLinhaEmBranco = false
+        return linha
+      }
+      const contextoListaCitacao =
+        emContinuacaoListaCitacao ||
+        (ultimoConteudo !== null &&
+          /^\s*(?:>|[-*+]\s|\d{1,9}[.)]\s)/.test(ultimoConteudo))
+      const ehCodigo =
+        emCodigoIndentado ||
+        (!contextoListaCitacao &&
+          (ultimoConteudo === null || houveLinhaEmBranco))
+      houveLinhaEmBranco = false
+      if (ehCodigo) {
+        emCodigoIndentado = true
+        ultimoConteudo = linha
+        return ' '
+      }
+      emCodigoIndentado = false
+      emContinuacaoListaCitacao = contextoListaCitacao
+      ultimoConteudo = linha
+      return linha
+    })
+    .join('\n')
+}
+
+function removerCodigoMarkdown(conteudoMarkdown: string): string {
+  // Preserva as quebras de linha dos blocos cercados para a
+  // detecção de bloco indentado enxergar o contexto das linhas.
+  const semCercado = conteudoMarkdown
+    .replace(/```[\s\S]*?(?:```|$)/g, (bloco) =>
+      '\n'.repeat((bloco.match(/\n/g) ?? []).length),
+    )
+    .replace(/~~~[\s\S]*?(?:~~~|$)/g, (bloco) =>
+      '\n'.repeat((bloco.match(/\n/g) ?? []).length),
+    )
+  return removerBlocosIndentados(semCercado).replace(
+    /(`+)[\s\S]*?\1/g,
+    ' ',
+  )
+}
+
 function detectarConstrucoesSemSuporteVisual(
   conteudoMarkdown: string,
 ): string[] {
-  const semCodigo = conteudoMarkdown
-    .replace(/```[\s\S]*?(?:```|$)/g, ' ')
-    .replace(/~~~[\s\S]*?(?:~~~|$)/g, ' ')
-    .replace(/`[^`\n]*`/g, ' ')
+  const semCodigo = removerCodigoMarkdown(conteudoMarkdown)
   const construcoes: string[] = []
   if (/\[\^[^\]\s][^\]]*\]/.test(semCodigo)) {
     construcoes.push('nota de rodapé')
@@ -64,6 +127,23 @@ function detectarConstrucoesSemSuporteVisual(
   }
   return construcoes
 }
+
+// HTML inline ou em bloco fora de código. Só nomes de elementos
+// HTML conhecidos (ou elementos personalizados com hífen) contam,
+// para não bloquear comparações matemáticas (a < b), autolinks
+// (<https://...>) nem e-mails (<nome@exemplo.com>); tag escapada
+// (\<div>) também não conta.
+const ELEMENTOS_HTML =
+  'a|abbr|address|area|article|aside|audio|b|base|bdi|bdo|blockquote|body|br|button|canvas|caption|cite|code|col|colgroup|data|datalist|dd|del|details|dfn|dialog|div|dl|dt|em|embed|fieldset|figcaption|figure|footer|form|h[1-6]|head|header|hgroup|hr|html|i|iframe|img|input|ins|kbd|label|legend|li|link|main|map|mark|math|menu|meta|meter|nav|noscript|object|ol|optgroup|option|output|p|path|picture|pre|progress|q|rp|rt|ruby|s|samp|script|search|section|select|slot|small|source|span|strong|style|sub|summary|sup|svg|table|tbody|td|template|textarea|tfoot|th|thead|time|title|tr|track|u|ul|var|video|wbr'
+const HTML_SEM_SUPORTE = new RegExp(
+  `(?<!\\\\)<(?:!--|!doctype\\s|!\\[cdata\\[|\\?|/?(?:${ELEMENTOS_HTML}|[a-z][a-z0-9]*-[a-z0-9-]+)(?:\\s[^<>]*)?/?>)`,
+  'i',
+)
+
+function detectarHtmlSemSuporteVisual(conteudoMarkdown: string): boolean {
+  return HTML_SEM_SUPORTE.test(removerCodigoMarkdown(conteudoMarkdown))
+}
+
 interface FieldErrors {
   titulo: string | null
   conteudoMarkdown: string | null
@@ -126,6 +206,15 @@ export default function AnotacaoForm(props: AnotacaoFormProps) {
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [viewMode, setViewMode] = useState<'visual' | 'markdown'>('visual')
   const [conversionError, setConversionError] = useState(false)
+  // Falha ao serializar a edição visual para Markdown: o rascunho
+  // continua no editor visual, mas o estado do formulário ainda
+  // tem o conteúdo anterior. Salvar fica bloqueado até recuperar
+  // (tentar serializar de novo) ou descartar a edição visual.
+  const [serializationError, setSerializationError] = useState(false)
+  const [recoveryAction, setRecoveryAction] = useState<{
+    type: 'retry' | 'discard'
+    token: number
+  } | null>(null)
   const submissionInProgressRef = useRef(false)
 
   // Rascunho: título comparado após trim (como no envio) e conteúdo
@@ -135,7 +224,8 @@ export default function AnotacaoForm(props: AnotacaoFormProps) {
     mode === 'edit' ? props.initialValue.conteudoMarkdown : ''
   const dirty =
     trimDotNetWhitespace(titulo) !== trimDotNetWhitespace(initialTitulo) ||
-    conteudoMarkdown !== initialConteudo
+    conteudoMarkdown !== initialConteudo ||
+    serializationError
 
   useEffect(() => {
     onDirtyChange(dirty)
@@ -151,12 +241,23 @@ export default function AnotacaoForm(props: AnotacaoFormProps) {
   const outcomeUnknown =
     mutationState.status === 'uncertain' && mutationState.mode === mode
   const controlsDisabled = isSubmitting || isReconciling || outcomeUnknown
+  // HTML arbitrário não é preservado pelo editor visual: a edição
+  // visual fica bloqueada e o conteúdo só é editado no modo
+  // Markdown, onde o original é mantido exatamente. Salvar sem
+  // tocar continua enviando o Markdown original.
+  const htmlSemSuporte = detectarHtmlSemSuporteVisual(conteudoMarkdown)
+  const effectiveViewMode = htmlSemSuporte ? 'markdown' : viewMode
 
   async function handleSubmit(
     event: FormEvent<HTMLFormElement>,
   ): Promise<void> {
     event.preventDefault()
-    if (submissionInProgressRef.current || controlsDisabled) return
+    if (
+      submissionInProgressRef.current ||
+      controlsDisabled ||
+      serializationError
+    )
+      return
 
     const errors = validate(titulo, conteudoMarkdown)
     setFieldErrors(errors)
@@ -257,7 +358,9 @@ export default function AnotacaoForm(props: AnotacaoFormProps) {
               className="form-label"
               htmlFor="study-notebooks-note-content"
             >
-              Conteúdo em Markdown
+              {effectiveViewMode === 'visual'
+                ? 'Conteúdo da anotação'
+                : 'Conteúdo em Markdown'}
             </label>
             <div
               className="study-notebooks-markdown-toggle"
@@ -267,23 +370,54 @@ export default function AnotacaoForm(props: AnotacaoFormProps) {
               <button
                 className="button button-secondary"
                 type="button"
-                aria-pressed={viewMode === 'visual'}
+                aria-pressed={effectiveViewMode === 'visual'}
                 aria-label="Editor visual do conteúdo"
-                onClick={() => setViewMode('visual')}
+                disabled={htmlSemSuporte || serializationError}
+                aria-describedby={
+                  htmlSemSuporte
+                    ? 'study-notebooks-html-warning'
+                    : serializationError
+                      ? 'study-notebooks-serialization-error'
+                      : undefined
+                }
+                onClick={() => {
+                  if (!serializationError) setViewMode('visual')
+                }}
               >
                 Editor visual
               </button>
               <button
                 className="button button-secondary"
                 type="button"
-                aria-pressed={viewMode === 'markdown'}
+                aria-pressed={effectiveViewMode === 'markdown'}
                 aria-label="Editar Markdown diretamente"
-                onClick={() => setViewMode('markdown')}
+                disabled={serializationError}
+                aria-describedby={
+                  serializationError
+                    ? 'study-notebooks-serialization-error'
+                    : undefined
+                }
+                onClick={() => {
+                  if (!serializationError) setViewMode('markdown')
+                }}
               >
                 Markdown
               </button>
             </div>
-            {viewMode === 'visual' &&
+            {htmlSemSuporte && (
+              <p
+                id="study-notebooks-html-warning"
+                className="study-notebooks-conversion-warning"
+                role="note"
+              >
+                Este conteúdo usa HTML arbitrário, que o editor
+                visual não preserva. Para não descartar esse
+                conteúdo, a edição visual está bloqueada nesta
+                anotação: edite no modo Markdown, onde o original
+                é mantido exatamente.
+              </p>
+            )}
+            {effectiveViewMode === 'visual' &&
               detectarConstrucoesSemSuporteVisual(conteudoMarkdown)
                 .length > 0 && (
                 <p
@@ -307,13 +441,63 @@ export default function AnotacaoForm(props: AnotacaoFormProps) {
                 editado no modo Markdown.
               </p>
             )}
-            <div hidden={viewMode !== 'visual'}>
+            {serializationError && (
+              <div
+                id="study-notebooks-serialization-error"
+                className="study-notebooks-uncertain"
+                role="alert"
+              >
+                <strong>
+                  Não foi possível converter a edição visual para
+                  Markdown
+                </strong>
+                <p>
+                  A última edição continua no editor visual, mas
+                  ainda não foi incorporada ao conteúdo da anotação,
+                  por isso salvar e trocar de modo estão bloqueados
+                  para não gravar o conteúdo anterior nem descartar
+                  o rascunho. Tente converter novamente ou descarte
+                  a edição visual para voltar ao Markdown anterior,
+                  que continua preservado. Cancelar também continua
+                  possível.
+                </p>
+                <div className="study-notebooks-actions">
+                  <button
+                    className="button button-primary"
+                    type="button"
+                    onClick={() =>
+                      setRecoveryAction((previous) => ({
+                        type: 'retry',
+                        token: (previous?.token ?? 0) + 1,
+                      }))
+                    }
+                  >
+                    Tentar converter novamente
+                  </button>
+                  <button
+                    className="button button-secondary"
+                    type="button"
+                    onClick={() =>
+                      setRecoveryAction((previous) => ({
+                        type: 'discard',
+                        token: (previous?.token ?? 0) + 1,
+                      }))
+                    }
+                  >
+                    Descartar edição visual
+                  </button>
+                </div>
+              </div>
+            )}
+            <div hidden={effectiveViewMode !== 'visual'}>
               <AnotacaoEditorVisual
                 conteudoMarkdown={conteudoMarkdown}
-                active={viewMode === 'visual'}
-                disabled={controlsDisabled}
+                active={effectiveViewMode === 'visual'}
+                disabled={controlsDisabled || htmlSemSuporte}
+                recoveryAction={recoveryAction}
                 onChange={(markdown) => {
                   setConteudoMarkdown(markdown)
+                  setSerializationError(false)
                   setFieldErrors((previous) => ({
                     ...previous,
                     conteudoMarkdown: null,
@@ -324,10 +508,14 @@ export default function AnotacaoForm(props: AnotacaoFormProps) {
                   setConversionError(true)
                   setViewMode('markdown')
                 }}
+                onSerializationError={() => setSerializationError(true)}
+                onSerializationRecovered={() =>
+                  setSerializationError(false)
+                }
               />
             </div>
             <textarea
-              hidden={viewMode !== 'markdown'}
+              hidden={effectiveViewMode !== 'markdown'}
               id="study-notebooks-note-content"
               name="conteudoMarkdown"
               className={`form-control study-notebooks-note-editor${
@@ -337,13 +525,17 @@ export default function AnotacaoForm(props: AnotacaoFormProps) {
               required
               rows={14}
               spellCheck={false}
+              disabled={serializationError}
               aria-invalid={Boolean(fieldErrors.conteudoMarkdown)}
               aria-describedby={
-                fieldErrors.conteudoMarkdown
-                  ? 'study-notebooks-note-content-error'
-                  : 'study-notebooks-note-content-hint'
+                serializationError
+                  ? 'study-notebooks-serialization-error'
+                  : fieldErrors.conteudoMarkdown
+                    ? 'study-notebooks-note-content-error'
+                    : 'study-notebooks-note-content-hint'
               }
               onChange={(event) => {
+                if (serializationError) return
                 setConteudoMarkdown(event.target.value)
                 setFieldErrors((previous) => ({
                   ...previous,
@@ -488,7 +680,7 @@ export default function AnotacaoForm(props: AnotacaoFormProps) {
           <button
             className="button button-primary"
             type="submit"
-            disabled={controlsDisabled}
+            disabled={controlsDisabled || serializationError}
           >
             {isSubmitting
               ? 'Salvando…'

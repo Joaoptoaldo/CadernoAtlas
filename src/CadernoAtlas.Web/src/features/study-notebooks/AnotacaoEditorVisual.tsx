@@ -83,8 +83,15 @@ interface AnotacaoEditorVisualProps {
   conteudoMarkdown: string
   active: boolean
   disabled: boolean
+  
+  // Recuperação de falha de serialização pedida pelo formulário:
+  // 'retry' tenta serializar o rascunho visual de novo; 'discard'
+  // restaura o documento a partir do Markdown anterior.
+  recoveryAction?: { type: 'retry' | 'discard'; token: number } | null
   onChange: (conteudoMarkdown: string) => void
   onConversionError: () => void
+  onSerializationError?: () => void
+  onSerializationRecovered?: () => void
 }
 
 function ToolbarButton({
@@ -120,15 +127,27 @@ export default function AnotacaoEditorVisual({
   conteudoMarkdown,
   active,
   disabled,
+  recoveryAction,
   onChange,
   onConversionError,
+  onSerializationError,
+  onSerializationRecovered,
 }: AnotacaoEditorVisualProps) {
   const onChangeRef = useRef(onChange)
   const onErrorRef = useRef(onConversionError)
+  const onSerializationErrorRef = useRef(onSerializationError)
+  const onSerializationRecoveredRef = useRef(onSerializationRecovered)
   useEffect(() => {
     onChangeRef.current = onChange
     onErrorRef.current = onConversionError
-  }, [onChange, onConversionError])
+    onSerializationErrorRef.current = onSerializationError
+    onSerializationRecoveredRef.current = onSerializationRecovered
+  }, [
+    onChange,
+    onConversionError,
+    onSerializationError,
+    onSerializationRecovered,
+  ])
   const [initialContent] = useState(conteudoMarkdown)
 
   const editor = useEditor({
@@ -162,7 +181,15 @@ export default function AnotacaoEditorVisual({
       try {
         onChangeRef.current(current.getMarkdown())
       } catch {
-        onErrorRef.current()
+        // O rascunho continua no documento visual; quem chama
+        // bloqueia o salvamento até recuperar, para não gravar o
+        // conteúdo anterior nem descartar a edição em silêncio.
+        // Sem o tratador específico, mantém o erro de conversão.
+        if (onSerializationErrorRef.current) {
+          onSerializationErrorRef.current()
+        } else {
+          onErrorRef.current()
+        }
       }
     },
   })
@@ -200,6 +227,37 @@ export default function AnotacaoEditorVisual({
       onErrorRef.current()
     }
   }, [editor, active, conteudoMarkdown])
+
+  // Recuperação de falha de serialização, sem requisição à API:
+  // 'retry' serializa o rascunho visual atual; 'discard' restaura
+  // o documento do Markdown anterior e limpa o histórico, como
+  // na sincronização entre modos.
+  const lastRecoveryTokenRef = useRef(0)
+  useEffect(() => {
+    if (!editor || !recoveryAction) return
+    if (recoveryAction.token === lastRecoveryTokenRef.current) return
+    lastRecoveryTokenRef.current = recoveryAction.token
+    if (recoveryAction.type === 'retry') {
+      try {
+        onChangeRef.current(editor.getMarkdown())
+        onSerializationRecoveredRef.current?.()
+      } catch {
+        onSerializationErrorRef.current?.()
+      }
+      return
+    }
+    try {
+      editor.commands.setContent(conteudoMarkdown, {
+        contentType: 'markdown',
+        emitUpdate: false,
+      })
+      const { doc, schema, plugins } = editor.state
+      editor.view.updateState(EditorState.create({ doc, schema, plugins }))
+      onSerializationRecoveredRef.current?.()
+    } catch {
+      onSerializationErrorRef.current?.()
+    }
+  }, [editor, recoveryAction, conteudoMarkdown])
 
   // A toolbar reflete cursor/seleção mesmo sem digitar: o seletor
   // re-renderiza só quando algum estado exibido muda.
