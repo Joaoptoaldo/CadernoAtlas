@@ -1,6 +1,8 @@
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import CadernosPage from '../../../src/CadernoAtlas.Web/src/pages/CadernosPage'
+import AnotacaoMarkdown from '../../../src/CadernoAtlas.Web/src/features/study-notebooks/AnotacaoMarkdown'
 import { btn, click, dialogClick, expectNoText, expectText, gate, set as change } from '../helpers/ui.js'
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
@@ -145,8 +147,9 @@ describe('workspace de conteúdo dos cadernos (página e hooks reais)', () => {
     await screen.findByText('Funções afins')
     expect(counts['GET /api/cadernos/1/secoes/10/anotacoes/100']).toBeUndefined()
     click('Abrir anotação Funções afins (ID 100)')
-    const content = await screen.findByText(/espaços preservados/)
-    expect(content.textContent).toContain('# Funções afins\n\n  espaços preservados')
+    // Leitura formatada: o título Markdown vira heading, sem o '#'.
+    await screen.findByRole('heading', { name: 'Funções afins', level: 1 })
+    await screen.findByText(/espaços preservados/)
     click('Voltar aos cadernos')
     await screen.findByRole('heading', { name: 'Cadernos cadastrados' })
     click('Abrir conteúdo do caderno Matemática (ID 1)')
@@ -657,7 +660,7 @@ describe('anotações e editor Markdown (Entrega 3)', () => {
     change('Conteúdo em Markdown', '# Novo\n\n  mantém espaços  ')
     click('Salvar alterações')
     await screen.findByText('Anotação atualizada.')
-    await screen.findByText(/mantém espaços/)
+    expect((await screen.findAllByText(/mantém espaços/)).length).toBeGreaterThan(0)
     expect(counts['PUT /api/cadernos/1/secoes/10/anotacoes/100']).toBe(1)
     click('Excluir anotação Funções afins (ID 100)')
     dialogClick('Excluir anotação', 'Excluir anotação')
@@ -822,5 +825,367 @@ describe('anotações e editor Markdown (Entrega 3)', () => {
     await screen.findByText('Anotação cadastrada.')
     expect(bodies).toEqual([{ titulo: '\uFEFFLimites',
       conteudoMarkdown: '\uFEFF  # Limites\n\n\tcódigo  \n' }])
+  })
+})
+
+describe('pré-visualização Markdown das anotações', () => {
+  it('renderiza títulos, ênfases, listas, tarefas, tabela, código e links', () => {
+    const { container } = render(<AnotacaoMarkdown conteudoMarkdown={[
+      '# Título', '', 'Texto com **negrito** e *itálico*.', '',
+      '- item um', '- [x] tarefa feita', '- [ ] tarefa pendente', '',
+      '1. primeiro', '2. segundo', '', '> citação', '',
+      '| Coluna | Valor |', '| --- | --- |', '| a | 1 |', '',
+      '```js', 'const x = 1', '```', '',
+      '[site](https://example.com) e `codigo`',
+    ].join('\n')} />)
+    expect(screen.getByRole('heading', { name: 'Título', level: 1 })).toBeTruthy()
+    expect(container.querySelector('strong')?.textContent).toBe('negrito')
+    expect(container.querySelector('em')?.textContent).toBe('itálico')
+    expect(screen.getByText('item um')).toBeTruthy()
+    const tarefas = container.querySelectorAll('input[type="checkbox"]')
+    expect(tarefas).toHaveLength(2)
+    expect(tarefas[0].checked).toBe(true)
+    expect(tarefas[1].checked).toBe(false)
+    expect(screen.getByText('primeiro')).toBeTruthy()
+    expect(container.querySelector('blockquote')?.textContent).toContain('citação')
+    expect(screen.getByRole('table')).toBeTruthy()
+    expect(screen.getByText('Coluna')).toBeTruthy()
+    expect(container.querySelector('pre code')?.textContent).toContain('const x = 1')
+    const link = screen.getByRole('link', { name: 'site' })
+    expect(link).toHaveAttribute('href', 'https://example.com')
+    expect(link).toHaveAttribute('target', '_blank')
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+  })
+
+  it('não interpreta HTML arbitrário nem protocolos perigosos', () => {
+    const { container } = render(<AnotacaoMarkdown conteudoMarkdown={[
+      '<script>alert(1)</script>', '',
+      '<img src=x onerror=alert(1)>', '',
+      '[clique](javascript:alert(1))', '',
+      '[dados](data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==)',
+    ].join('\n')} />)
+    expect(container.querySelector('script')).toBeNull()
+    expect(container.querySelector('img')).toBeNull()
+    for (const link of container.querySelectorAll('a')) {
+      expect(link.getAttribute('href') ?? '').not.toMatch(/^(javascript|data):/i)
+    }
+  })
+
+  it('alterna editor visual/Markdown preservando rascunho e envia Markdown exato', async () => {
+    const bodies = []
+    const { counts } = setupApi({ intercept: ({ method, path, body }) => {
+      if (method === 'POST' && path.endsWith('/anotacoes')) bodies.push(body)
+    } })
+    await openWorkspace()
+    click('Abrir seção Álgebra (ID 10)')
+    await screen.findByText('Funções afins')
+    click('Cadastrar anotação')
+    change('Título da anotação', 'Resumo')
+    const markdown = '# Resumo\n\n- **ponto**  \n'
+    click('Editar Markdown diretamente')
+    change('Conteúdo em Markdown', markdown)
+    const antes = { ...counts }
+    click('Editor visual do conteúdo')
+    await screen.findByRole('heading', { name: 'Resumo', level: 1 })
+    expect(screen.getByLabelText('Conteúdo em Markdown')).toHaveValue(markdown)
+    click('Editar Markdown diretamente')
+    expect(screen.getByLabelText('Conteúdo em Markdown')).toHaveValue(markdown)
+    click('Editor visual do conteúdo')
+    click('Editar Markdown diretamente')
+    expect(screen.getByLabelText('Conteúdo em Markdown')).toHaveValue(markdown)
+    expect(counts).toEqual(antes)
+    click('Cadastrar nova anotação')
+    await screen.findByText('Anotação cadastrada.')
+    expect(bodies).toEqual([{ titulo: 'Resumo', conteudoMarkdown: markdown }])
+  })
+})
+
+describe('editor visual de anotações (Tiptap)', () => {
+  async function openSecao() {
+    await openWorkspace()
+    click('Abrir seção Álgebra (ID 10)')
+    await screen.findByText('Funções afins')
+  }
+
+  it('abre anotação antiga no editor visual sem marcar rascunho nem regenerar o Markdown', async () => {
+    const bodies = []
+    setupApi({ intercept: ({ method, path, body }) => {
+      if (method === 'PUT') bodies.push(body)
+    } })
+    await openSecao()
+    click('Abrir anotação Funções afins (ID 100)')
+    await screen.findByText(/espaços preservados/)
+    click('Editar anotação Funções afins (ID 100)')
+    // Editor visual é o padrão e mostra o conteúdo formatado.
+    expect(screen.getByLabelText('Editor visual do conteúdo'))
+      .toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('toolbar', { name: 'Formatação do conteúdo' }))
+      .toBeInTheDocument()
+    expect(screen.getByLabelText('Conteúdo em Markdown'))
+      .toHaveValue('# Funções afins\n\n  espaços preservados\n- item')
+    // Alternar sem editar não altera o Markdown original.
+    click('Editar Markdown diretamente')
+    click('Editor visual do conteúdo')
+    click('Editar Markdown diretamente')
+    expect(screen.getByLabelText('Conteúdo em Markdown'))
+      .toHaveValue('# Funções afins\n\n  espaços preservados\n- item')
+    // Salvar sem alterações envia o Markdown exatamente como estava.
+    click('Salvar alterações')
+    await screen.findByText('Anotação atualizada.')
+    expect(bodies).toEqual([{ titulo: 'Funções afins',
+      conteudoMarkdown: '# Funções afins\n\n  espaços preservados\n- item' }])
+  })
+
+  it('aplica formatação visual e persiste Markdown equivalente', async () => {
+    const user = userEvent.setup()
+    const bodies = []
+    setupApi({ intercept: ({ method, path, body }) => {
+      if (method === 'POST' && path.endsWith('/anotacoes')) bodies.push(body)
+    } })
+    await openSecao()
+    click('Cadastrar anotação')
+    change('Título da anotação', 'Visual')
+    const editor = screen.getByLabelText('Editor visual do conteúdo da anotação')
+    await user.click(editor)
+    await user.type(editor, 'abc')
+    const range = document.createRange()
+    range.selectNodeContents(editor)
+    const selection = window.getSelection()
+    selection.removeAllRanges()
+    selection.addRange(range)
+    await user.click(btn('Negrito'))
+    click('Editar Markdown diretamente')
+    expect(screen.getByLabelText('Conteúdo em Markdown').value)
+      .toContain('**abc**')
+    click('Cadastrar nova anotação')
+    await screen.findByText('Anotação cadastrada.')
+    expect(bodies[0].conteudoMarkdown).toContain('**abc**')
+  })
+
+  it('insere tabela e lista de tarefas pela barra e gera Markdown GFM', async () => {
+    const user = userEvent.setup()
+    setupApi()
+    await openSecao()
+    click('Cadastrar anotação')
+    change('Título da anotação', 'Tabela')
+    const editor = screen.getByLabelText('Editor visual do conteúdo da anotação')
+    await user.click(editor)
+    click('Inserir tabela')
+    click('Editar Markdown diretamente')
+    expect(screen.getByLabelText('Conteúdo em Markdown').value).toContain('|')
+    click('Editor visual do conteúdo')
+    expect(editor.querySelector('table')).not.toBeNull()
+  })
+
+  it('conteúdo GFM existente abre formatado e HTML arbitrário não executa', async () => {
+    const gfm = { ...anotacao, conteudoMarkdown:
+      '# T\n\n- [x] feita\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n<script>alert(1)</script>' }
+    setupApi({ anotacoes: [gfm] })
+    await openSecao()
+    click('Abrir anotação Funções afins (ID 100)')
+    await screen.findByText('feita')
+    click('Editar anotação Funções afins (ID 100)')
+    const editor = screen.getByLabelText('Editor visual do conteúdo da anotação')
+    expect(editor.querySelector('table')).not.toBeNull()
+    expect(editor.querySelector('script')).toBeNull()
+    expect(screen.getByLabelText('Conteúdo em Markdown').value)
+      .toContain('<script>alert(1)</script>')
+  })
+
+  it('Markdown incompleto não perde conteúdo ao alternar', async () => {
+    setupApi()
+    await openSecao()
+    click('Cadastrar anotação')
+    change('Título da anotação', 'Incompleto')
+    change('Conteúdo em Markdown', '**sem fechar e [link](')
+    click('Editor visual do conteúdo')
+    click('Editar Markdown diretamente')
+    expect(screen.getByLabelText('Conteúdo em Markdown'))
+      .toHaveValue('**sem fechar e [link](')
+  })
+  it('imagem em Markdown preserva URL, alt e título ao editar no visual; URL perigosa não renderiza (I1)', async () => {
+    const user = userEvent.setup()
+    const conteudo = '![diagrama](https://example.com/a.png "Titulo")\n\n'
+      + 'Texto ![alt](https://example.com/b.png) fim e `&copy;` em código\n\n'
+      + '![perigosa](javascript:alert(1))'
+    const bodies = []
+    setupApi({ anotacoes: [{ ...anotacao, conteudoMarkdown: conteudo }],
+      intercept: ({ method, body }) => { if (method === 'PUT') bodies.push(body) } })
+    await openSecao()
+    click('Abrir anotação Funções afins (ID 100)')
+    await screen.findByText(/Texto/)
+    click('Editar anotação Funções afins (ID 100)')
+    const editor = screen.getByLabelText('Editor visual do conteúdo da anotação')
+    // Separadores do ProseMirror (átomo inline nas bordas) não são imagens do conteúdo.
+    const imagens = editor.querySelectorAll('img:not(.ProseMirror-separator)')
+    expect(imagens).toHaveLength(3)
+    expect(imagens[0]).toHaveAttribute('src', 'https://example.com/a.png')
+    expect(imagens[0]).toHaveAttribute('alt', 'diagrama')
+    expect(imagens[0]).toHaveAttribute('title', 'Titulo')
+    expect(imagens[1]).toHaveAttribute('src', 'https://example.com/b.png')
+    // Protocolo perigoso não vai para o DOM, mas fica no Markdown.
+    expect(imagens[2]).not.toHaveAttribute('src')
+    // Entidade só dentro de código não gera aviso de conversão.
+    expect(screen.queryByRole('note')).not.toBeInTheDocument()
+    // Digitar dentro do parágrafo da imagem inline (não só em
+    // outro parágrafo) não pode lançar erro nem perder a imagem.
+    await user.click(editor)
+    const fim = [...editor.querySelectorAll('p')]
+      .flatMap((p) => [...p.childNodes])
+      .find((node) => node.textContent?.includes('fim'))
+    const range = document.createRange()
+    range.setStart(fim, fim.textContent.indexOf('fim') + 3)
+    range.collapse(true)
+    const selection = window.getSelection()
+    selection.removeAllRanges()
+    selection.addRange(range)
+    document.dispatchEvent(new Event('selectionchange'))
+    await user.keyboard(' editado')
+    click('Editar Markdown diretamente')
+    const markdown = screen.getByLabelText('Conteúdo em Markdown').value
+    expect(markdown).toContain('![diagrama](https://example.com/a.png "Titulo")')
+    expect(markdown).toContain('Texto ![alt](https://example.com/b.png) fim editado')
+    expect(markdown).toContain('![perigosa](javascript:alert(1))')
+    click('Salvar alterações')
+    await screen.findByText('Anotação atualizada.')
+    expect(bodies[0].conteudoMarkdown)
+      .toContain('![diagrama](https://example.com/a.png "Titulo")')
+  })
+
+  it('imagem inline em citação e lista é editável; imagem final sozinha e aviso de imagem com link (I1-residual)', async () => {
+    const user = userEvent.setup()
+    const conteudo = '> Citacao ![alt](https://example.com/c.png) fim\n\n'
+      + '- item ![alt2](https://example.com/d.png) fim\n\n'
+      + '[![vinculada](https://example.com/e.png)](https://example.com) depois\n\n'
+      + '![final](https://example.com/f.png)'
+    setupApi({ anotacoes: [{ ...anotacao, conteudoMarkdown: conteudo }] })
+    await openSecao()
+    click('Abrir anotação Funções afins (ID 100)')
+    await screen.findByText(/Citacao/)
+    click('Editar anotação Funções afins (ID 100)')
+    const editor = screen.getByLabelText('Editor visual do conteúdo da anotação')
+    // Imagem dentro de link perde o link ao regenerar: aviso antes.
+    expect(screen.getByRole('note'))
+      .toHaveTextContent(/imagem dentro de link/)
+    expect(editor.querySelectorAll('img:not(.ProseMirror-separator)')).toHaveLength(4)
+    const digitarApos = async (trecho, texto) => {
+      const node = [...editor.querySelectorAll('p, li')]
+        .flatMap((el) => [...el.childNodes])
+        .find((n) => n.nodeType === 3 && n.textContent?.includes(trecho))
+      const range = document.createRange()
+      range.setStart(node, node.textContent.indexOf(trecho) + trecho.length)
+      range.collapse(true)
+      const selection = window.getSelection()
+      selection.removeAllRanges()
+      selection.addRange(range)
+      document.dispatchEvent(new Event('selectionchange'))
+      await user.keyboard(texto)
+    }
+    await user.click(editor)
+    await digitarApos('Citacao', ' editada')
+    await digitarApos('item', ' editado')
+    // Digitar depois da imagem sozinha no fim do documento.
+    const imagens = editor.querySelectorAll('img:not(.ProseMirror-separator)')
+    const range = document.createRange()
+    range.setStartAfter(imagens[imagens.length - 1])
+    range.collapse(true)
+    const selection = window.getSelection()
+    selection.removeAllRanges()
+    selection.addRange(range)
+    document.dispatchEvent(new Event('selectionchange'))
+    await user.keyboard(' apos a final')
+    click('Editar Markdown diretamente')
+    const markdown = screen.getByLabelText('Conteúdo em Markdown').value
+    expect(markdown).toContain('> Citacao editada ![alt](https://example.com/c.png) fim')
+    expect(markdown).toContain('- item editado ![alt2](https://example.com/d.png) fim')
+    expect(markdown).toContain('![vinculada](https://example.com/e.png) depois')
+    expect(markdown).toContain('![final](https://example.com/f.png) apos a final')
+  })
+
+  it('avisa antes de editar no visual conteúdo com nota de rodapé, entidade e subscrito (I1)', async () => {
+    const conteudo = 'Texto [^1] &copy; H~2~O\n\n[^1]: nota'
+    setupApi({ anotacoes: [{ ...anotacao, conteudoMarkdown: conteudo }] })
+    await openSecao()
+    click('Abrir anotação Funções afins (ID 100)')
+    await screen.findByText(/Texto/)
+    click('Editar anotação Funções afins (ID 100)')
+    const aviso = screen.getByRole('note')
+    expect(aviso).toHaveTextContent(/nota de rodapé/)
+    expect(aviso).toHaveTextContent(/entidade HTML/)
+    expect(aviso).toHaveTextContent(/subscrito/)
+    expect(aviso).toHaveTextContent(/modo Markdown/)
+    // No modo Markdown o conteúdo continua exato e sem aviso.
+    click('Editar Markdown diretamente')
+    expect(screen.queryByRole('note')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Conteúdo em Markdown')).toHaveValue(conteudo)
+    click('Editor visual do conteúdo')
+    expect(screen.getByRole('note')).toBeInTheDocument()
+    click('Editar Markdown diretamente')
+    expect(screen.getByLabelText('Conteúdo em Markdown')).toHaveValue(conteudo)
+  })
+
+  it('toolbar reflete cursor e seleção sem digitar (I2)', async () => {
+    const user = userEvent.setup()
+    setupApi()
+    await openSecao()
+    click('Cadastrar anotação')
+    change('Título da anotação', 'Toolbar')
+    click('Editar Markdown diretamente')
+    change('Conteúdo em Markdown', '# Titulo\n\nTexto **negrito** fim')
+    click('Editor visual do conteúdo')
+    const editor = screen.getByLabelText('Editor visual do conteúdo da anotação')
+    await user.click(editor)
+    const moverCursor = (node, offset) => {
+      const range = document.createRange()
+      range.setStart(node, offset)
+      range.collapse(true)
+      const selection = window.getSelection()
+      selection.removeAllRanges()
+      selection.addRange(range)
+      document.dispatchEvent(new Event('selectionchange'))
+    }
+    moverCursor(editor.querySelector('strong').firstChild, 2)
+    await waitFor(() => expect(btn('Negrito'))
+      .toHaveAttribute('aria-pressed', 'true'))
+    expect(screen.getByLabelText('Estilo do parágrafo')).toHaveValue('p')
+    moverCursor(editor.querySelector('h1').firstChild, 2)
+    await waitFor(() => expect(screen.getByLabelText('Estilo do parágrafo'))
+      .toHaveValue('h1'))
+    expect(btn('Negrito')).toHaveAttribute('aria-pressed', 'false')
+    // Sincronização vinda do Markdown limpa o histórico (I3).
+    expect(btn('Desfazer')).toBeDisabled()
+    expect(btn('Refazer')).toBeDisabled()
+  })
+
+  it('desfazer não atravessa a sincronização entre modos (I3)', async () => {
+    const user = userEvent.setup()
+    setupApi({ anotacoes: [{ ...anotacao, conteudoMarkdown: 'Original' }] })
+    await openSecao()
+    click('Abrir anotação Funções afins (ID 100)')
+    await screen.findByText('Original')
+    click('Editar anotação Funções afins (ID 100)')
+    const editor = screen.getByLabelText('Editor visual do conteúdo da anotação')
+    await user.click(editor)
+    await user.type(editor, 'editado ')
+    click('Editar Markdown diretamente')
+    expect(screen.getByLabelText('Conteúdo em Markdown').value)
+      .toContain('editado')
+    change('Conteúdo em Markdown', 'Editado no modo Markdown')
+    click('Editor visual do conteúdo')
+    // Fronteira de histórico: nada para desfazer/refazer.
+    expect(btn('Desfazer')).toBeDisabled()
+    expect(btn('Refazer')).toBeDisabled()
+    click('Editar Markdown diretamente')
+    expect(screen.getByLabelText('Conteúdo em Markdown'))
+      .toHaveValue('Editado no modo Markdown')
+    // Edição nova no visual desfaz só até o conteúdo sincronizado.
+    click('Editor visual do conteúdo')
+    await user.click(editor)
+    await user.type(editor, '!')
+    expect(btn('Desfazer')).toBeEnabled()
+    click('Desfazer')
+    click('Editar Markdown diretamente')
+    expect(screen.getByLabelText('Conteúdo em Markdown'))
+      .toHaveValue('Editado no modo Markdown')
   })
 })
