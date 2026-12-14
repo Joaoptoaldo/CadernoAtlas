@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import CadernosPage from '../../../src/CadernoAtlas.Web/src/pages/CadernosPage'
 import AnotacaoMarkdown from '../../../src/CadernoAtlas.Web/src/features/study-notebooks/AnotacaoMarkdown'
+import { MarkdownManager } from '../../../src/CadernoAtlas.Web/node_modules/@tiptap/markdown/dist/index.js'
 import { btn, click, dialogClick, expectNoText, expectText, gate, set as change } from '../helpers/ui.js'
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
@@ -599,12 +600,12 @@ describe('anotações e editor Markdown (Entrega 3)', () => {
     click('Abrir anotação Funções afins (ID 100)')
     await screen.findByText(/espaços preservados/)
     click('Editar anotação Funções afins (ID 100)')
-    expect(screen.getByLabelText('Conteúdo em Markdown')).toBeInTheDocument()
+    expect(screen.getByLabelText(/Conteúdo (em Markdown|da anotação)/)).toBeInTheDocument()
     // Sem digitar nada, trocar de seção fecha o formulário em vez
     // de mantê-lo mirando a seção nova com o ID antigo.
     click('Abrir seção Geometria (ID 11)')
     await screen.findByText('Nenhuma anotação nesta seção')
-    expect(screen.queryByLabelText('Conteúdo em Markdown')).toBeNull()
+    expect(screen.queryByLabelText(/Conteúdo (em Markdown|da anotação)/)).toBeNull()
     expect(counts['PUT /api/cadernos/1/secoes/11/anotacoes/100']).toBeUndefined()
     expect(counts['PUT /api/cadernos/1/secoes/10/anotacoes/100']).toBeUndefined()
   })
@@ -619,7 +620,7 @@ describe('anotações e editor Markdown (Entrega 3)', () => {
     await openSecao()
     click('Cadastrar anotação')
     change('Título da anotação', '  Limites  ')
-    change('Conteúdo em Markdown', '  # Limites\n\n\tcódigo  \n')
+    change(/Conteúdo (em Markdown|da anotação)/, '  # Limites\n\n\tcódigo  \n')
     click('Cadastrar nova anotação')
     await screen.findByText('Anotação cadastrada.')
     expect(bodies).toEqual([
@@ -637,14 +638,14 @@ describe('anotações e editor Markdown (Entrega 3)', () => {
     await openSecao()
     click('Cadastrar anotação')
     change('Título da anotação', '😀')
-    change('Conteúdo em Markdown', '   ')
+    change(/Conteúdo (em Markdown|da anotação)/, '   ')
     click('Cadastrar nova anotação')
     await screen.findByText(/mínimo 2 e no máximo 150/)
     expectText(/não pode ficar vazio/)
     expect(counts['POST /api/cadernos/1/secoes/10/anotacoes']).toBeUndefined()
     // Dois emojis = 2 code points: título válido.
     change('Título da anotação', '😀😀')
-    change('Conteúdo em Markdown', 'texto')
+    change(/Conteúdo (em Markdown|da anotação)/, 'texto')
     click('Cadastrar nova anotação')
     await screen.findByText('Anotação cadastrada.')
   })
@@ -655,9 +656,9 @@ describe('anotações e editor Markdown (Entrega 3)', () => {
     click('Abrir anotação Funções afins (ID 100)')
     await screen.findByText(/espaços preservados/)
     click('Editar anotação Funções afins (ID 100)')
-    expect(screen.getByLabelText('Conteúdo em Markdown'))
+    expect(screen.getByLabelText(/Conteúdo (em Markdown|da anotação)/))
       .toHaveValue('# Funções afins\n\n  espaços preservados\n- item')
-    change('Conteúdo em Markdown', '# Novo\n\n  mantém espaços  ')
+    change(/Conteúdo (em Markdown|da anotação)/, '# Novo\n\n  mantém espaços  ')
     click('Salvar alterações')
     await screen.findByText('Anotação atualizada.')
     expect((await screen.findAllByText(/mantém espaços/)).length).toBeGreaterThan(0)
@@ -673,16 +674,16 @@ describe('anotações e editor Markdown (Entrega 3)', () => {
     setupApi()
     await openSecao()
     click('Cadastrar anotação')
-    change('Conteúdo em Markdown', '# Rascunho')
+    change(/Conteúdo (em Markdown|da anotação)/, '# Rascunho')
     click('Abrir seção Geometria (ID 11)')
     await screen.findByText(/alterações não salvas na anotação/)
-    expect(screen.getByLabelText('Conteúdo em Markdown')).toHaveValue('# Rascunho')
+    expect(screen.getByLabelText(/Conteúdo (em Markdown|da anotação)/)).toHaveValue('# Rascunho')
     click('Abrir anotação Funções afins (ID 100)')
-    expect(screen.getByLabelText('Conteúdo em Markdown')).toHaveValue('# Rascunho')
+    expect(screen.getByLabelText(/Conteúdo (em Markdown|da anotação)/)).toHaveValue('# Rascunho')
     click('Cancelar')
     dialogClick('Descartar alterações', 'Descartar alterações')
     await waitFor(() =>
-      expect(screen.queryByLabelText('Conteúdo em Markdown')).toBeNull())
+      expect(screen.queryByLabelText(/Conteúdo (em Markdown|da anotação)/)).toBeNull())
     click('Abrir seção Geometria (ID 11)')
     await screen.findByText('Nenhuma anotação nesta seção')
   })
@@ -699,7 +700,7 @@ describe('anotações e editor Markdown (Entrega 3)', () => {
     await openSecao()
     click('Cadastrar anotação')
     change('Título da anotação', 'Limites')
-    change('Conteúdo em Markdown', '# Limites')
+    change(/Conteúdo (em Markdown|da anotação)/, '# Limites')
     click('Cadastrar nova anotação')
     await screen.findByText(/não confirmado/)
     expect(counts['POST /api/cadernos/1/secoes/10/anotacoes']).toBe(1)
@@ -759,14 +760,14 @@ describe('anotações e editor Markdown (Entrega 3)', () => {
     click('Abrir anotação Funções afins (ID 100)')
     await screen.findByText(/espaços preservados/)
     click('Editar anotação Funções afins (ID 100)')
-    change('Conteúdo em Markdown', '# Alterado')
+    change(/Conteúdo (em Markdown|da anotação)/, '# Alterado')
     click('Salvar alterações')
     await screen.findByText(/A anotação, a seção ou o caderno não foi encontrado/)
     await screen.findByText('A lista de anotações pode estar desatualizada')
     expect(btn('Abrir anotação Funções afins (ID 100)'))
       .toHaveAttribute('aria-pressed', 'false')
     expectNoText(/espaços preservados/)
-    expect(screen.queryByLabelText('Conteúdo em Markdown')).toBeNull()
+    expect(screen.queryByLabelText(/Conteúdo (em Markdown|da anotação)/)).toBeNull()
   })
 
   it('edição incerta com consulta individual 404 invalida a seleção na reconciliação', async () => {
@@ -790,7 +791,7 @@ describe('anotações e editor Markdown (Entrega 3)', () => {
     click('Abrir anotação Funções afins (ID 100)')
     await screen.findByText(/espaços preservados/)
     click('Editar anotação Funções afins (ID 100)')
-    change('Conteúdo em Markdown', '# Alterado')
+    change(/Conteúdo (em Markdown|da anotação)/, '# Alterado')
     click('Salvar alterações')
     await screen.findByText(/não confirmado/)
     click('Consultar antes de decidir')
@@ -798,7 +799,7 @@ describe('anotações e editor Markdown (Entrega 3)', () => {
     expect(btn('Abrir anotação Funções afins (ID 100)'))
       .toHaveAttribute('aria-pressed', 'false')
     expectNoText(/espaços preservados/)
-    expect(screen.queryByLabelText('Conteúdo em Markdown')).toBeNull()
+    expect(screen.queryByLabelText(/Conteúdo (em Markdown|da anotação)/)).toBeNull()
   })
 
   it('validação Unicode do formulário segue o .NET e preserva o Markdown exato', async () => {
@@ -813,14 +814,14 @@ describe('anotações e editor Markdown (Entrega 3)', () => {
     // U+0085 é espaço no .NET: conteúdo só com ele é vazio, mesmo
     // o trim() do JavaScript não o removendo.
     change('Título da anotação', '\u0085Limites\u0085')
-    change('Conteúdo em Markdown', '\u0085\u00A0')
+    change(/Conteúdo (em Markdown|da anotação)/, '\u0085\u00A0')
     click('Cadastrar nova anotação')
     await screen.findByText(/não pode ficar vazio/)
     expect(counts['POST /api/cadernos/1/secoes/10/anotacoes']).toBeUndefined()
     // U+FEFF não é espaço no .NET: não é aparado do título nem
     // torna o conteúdo vazio; espaços, tab e quebra são exatos.
     change('Título da anotação', '\uFEFFLimites')
-    change('Conteúdo em Markdown', '\uFEFF  # Limites\n\n\tcódigo  \n')
+    change(/Conteúdo (em Markdown|da anotação)/, '\uFEFF  # Limites\n\n\tcódigo  \n')
     click('Cadastrar nova anotação')
     await screen.findByText('Anotação cadastrada.')
     expect(bodies).toEqual([{ titulo: '\uFEFFLimites',
@@ -883,16 +884,16 @@ describe('pré-visualização Markdown das anotações', () => {
     change('Título da anotação', 'Resumo')
     const markdown = '# Resumo\n\n- **ponto**  \n'
     click('Editar Markdown diretamente')
-    change('Conteúdo em Markdown', markdown)
+    change(/Conteúdo (em Markdown|da anotação)/, markdown)
     const antes = { ...counts }
     click('Editor visual do conteúdo')
     await screen.findByRole('heading', { name: 'Resumo', level: 1 })
-    expect(screen.getByLabelText('Conteúdo em Markdown')).toHaveValue(markdown)
+    expect(screen.getByLabelText(/Conteúdo (em Markdown|da anotação)/)).toHaveValue(markdown)
     click('Editar Markdown diretamente')
-    expect(screen.getByLabelText('Conteúdo em Markdown')).toHaveValue(markdown)
+    expect(screen.getByLabelText(/Conteúdo (em Markdown|da anotação)/)).toHaveValue(markdown)
     click('Editor visual do conteúdo')
     click('Editar Markdown diretamente')
-    expect(screen.getByLabelText('Conteúdo em Markdown')).toHaveValue(markdown)
+    expect(screen.getByLabelText(/Conteúdo (em Markdown|da anotação)/)).toHaveValue(markdown)
     expect(counts).toEqual(antes)
     click('Cadastrar nova anotação')
     await screen.findByText('Anotação cadastrada.')
@@ -921,13 +922,13 @@ describe('editor visual de anotações (Tiptap)', () => {
       .toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('toolbar', { name: 'Formatação do conteúdo' }))
       .toBeInTheDocument()
-    expect(screen.getByLabelText('Conteúdo em Markdown'))
+    expect(screen.getByLabelText(/Conteúdo (em Markdown|da anotação)/))
       .toHaveValue('# Funções afins\n\n  espaços preservados\n- item')
     // Alternar sem editar não altera o Markdown original.
     click('Editar Markdown diretamente')
     click('Editor visual do conteúdo')
     click('Editar Markdown diretamente')
-    expect(screen.getByLabelText('Conteúdo em Markdown'))
+    expect(screen.getByLabelText(/Conteúdo (em Markdown|da anotação)/))
       .toHaveValue('# Funções afins\n\n  espaços preservados\n- item')
     // Salvar sem alterações envia o Markdown exatamente como estava.
     click('Salvar alterações')
@@ -955,7 +956,7 @@ describe('editor visual de anotações (Tiptap)', () => {
     selection.addRange(range)
     await user.click(btn('Negrito'))
     click('Editar Markdown diretamente')
-    expect(screen.getByLabelText('Conteúdo em Markdown').value)
+    expect(screen.getByLabelText(/Conteúdo (em Markdown|da anotação)/).value)
       .toContain('**abc**')
     click('Cadastrar nova anotação')
     await screen.findByText('Anotação cadastrada.')
@@ -972,7 +973,7 @@ describe('editor visual de anotações (Tiptap)', () => {
     await user.click(editor)
     click('Inserir tabela')
     click('Editar Markdown diretamente')
-    expect(screen.getByLabelText('Conteúdo em Markdown').value).toContain('|')
+    expect(screen.getByLabelText(/Conteúdo (em Markdown|da anotação)/).value).toContain('|')
     click('Editor visual do conteúdo')
     expect(editor.querySelector('table')).not.toBeNull()
   })
@@ -988,7 +989,7 @@ describe('editor visual de anotações (Tiptap)', () => {
     const editor = screen.getByLabelText('Editor visual do conteúdo da anotação')
     expect(editor.querySelector('table')).not.toBeNull()
     expect(editor.querySelector('script')).toBeNull()
-    expect(screen.getByLabelText('Conteúdo em Markdown').value)
+    expect(screen.getByLabelText(/Conteúdo (em Markdown|da anotação)/).value)
       .toContain('<script>alert(1)</script>')
   })
 
@@ -997,10 +998,10 @@ describe('editor visual de anotações (Tiptap)', () => {
     await openSecao()
     click('Cadastrar anotação')
     change('Título da anotação', 'Incompleto')
-    change('Conteúdo em Markdown', '**sem fechar e [link](')
+    change(/Conteúdo (em Markdown|da anotação)/, '**sem fechar e [link](')
     click('Editor visual do conteúdo')
     click('Editar Markdown diretamente')
-    expect(screen.getByLabelText('Conteúdo em Markdown'))
+    expect(screen.getByLabelText(/Conteúdo (em Markdown|da anotação)/))
       .toHaveValue('**sem fechar e [link](')
   })
   it('imagem em Markdown preserva URL, alt e título ao editar no visual; URL perigosa não renderiza (I1)', async () => {
@@ -1042,7 +1043,7 @@ describe('editor visual de anotações (Tiptap)', () => {
     document.dispatchEvent(new Event('selectionchange'))
     await user.keyboard(' editado')
     click('Editar Markdown diretamente')
-    const markdown = screen.getByLabelText('Conteúdo em Markdown').value
+    const markdown = screen.getByLabelText(/Conteúdo (em Markdown|da anotação)/).value
     expect(markdown).toContain('![diagrama](https://example.com/a.png "Titulo")')
     expect(markdown).toContain('Texto ![alt](https://example.com/b.png) fim editado')
     expect(markdown).toContain('![perigosa](javascript:alert(1))')
@@ -1095,7 +1096,7 @@ describe('editor visual de anotações (Tiptap)', () => {
     document.dispatchEvent(new Event('selectionchange'))
     await user.keyboard(' apos a final')
     click('Editar Markdown diretamente')
-    const markdown = screen.getByLabelText('Conteúdo em Markdown').value
+    const markdown = screen.getByLabelText(/Conteúdo (em Markdown|da anotação)/).value
     expect(markdown).toContain('> Citacao editada ![alt](https://example.com/c.png) fim')
     expect(markdown).toContain('- item editado ![alt2](https://example.com/d.png) fim')
     expect(markdown).toContain('![vinculada](https://example.com/e.png) depois')
@@ -1117,11 +1118,11 @@ describe('editor visual de anotações (Tiptap)', () => {
     // No modo Markdown o conteúdo continua exato e sem aviso.
     click('Editar Markdown diretamente')
     expect(screen.queryByRole('note')).not.toBeInTheDocument()
-    expect(screen.getByLabelText('Conteúdo em Markdown')).toHaveValue(conteudo)
+    expect(screen.getByLabelText(/Conteúdo (em Markdown|da anotação)/)).toHaveValue(conteudo)
     click('Editor visual do conteúdo')
     expect(screen.getByRole('note')).toBeInTheDocument()
     click('Editar Markdown diretamente')
-    expect(screen.getByLabelText('Conteúdo em Markdown')).toHaveValue(conteudo)
+    expect(screen.getByLabelText(/Conteúdo (em Markdown|da anotação)/)).toHaveValue(conteudo)
   })
 
   it('toolbar reflete cursor e seleção sem digitar (I2)', async () => {
@@ -1131,7 +1132,7 @@ describe('editor visual de anotações (Tiptap)', () => {
     click('Cadastrar anotação')
     change('Título da anotação', 'Toolbar')
     click('Editar Markdown diretamente')
-    change('Conteúdo em Markdown', '# Titulo\n\nTexto **negrito** fim')
+    change(/Conteúdo (em Markdown|da anotação)/, '# Titulo\n\nTexto **negrito** fim')
     click('Editor visual do conteúdo')
     const editor = screen.getByLabelText('Editor visual do conteúdo da anotação')
     await user.click(editor)
@@ -1168,15 +1169,15 @@ describe('editor visual de anotações (Tiptap)', () => {
     await user.click(editor)
     await user.type(editor, 'editado ')
     click('Editar Markdown diretamente')
-    expect(screen.getByLabelText('Conteúdo em Markdown').value)
+    expect(screen.getByLabelText(/Conteúdo (em Markdown|da anotação)/).value)
       .toContain('editado')
-    change('Conteúdo em Markdown', 'Editado no modo Markdown')
+    change(/Conteúdo (em Markdown|da anotação)/, 'Editado no modo Markdown')
     click('Editor visual do conteúdo')
     // Fronteira de histórico: nada para desfazer/refazer.
     expect(btn('Desfazer')).toBeDisabled()
     expect(btn('Refazer')).toBeDisabled()
     click('Editar Markdown diretamente')
-    expect(screen.getByLabelText('Conteúdo em Markdown'))
+    expect(screen.getByLabelText(/Conteúdo (em Markdown|da anotação)/))
       .toHaveValue('Editado no modo Markdown')
     // Edição nova no visual desfaz só até o conteúdo sincronizado.
     click('Editor visual do conteúdo')
@@ -1185,7 +1186,190 @@ describe('editor visual de anotações (Tiptap)', () => {
     expect(btn('Desfazer')).toBeEnabled()
     click('Desfazer')
     click('Editar Markdown diretamente')
-    expect(screen.getByLabelText('Conteúdo em Markdown'))
+    expect(screen.getByLabelText(/Conteúdo (em Markdown|da anotação)/))
       .toHaveValue('Editado no modo Markdown')
+  })
+
+  it('HTML inline e em bloco bloqueia o visual e preserva o Markdown original', async () => {
+    const conteudo = 'Texto <span class="x">inline</span>\n\n<div>\nbloco\n</div>'
+    const bodies = []
+    const { counts } = setupApi({ anotacoes: [{ ...anotacao, conteudoMarkdown: conteudo }],
+      intercept: ({ method, body }) => { if (method === 'PUT') bodies.push(body) } })
+    await openSecao()
+    click('Abrir anotação Funções afins (ID 100)')
+    await screen.findByText(/Texto/)
+    click('Editar anotação Funções afins (ID 100)')
+    // Edição visual bloqueada, com explicação; original acessível
+    // e exato no modo Markdown.
+    expect(btn('Editor visual do conteúdo')).toBeDisabled()
+    expect(screen.getByRole('note')).toHaveTextContent(/HTML arbitrário/)
+    expect(screen.getByRole('note')).toHaveTextContent(/bloqueada/)
+    expect(screen.getByText('Conteúdo em Markdown')).toBeInTheDocument()
+    expect(screen.getByLabelText(/Conteúdo (em Markdown|da anotação)/))
+      .toHaveValue(conteudo)
+    click('Editor visual do conteúdo')
+    expect(screen.getByLabelText(/Conteúdo (em Markdown|da anotação)/))
+      .toHaveValue(conteudo)
+    // Salvar sem tocar envia o Markdown original integralmente.
+    click('Salvar alterações')
+    await screen.findByText('Anotação atualizada.')
+    expect(bodies).toEqual([{ titulo: 'Funções afins', conteudoMarkdown: conteudo }])
+    expect(counts['PUT /api/cadernos/1/secoes/10/anotacoes/100']).toBe(1)
+  })
+
+  it('HTML em código, matemática e autolink não bloqueiam; digitar HTML no Markdown bloqueia', async () => {
+    const conteudo = '```html\n<div>codigo</div>\n```\n\n`<span>inline</span>`'
+      + ' e a < b e <https://example.com> e <nome@example.com>\n\n'
+      + '    <p>indentado</p>'
+    setupApi({ anotacoes: [{ ...anotacao, conteudoMarkdown: conteudo }] })
+    await openSecao()
+    click('Abrir anotação Funções afins (ID 100)')
+    await screen.findByText(/codigo/)
+    click('Editar anotação Funções afins (ID 100)')
+    expect(btn('Editor visual do conteúdo')).toBeEnabled()
+    expect(screen.queryByText(/HTML arbitrário/)).not.toBeInTheDocument()
+    // Rótulo do campo acompanha o modo ativo.
+    expect(screen.getByText('Conteúdo da anotação')).toBeInTheDocument()
+    click('Editar Markdown diretamente')
+    expect(screen.getByText('Conteúdo em Markdown')).toBeInTheDocument()
+    // Digitar HTML no modo Markdown bloqueia voltar ao visual;
+    // remover o HTML libera de novo.
+    change(/Conteúdo (em Markdown|da anotação)/, '<p>oi</p>')
+    expect(btn('Editor visual do conteúdo')).toBeDisabled()
+    expect(screen.getByRole('note')).toHaveTextContent(/HTML arbitrário/)
+    change(/Conteúdo (em Markdown|da anotação)/, 'sem html')
+    expect(btn('Editor visual do conteúdo')).toBeEnabled()
+  })
+
+  it('falha de serialização bloqueia salvar e recupera sem nova requisição', async () => {
+    const user = userEvent.setup()
+    const bodies = []
+    const { counts } = setupApi({ anotacoes: [{ ...anotacao, conteudoMarkdown: 'Original' }],
+      intercept: ({ method, body }) => { if (method === 'PUT') bodies.push(body) } })
+    await openSecao()
+    click('Abrir anotação Funções afins (ID 100)')
+    await screen.findByText('Original')
+    click('Editar anotação Funções afins (ID 100)')
+    const editor = screen.getByLabelText('Editor visual do conteúdo da anotação')
+    const serializeOriginal = MarkdownManager.prototype.serialize
+    let falhar = true
+    vi.spyOn(MarkdownManager.prototype, 'serialize')
+      .mockImplementation(function (...args) {
+        if (falhar) throw new Error('falha simulada de serialização')
+        return serializeOriginal.apply(this, args)
+      })
+    await user.click(editor)
+    await user.type(editor, 'editado ')
+    // Mensagem clara, rascunho visual mantido e salvar bloqueado:
+    // nada é gravado com o conteúdo anterior.
+    expect(await screen.findByText(/Não foi possível converter a edição visual/))
+      .toBeInTheDocument()
+    expect(editor.textContent).toContain('editado')
+    expect(btn('Salvar alterações')).toBeDisabled()
+    click('Salvar alterações')
+    expect(counts['PUT /api/cadernos/1/secoes/10/anotacoes/100']).toBeUndefined()
+    // Descartar a edição visual restaura o Markdown anterior e
+    // libera o salvamento, também sem requisição.
+    click('Descartar edição visual')
+    await waitFor(() =>
+      expect(screen.queryByText(/Não foi possível converter a edição visual/))
+        .not.toBeInTheDocument())
+    expect(editor.textContent).toContain('Original')
+    expect(editor.textContent).not.toContain('editado')
+    expect(btn('Salvar alterações')).toBeEnabled()
+    // Nova edição com nova falha: recuperação local, sem
+    // requisição, serializando de novo incorpora a edição.
+    await user.click(editor)
+    await user.type(editor, 'editado ')
+    expect(await screen.findByText(/Não foi possível converter a edição visual/))
+      .toBeInTheDocument()
+    const antes = { ...counts }
+    falhar = false
+    click('Tentar converter novamente')
+    await waitFor(() =>
+      expect(screen.queryByText(/Não foi possível converter a edição visual/))
+        .not.toBeInTheDocument())
+    expect(counts).toEqual(antes)
+    expect(btn('Salvar alterações')).toBeEnabled()
+    click('Editar Markdown diretamente')
+    expect(screen.getByLabelText(/Conteúdo (em Markdown|da anotação)/).value)
+      .toContain('editado')
+    expect(screen.getByLabelText(/Conteúdo (em Markdown|da anotação)/).value)
+      .toContain('Original')
+    click('Salvar alterações')
+    await screen.findByText('Anotação atualizada.')
+    expect(bodies[0].conteudoMarkdown).toContain('editado')
+    expect(bodies[0].conteudoMarkdown).toContain('Original')
+  })
+
+  it('HTML em continuação indentada bloqueia o visual; bloco indentado de código não', async () => {
+    setupApi({ anotacoes: [{ ...anotacao, conteudoMarkdown: 'sem html' }] })
+    await openSecao()
+    click('Abrir anotação Funções afins (ID 100)')
+    await screen.findByText('sem html')
+    click('Editar anotação Funções afins (ID 100)')
+    click('Editar Markdown diretamente')
+    // Continuação indentada de lista, parágrafo e citação não é
+    // bloco de código: o HTML ali seria descartado ao regenerar.
+    for (const conteudo of [
+      '- item\n\n    <div>x</div>',
+      '1. item\n\n    <span>x</span>',
+      'texto\n    <div>x</div> fim',
+      '> citação\n    <span>x</span>',
+    ]) {
+      change(/Conteúdo (em Markdown|da anotação)/, conteudo)
+      expect(btn('Editor visual do conteúdo')).toBeDisabled()
+      expect(screen.getByRole('note')).toHaveTextContent(/HTML arbitrário/)
+      expect(screen.getByLabelText(/Conteúdo (em Markdown|da anotação)/))
+        .toHaveValue(conteudo)
+    }
+    // Bloco indentado após linha em branco, fora de continuação,
+    // é código e continua liberado.
+    change(/Conteúdo (em Markdown|da anotação)/,
+      'texto\n\n    <div>codigo</div>')
+    expect(btn('Editor visual do conteúdo')).toBeEnabled()
+    expect(screen.queryByText(/HTML arbitrário/)).not.toBeInTheDocument()
+  })
+
+  it('erro de serialização bloqueia trocar de modo até recuperar', async () => {
+    const user = userEvent.setup()
+    setupApi({ anotacoes: [{ ...anotacao, conteudoMarkdown: 'Original' }] })
+    await openSecao()
+    click('Abrir anotação Funções afins (ID 100)')
+    await screen.findByText('Original')
+    click('Editar anotação Funções afins (ID 100)')
+    const editor = screen.getByLabelText('Editor visual do conteúdo da anotação')
+    const serializeOriginal = MarkdownManager.prototype.serialize
+    let falhar = true
+    vi.spyOn(MarkdownManager.prototype, 'serialize')
+      .mockImplementation(function (...args) {
+        if (falhar) throw new Error('falha simulada de serialização')
+        return serializeOriginal.apply(this, args)
+      })
+    await user.click(editor)
+    await user.type(editor, 'editado ')
+    expect(await screen.findByText(/Não foi possível converter a edição visual/))
+      .toBeInTheDocument()
+    // Troca de modo e edição do textarea bloqueadas até recuperar
+    // ou descartar, para a sincronização não sobrescrever o
+    // rascunho; cancelar continua possível.
+    expect(btn('Editor visual do conteúdo')).toBeDisabled()
+    expect(btn('Editar Markdown diretamente')).toBeDisabled()
+    expect(screen.getByLabelText(/Conteúdo (em Markdown|da anotação)/))
+      .toBeDisabled()
+    expect(btn('Cancelar')).toBeEnabled()
+    click('Editar Markdown diretamente')
+    expect(editor.textContent).toContain('editado')
+    expect(screen.getByText(/Não foi possível converter a edição visual/))
+      .toBeInTheDocument()
+    falhar = false
+    click('Tentar converter novamente')
+    await waitFor(() =>
+      expect(screen.queryByText(/Não foi possível converter a edição visual/))
+        .not.toBeInTheDocument())
+    expect(btn('Editar Markdown diretamente')).toBeEnabled()
+    click('Editar Markdown diretamente')
+    expect(screen.getByLabelText(/Conteúdo (em Markdown|da anotação)/).value)
+      .toContain('editado')
   })
 })
