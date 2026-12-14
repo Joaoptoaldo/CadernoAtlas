@@ -1331,6 +1331,66 @@ describe('editor visual de anotações (Tiptap)', () => {
     expect(screen.queryByText(/HTML arbitrário/)).not.toBeInTheDocument()
   })
 
+  it('tags desconhecidas e personalizadas bloqueiam; autolink, e-mail e escapadas não', async () => {
+    const bodies = []
+    setupApi({ anotacoes: [{ ...anotacao, conteudoMarkdown: 'sem html' }],
+      intercept: ({ method, body }) => { if (method === 'PUT') bodies.push(body) } })
+    await openSecao()
+    click('Abrir anotação Funções afins (ID 100)')
+    await screen.findByText('sem html')
+    click('Editar anotação Funções afins (ID 100)')
+    click('Editar Markdown diretamente')
+    // Qualquer nome de tag conta, conhecido ou não, inclusive
+    // autocontida, fechamento solto e atributo com > entre aspas;
+    // barras em quantidade par não escapam a tag.
+    for (const conteudo of [
+      '<font color="red">texto</font>',
+      '<marquee>texto</marquee>',
+      '<widget>conteúdo</widget>',
+      '<meu-componente>conteúdo</meu-componente>',
+      '<div title="2 > 1">texto</div>',
+      "<div title='2 > 1'>texto</div>",
+      '<widget />',
+      '</widget>',
+      '\\\\<div>texto</div>',
+    ]) {
+      change(/Conteúdo (em Markdown|da anotação)/, conteudo)
+      expect(btn('Editor visual do conteúdo')).toBeDisabled()
+      expect(screen.getByRole('note')).toHaveTextContent(/HTML arbitrário/)
+      expect(screen.getByRole('note')).toHaveTextContent(/bloqueada/)
+      expect(screen.getByLabelText(/Conteúdo (em Markdown|da anotação)/))
+        .toHaveValue(conteudo)
+    }
+    // Markdown comum não bloqueia: autolink, e-mail, comparação,
+    // tag escapada (barras em quantidade ímpar) e HTML em código
+    // em linha, cercado por tils ou indentado.
+    for (const conteudo of [
+      '<https://example.com>',
+      '<nome@example.com>',
+      'a < b',
+      '\\<div>texto\\</div>',
+      '\\\\\\<div>texto\\\\\\</div>',
+      '`<font>codigo</font>`',
+      '~~~html\n<font>codigo</font>\n~~~',
+      'texto\n\n    <font>codigo</font>',
+    ]) {
+      change(/Conteúdo (em Markdown|da anotação)/, conteudo)
+      expect(btn('Editor visual do conteúdo')).toBeEnabled()
+      expect(screen.queryByText(/HTML arbitrário/)).not.toBeInTheDocument()
+    }
+    // Remover o HTML libera o visual; com HTML, salvar sem editar
+    // no visual preserva o Markdown exatamente no payload.
+    const conteudo = '<font color="red">texto</font>'
+    change(/Conteúdo (em Markdown|da anotação)/, conteudo)
+    expect(btn('Editor visual do conteúdo')).toBeDisabled()
+    change(/Conteúdo (em Markdown|da anotação)/, 'sem html')
+    expect(btn('Editor visual do conteúdo')).toBeEnabled()
+    change(/Conteúdo (em Markdown|da anotação)/, conteudo)
+    click('Salvar alterações')
+    await screen.findByText('Anotação atualizada.')
+    expect(bodies).toEqual([{ titulo: 'Funções afins', conteudoMarkdown: conteudo }])
+  })
+
   it('erro de serialização bloqueia trocar de modo até recuperar', async () => {
     const user = userEvent.setup()
     setupApi({ anotacoes: [{ ...anotacao, conteudoMarkdown: 'Original' }] })
