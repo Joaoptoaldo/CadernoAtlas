@@ -596,6 +596,9 @@ export default function CadernoConteudoWorkspace({
       if (!outcome) {
         throw new Error('Não foi possível identificar a operação solicitada.')
       }
+      // Edição com 404: invalida a seleção pelo ID do outcome,
+      // mesmo se o refresh da lista falhar e preservar os dados.
+      clearNoteSelectionIfUnavailable(outcome.unavailableAnotacaoId)
       closeNoteFormAndRefresh(outcome.anotacaoId)
     } catch (error: unknown) {
       if (isHttpError(error) && error.status === 404) {
@@ -633,6 +636,22 @@ export default function CadernoConteudoWorkspace({
     }
   }
 
+  // Edição com 404 (normal, reconciliada ou decidida): o contexto
+  // da anotação não está mais disponível — sem afirmar exclusão
+  // física, pois a seção ou o caderno também podem não existir.
+  // Limpa só a seleção correspondente ao ID afetado, sem depender
+  // de a lista atualizar; seleção diferente é preservada.
+  function clearNoteSelectionIfUnavailable(
+    unavailableAnotacaoId: number | null,
+  ): void {
+    if (
+      unavailableAnotacaoId !== null &&
+      selectedAnotacaoIdRef.current === unavailableAnotacaoId
+    ) {
+      setSelectedAnotacaoId(null)
+    }
+  }
+
   async function handleConfirmDeleteNote(): Promise<void> {
     if (!deleteNoteTarget || effectiveSecaoId === null) return
     const target = deleteNoteTarget
@@ -658,6 +677,7 @@ export default function CadernoConteudoWorkspace({
       const outcome = await noteMutations.reconcile()
       if (outcome.resolved) {
         clearNoteSelectionIfDeleted(outcome.deletedAnotacaoId)
+        clearNoteSelectionIfUnavailable(outcome.unavailableAnotacaoId)
         closeNoteFormAndRefresh(outcome.anotacaoId)
       }
     } catch {
@@ -689,6 +709,7 @@ export default function CadernoConteudoWorkspace({
       resolved = outcome.resolved
       if (resolved) {
         clearNoteSelectionIfDeleted(outcome.deletedAnotacaoId)
+        clearNoteSelectionIfUnavailable(outcome.unavailableAnotacaoId)
         closeNoteFormAndRefresh(outcome.anotacaoId)
       }
     } catch {

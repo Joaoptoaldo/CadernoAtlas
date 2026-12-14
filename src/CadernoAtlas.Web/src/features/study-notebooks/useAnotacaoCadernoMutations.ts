@@ -89,27 +89,36 @@ type PendingMutation = PendingCreate | PendingEdit | PendingDelete
 
 // Resultado explícito: `anotacaoId` identifica a anotação criada,
 // aceita ou editada para o chamador selecioná-la; `deletedAnotacaoId`
-// só é preenchido com a inexistência confirmada, para limpar a
-// seleção somente se ela for a anotação excluída. Falha apenas ao
-// atualizar a lista após confirmação (MutationSyncError interno)
-// também resolve com o resultado, sem repetir a mutação.
+// só é preenchido com a inexistência confirmada na exclusão, para
+// limpar a seleção somente se ela for a anotação excluída;
+// `unavailableAnotacaoId` identifica a anotação de uma edição que
+// retornou 404 (a rota também responde 404 se a seção ou o
+// caderno não existe, então não é confirmação de exclusão física):
+// o contexto de consulta não está mais disponível e a seleção
+// correspondente deve ser invalidada sem depender do refresh da
+// lista. Falha apenas ao atualizar a lista após confirmação
+// (MutationSyncError interno) também resolve com o resultado, sem
+// repetir a mutação.
 export interface AnotacaoMutationOutcome {
   resolved: boolean
   anotacaoId: number | null
   deletedAnotacaoId: number | null
+  unavailableAnotacaoId: number | null
 }
 
 const unresolvedOutcome: AnotacaoMutationOutcome = {
   resolved: false,
   anotacaoId: null,
   deletedAnotacaoId: null,
+  unavailableAnotacaoId: null,
 }
 
 function resolvedOutcome(
   anotacaoId: number | null = null,
   deletedAnotacaoId: number | null = null,
+  unavailableAnotacaoId: number | null = null,
 ): AnotacaoMutationOutcome {
-  return { resolved: true, anotacaoId, deletedAnotacaoId }
+  return { resolved: true, anotacaoId, deletedAnotacaoId, unavailableAnotacaoId }
 }
 
 interface UseAnotacaoCadernoMutationsReturn {
@@ -152,13 +161,40 @@ function isNotFound(error: unknown): boolean {
   return isHttpError(error) && error.status === 404
 }
 
+// Espaços segundo o .NET (char.IsWhiteSpace, usado por
+// string.Trim e string.IsNullOrWhiteSpace na API): U+0009–U+000D,
+// U+0020, U+0085, U+00A0, U+1680, U+2000–U+200A, U+2028, U+2029,
+// U+202F, U+205F e U+3000. Difere do trim() do JavaScript: o
+// .NET considera U+0085 (NEL) espaço e o JavaScript não; o
+// JavaScript remove U+FEFF e o .NET não o considera espaço.
+// Funções compartilhadas com o formulário para a validação local
+// e a comparação de payloads seguirem a mesma semântica da API.
+const dotNetWhitespace =
+  '[\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]'
+const leadingDotNetWhitespace = new RegExp(`^${dotNetWhitespace}+`)
+const trailingDotNetWhitespace = new RegExp(`${dotNetWhitespace}+$`)
+const onlyDotNetWhitespace = new RegExp(`^${dotNetWhitespace}*$`)
+
+// Equivalente a string.Trim() do .NET para o título.
+export function trimDotNetWhitespace(value: string): string {
+  return value
+    .replace(leadingDotNetWhitespace, '')
+    .replace(trailingDotNetWhitespace, '')
+}
+
+// Equivalente a string.IsNullOrWhiteSpace() do .NET (sem o null,
+// que o tipo string já exclui): vazio ou só espaços do .NET.
+export function isDotNetWhitespaceOnly(value: string): boolean {
+  return onlyDotNetWhitespace.test(value)
+}
+
 // Título aparado como no contrato; o Markdown é preservado
 // exatamente como digitado, sem trim.
 function normalizeRequest(
   request: AnotacaoCadernoRequest,
 ): AnotacaoCadernoRequest {
   return {
-    titulo: request.titulo.trim(),
+    titulo: trimDotNetWhitespace(request.titulo),
     conteudoMarkdown: request.conteudoMarkdown,
   }
 }
@@ -169,7 +205,7 @@ function matchesRequest(
 ): boolean {
   const normalized = normalizeRequest(request)
   return (
-    anotacao.titulo.trim() === normalized.titulo &&
+    trimDotNetWhitespace(anotacao.titulo) === normalized.titulo &&
     anotacao.conteudoMarkdown === normalized.conteudoMarkdown
   )
 }
@@ -411,12 +447,17 @@ export function useAnotacaoCadernoMutations({
               'Não foi possível confirmar o resultado da edição. Consulte a anotação antes de decidir o próximo passo.',
           })
         } else if (isNotFound(error)) {
+          // 404 na edição encerra o formulário e invalida a
+          // seleção pelo outcome explícito, sem depender do
+          // refresh da lista; não afirma exclusão física, pois a
+          // seção ou o caderno também podem não existir.
           pendingMutationRef.current = null
           setState({
             status: 'not-found',
             message:
               'A anotação, a seção ou o caderno não foi encontrado. Atualize a lista de anotações.',
           })
+          return resolvedOutcome(null, null, id)
         } else {
           pendingMutationRef.current = null
           setState({
@@ -540,7 +581,14 @@ export function useAnotacaoCadernoMutations({
             ? 'A seção ou o caderno não foi encontrado. Atualize a lista de seções.'
             : 'A anotação, a seção ou o caderno não foi encontrado. Atualize a lista de anotações.',
       })
-      return resolvedOutcome()
+      // Edição reconciliada/decidida com consulta 404: mesmo
+      // tratamento da edição normal, com o ID indisponível no
+      // outcome para invalidar só a seleção correspondente.
+      return resolvedOutcome(
+        null,
+        null,
+        pending.mode === 'edit' ? pending.id : null,
+      )
     },
     [],
   )
@@ -570,7 +618,7 @@ export function useAnotacaoCadernoMutations({
         const candidates = anotacoes.filter(
           (anotacao) =>
             !pending.baselineIds.has(anotacao.id) &&
-            anotacao.titulo.trim() === pending.request.titulo,
+            trimDotNetWhitespace(anotacao.titulo) === pending.request.titulo,
         )
 
         if (candidates.length === 1) {
@@ -696,7 +744,7 @@ export function useAnotacaoCadernoMutations({
         const candidates = anotacoes.filter(
           (anotacao) =>
             !pending.baselineIds.has(anotacao.id) &&
-            anotacao.titulo.trim() === pending.request.titulo,
+            trimDotNetWhitespace(anotacao.titulo) === pending.request.titulo,
         )
 
         if (candidates.length === 1 && candidates[0].id === acceptedId) {

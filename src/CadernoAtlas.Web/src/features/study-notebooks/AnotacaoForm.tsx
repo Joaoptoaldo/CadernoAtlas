@@ -6,6 +6,8 @@ import type {
 } from './cadernoTypes'
 import {
   anotacaoUncertainReloadWarning,
+  isDotNetWhitespaceOnly,
+  trimDotNetWhitespace,
   type AnotacaoMutationState,
 } from './useAnotacaoCadernoMutations'
 
@@ -32,9 +34,10 @@ interface FieldErrors {
 }
 
 // Contagem em code points, como na API; sem maxLength HTML, que
-// contaria unidades UTF-16.
+// contaria unidades UTF-16. Título aparado e conteúdo só-espaços
+// com a semântica de espaços do .NET, como na API.
 function validate(titulo: string, conteudoMarkdown: string): FieldErrors {
-  const tituloLength = [...titulo.trim()].length
+  const tituloLength = [...trimDotNetWhitespace(titulo)].length
   const conteudoLength = [...conteudoMarkdown].length
 
   return {
@@ -45,7 +48,7 @@ function validate(titulo: string, conteudoMarkdown: string): FieldErrors {
           ? 'O título da anotação contém um caractere inválido.'
           : null,
     conteudoMarkdown:
-      conteudoMarkdown.trim().length === 0
+      isDotNetWhitespaceOnly(conteudoMarkdown)
         ? 'Informe o conteúdo da anotação em Markdown; ele não pode ficar vazio nem conter apenas espaços.'
         : conteudoLength > 50000
           ? 'O conteúdo da anotação deve conter no máximo 50.000 caracteres.'
@@ -93,7 +96,7 @@ export default function AnotacaoForm(props: AnotacaoFormProps) {
   const initialConteudo =
     mode === 'edit' ? props.initialValue.conteudoMarkdown : ''
   const dirty =
-    titulo.trim() !== initialTitulo.trim() ||
+    trimDotNetWhitespace(titulo) !== trimDotNetWhitespace(initialTitulo) ||
     conteudoMarkdown !== initialConteudo
 
   useEffect(() => {
@@ -127,7 +130,7 @@ export default function AnotacaoForm(props: AnotacaoFormProps) {
 
     try {
       // Título aparado; Markdown exatamente como digitado.
-      await onSubmit({ titulo: titulo.trim(), conteudoMarkdown })
+      await onSubmit({ titulo: trimDotNetWhitespace(titulo), conteudoMarkdown })
     } catch (submitError: unknown) {
       setError(getErrorMessage(submitError))
     } finally {
@@ -206,7 +209,7 @@ export default function AnotacaoForm(props: AnotacaoFormProps) {
                 id="study-notebooks-note-title-hint"
                 className="study-notebooks-hint"
               >
-                {[...titulo.trim()].length} de 150 caracteres
+                {[...trimDotNetWhitespace(titulo)].length} de 150 caracteres
               </span>
             )}
           </div>
@@ -298,7 +301,7 @@ export default function AnotacaoForm(props: AnotacaoFormProps) {
               <div className="study-notebooks-possible-match">
                 <p>
                   <strong>Dados enviados:</strong> “
-                  {mutationState.requested?.titulo ?? titulo.trim()}”
+                  {mutationState.requested?.titulo ?? trimDotNetWhitespace(titulo)}”
                 </p>
                 <pre className="study-notebooks-note-content">
                   {mutationState.requested?.conteudoMarkdown ??
