@@ -29,6 +29,7 @@ As versões exatas das dependências estão em `CadernoAtlas.Api.csproj`.
 ```text
 CadernoAtlas.Api/
 ├── Contracts/            # DTOs de requisição e resposta, por área
+│   ├── AnotacoesCaderno/
 │   ├── Cadernos/
 │   ├── Concursos/
 │   ├── ConcursosExternos/
@@ -36,6 +37,7 @@ CadernoAtlas.Api/
 │   ├── DisciplinasEdital/
 │   ├── DisponibilidadesEstudo/
 │   ├── PlanejamentoSemanal/
+│   ├── SecoesCaderno/
 │   ├── SessoesEstudo/
 │   ├── TarefasDemanda/
 │   └── TopicosEdital/
@@ -92,8 +94,24 @@ Resumo das áreas atendidas; o contrato detalhado de cada rota está em
   **tópicos/subtópicos**
   (`/api/concursos/{concursoId}/disciplinas/{disciplinaId}/topicos`), com
   status `Pendente`, `Estudando`, `Estudado` e `Revisar`.
-- **Cadernos de estudo** (`/api/cadernos`), com CRUD completo. Ainda não há
-  interface Web para cadernos.
+- **Cadernos de estudo** (`/api/cadernos`), com CRUD completo e gestão na
+  Web (consulta, cadastro, edição e exclusão com confirmação).
+- **Seções e anotações dos cadernos**
+  (`/api/cadernos/{cadernoId}/secoes` e
+  `/api/cadernos/{cadernoId}/secoes/{secaoId}/anotacoes`), implementados
+  nesta branch e ainda não integrados à `main`: CRUD completo com
+  integridade dos IDs da rota (combinação fora do contexto retorna
+  `404`, incluindo exclusão concorrente durante a operação), exclusão
+  em cascata caderno → seções → anotações, `quantidadeAnotacoes`
+  calculada pela API e listagem de anotações resumida, sem o Markdown.
+  Título de seção/anotação tem de 2 a 150 caracteres após aparar
+  espaços e o conteúdo Markdown, de 1 a 50.000 caracteres preservados
+  como enviados; os limites contam caracteres Unicode (code points) e
+  o caractere nulo é inválido (`400`). A migration
+  `20261213213535_AdicionarSecoesEAnotacoesCaderno` existe, mas ainda
+  não foi aplicada no banco de desenvolvimento, e a Web ainda não
+  expõe seções nem anotações. Contratos completos na seção 8 de
+  [docs/endpoints.md](../../docs/endpoints.md).
 
 Convenções gerais do contrato: requisições e respostas em JSON, datas
 `DateOnly` em `yyyy-MM-dd`, carimbos temporais em ISO 8601 UTC e erros em
@@ -288,8 +306,10 @@ registrados a partir de uma execução verificável.
 - Disponibilidades de estudo não têm edição nem exclusão; demandas não têm
   exclusão física.
 - Cadernos de estudo têm gestão na Web (consulta, cadastro, edição e
-  exclusão), sem conteúdo interno nem vínculo com concursos, disciplinas
-  ou tópicos.
+  exclusão). O conteúdo interno (seções e anotações em Markdown) existe
+  somente na API, nesta branch e ainda não integrado à `main`, sem
+  tela na Web, sem a migration aplicada no desenvolvimento e sem
+  vínculo com concursos, disciplinas ou tópicos.
 
 ## Referências
 
