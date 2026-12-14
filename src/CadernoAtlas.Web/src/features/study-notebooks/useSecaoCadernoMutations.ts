@@ -89,6 +89,29 @@ interface PendingDelete {
 
 type PendingMutation = PendingCreate | PendingEdit | PendingDelete
 
+// Resultado explícito das operações que podem encerrar uma
+// exclusão: `deletedSecaoId` só é preenchido quando a inexistência
+// da seção foi confirmada (exclusão normal, reconciliação,
+// excluir novamente ou manter com consulta individual 404), para o
+// chamador limpar a seleção somente se ela for a seção excluída,
+// sem depender do estado React (que pode estar desatualizado) nem
+// do nome da decisão tomada.
+export interface SecaoMutationOutcome {
+  resolved: boolean
+  deletedSecaoId: number | null
+}
+
+const unresolvedOutcome: SecaoMutationOutcome = {
+  resolved: false,
+  deletedSecaoId: null,
+}
+
+function resolvedOutcome(
+  deletedSecaoId: number | null = null,
+): SecaoMutationOutcome {
+  return { resolved: true, deletedSecaoId }
+}
+
 interface UseSecaoCadernoMutationsReturn {
   state: SecaoMutationState
   isSubmitting: boolean
@@ -98,14 +121,14 @@ interface UseSecaoCadernoMutationsReturn {
     id: number,
     request: SecaoCadernoRequest,
   ) => Promise<SecaoCaderno>
-  deleteSecao: (secao: SecaoCaderno) => Promise<void>
-  reconcile: () => Promise<boolean>
-  acceptPossibleMatch: () => Promise<boolean>
-  stopTrackingUncertainMutation: () => boolean
-  keepCurrentAfterUncertainEdit: () => Promise<boolean>
-  reapplyAfterUncertainEdit: () => Promise<boolean>
-  keepAfterUncertainDelete: () => Promise<boolean>
-  deleteAgainAfterUncertain: () => Promise<boolean>
+  deleteSecao: (secao: SecaoCaderno) => Promise<SecaoMutationOutcome>
+  reconcile: () => Promise<SecaoMutationOutcome>
+  acceptPossibleMatch: () => Promise<SecaoMutationOutcome>
+  stopTrackingUncertainMutation: () => SecaoMutationOutcome
+  keepCurrentAfterUncertainEdit: () => Promise<SecaoMutationOutcome>
+  reapplyAfterUncertainEdit: () => Promise<SecaoMutationOutcome>
+  keepAfterUncertainDelete: () => Promise<SecaoMutationOutcome>
+  deleteAgainAfterUncertain: () => Promise<SecaoMutationOutcome>
   reset: () => void
 }
 
@@ -214,6 +237,32 @@ export function useSecaoCadernoMutations({
       setState(confirmedState)
     },
     [verifyListRefresh],
+  )
+
+  // Como finishConfirmed, mas devolve o resultado explícito em vez
+  // de lançar MutationSyncError: mesmo se a lista não atualizar, a
+  // operação está confirmada e o chamador precisa saber qual seção
+  // foi efetivamente excluída (se alguma) para ajustar a seleção.
+  const finishConfirmedOutcome = useCallback(
+    async (
+      mode: SecaoMutationMode,
+      syncMessage: string,
+      confirmedState: SecaoMutationState,
+      deletedSecaoId: number | null = null,
+    ): Promise<SecaoMutationOutcome> => {
+      try {
+        await finishConfirmed(mode, syncMessage, confirmedState)
+      } catch (error: unknown) {
+        if (error instanceof MutationSyncError) {
+          return resolvedOutcome(deletedSecaoId)
+        }
+
+        throw error
+      }
+
+      return resolvedOutcome(deletedSecaoId)
+    },
+    [finishConfirmed],
   )
 
   const createSecao = useCallback(
@@ -385,7 +434,7 @@ export function useSecaoCadernoMutations({
   )
 
   const deleteSecao = useCallback(
-    async (secao: SecaoCaderno): Promise<void> => {
+    async (secao: SecaoCaderno): Promise<SecaoMutationOutcome> => {
       ensureOperationAvailable()
 
       if (!Number.isInteger(secao.id) || secao.id <= 0) {
@@ -407,7 +456,7 @@ export function useSecaoCadernoMutations({
       try {
         await requestDelete(`${secoesPath}/${secao.id}`)
 
-        await finishConfirmed(
+        return await finishConfirmedOutcome(
           'delete',
           'A seção foi excluída, mas a lista não pôde ser atualizada. Atualize a lista para conferir o resultado.',
           {
@@ -416,10 +465,9 @@ export function useSecaoCadernoMutations({
             titulo: secao.titulo,
             message: 'Seção excluída.',
           },
+          secao.id,
         )
       } catch (error: unknown) {
-        if (error instanceof MutationSyncError) throw error
-
         if (isUncertainFailure(error)) {
           setState({
             status: 'uncertain',
@@ -431,7 +479,7 @@ export function useSecaoCadernoMutations({
         } else if (isNotFound(error)) {
           // Já não existe no servidor: a exclusão está aplicada,
           // mesmo sem o DELETE ter confirmado.
-          await finishConfirmed(
+          return await finishConfirmedOutcome(
             'delete',
             'A seção já havia sido excluída, mas a lista não pôde ser atualizada. Atualize a lista para conferir o resultado.',
             {
@@ -441,6 +489,7 @@ export function useSecaoCadernoMutations({
               message:
                 'A seção não foi encontrada: ela já havia sido excluída.',
             },
+            secao.id,
           )
         } else {
           pendingMutationRef.current = null
@@ -454,16 +503,16 @@ export function useSecaoCadernoMutations({
           })
         }
 
-        if (!isNotFound(error)) throw error
+        throw error
       } finally {
         submissionInProgressRef.current = false
         setIsSubmitting(false)
       }
     },
-    [ensureOperationAvailable, finishConfirmed, requestDelete, secoesPath],
+    [ensureOperationAvailable, finishConfirmedOutcome, requestDelete, secoesPath],
   )
 
-  const reconcile = useCallback(async (): Promise<boolean> => {
+  const reconcile = useCallback(async (): Promise<SecaoMutationOutcome> => {
     if (submissionInProgressRef.current) {
       throw new Error(
         'Aguarde a operação de seção em andamento antes de reconciliar.',
@@ -520,7 +569,7 @@ export function useSecaoCadernoMutations({
           })
         }
 
-        return false
+        return unresolvedOutcome
       }
 
       const current = await requestGet<SecaoCaderno>(
@@ -535,7 +584,7 @@ export function useSecaoCadernoMutations({
 
       if (pending.mode === 'edit') {
         if (matchesRequest(current, pending.request)) {
-          await finishConfirmed(
+          return await finishConfirmedOutcome(
             'edit',
             'A edição da seção foi confirmada, mas a lista não pôde ser atualizada. Atualize a lista para conferir o resultado.',
             {
@@ -546,8 +595,6 @@ export function useSecaoCadernoMutations({
                 'Edição confirmada: os dados atuais já são os enviados.',
             },
           )
-
-          return true
         }
 
         setState({
@@ -559,7 +606,7 @@ export function useSecaoCadernoMutations({
             'A seção existe, mas os dados atuais diferem dos enviados. Não repita a edição automaticamente; decida explicitamente como resolver.',
         })
 
-        return false
+        return unresolvedOutcome
       }
 
       setState({
@@ -571,9 +618,8 @@ export function useSecaoCadernoMutations({
           'A seção ainda existe. A exclusão original pode ter sido aplicada depois desta consulta; decida explicitamente como resolver.',
       })
 
-      return false
+      return unresolvedOutcome
     } catch (error: unknown) {
-      if (error instanceof MutationSyncError) throw error
 
       if (isNotFound(error)) {
         if (pending.mode === 'create') {
@@ -587,7 +633,7 @@ export function useSecaoCadernoMutations({
               'O caderno de estudo não foi encontrado. Volte à lista de cadernos e atualize.',
           })
 
-          return true
+          return resolvedOutcome()
         }
 
         if (pending.mode === 'edit') {
@@ -598,10 +644,12 @@ export function useSecaoCadernoMutations({
               'A seção ou o caderno não foi encontrado durante a reconciliação. Atualize a lista de seções.',
           })
 
-          return true
+          return resolvedOutcome()
         }
 
-        await finishConfirmed(
+        // Consulta individual 404 na exclusão incerta confirma a
+        // inexistência: o ID excluído é o da operação pendente.
+        return await finishConfirmedOutcome(
           'delete',
           'A exclusão da seção foi confirmada, mas a lista não pôde ser atualizada. Atualize a lista para conferir o resultado.',
           {
@@ -610,9 +658,8 @@ export function useSecaoCadernoMutations({
             titulo: pending.titulo,
             message: 'Exclusão confirmada: a seção não existe mais.',
           },
+          pending.id,
         )
-
-        return true
       }
 
       // A consulta falhou: a pendência é preservada e qualquer
@@ -639,14 +686,14 @@ export function useSecaoCadernoMutations({
       reconciliationInProgressRef.current = false
       setIsReconciling(false)
     }
-  }, [finishConfirmed, requestGet, secoesPath])
+  }, [finishConfirmedOutcome, requestGet, secoesPath])
 
   // Aceite explícito da possível correspondência: reconfirma na
   // lista, no momento da decisão, que o candidato continua
   // existindo, compatível e único. Se ele tiver mudado, sumido ou
   // deixado de ser único, a pendência é preservada sem encerrar o
   // acompanhamento com base em consulta antiga.
-  const acceptPossibleMatch = useCallback(async (): Promise<boolean> => {
+  const acceptPossibleMatch = useCallback(async (): Promise<SecaoMutationOutcome> => {
     const pending = pendingMutationRef.current
 
     if (
@@ -657,7 +704,7 @@ export function useSecaoCadernoMutations({
       state.mode !== 'create' ||
       !state.possibleMatch
     ) {
-      return false
+      return unresolvedOutcome
     }
 
     const acceptedId = state.possibleMatch.id
@@ -689,7 +736,7 @@ export function useSecaoCadernoMutations({
             'Você optou por utilizar o registro existente. Não foi possível determinar se ele foi criado pela requisição original.',
         })
 
-        return true
+        return resolvedOutcome()
       }
 
       setState({
@@ -706,7 +753,7 @@ export function useSecaoCadernoMutations({
               : 'Foram encontrados vários cadastros novos com os mesmos dados. Não é possível identificar com segurança qual corresponde à operação.',
       })
 
-      return false
+      return unresolvedOutcome
     } catch (error: unknown) {
       if (isNotFound(error)) {
         // Na consulta da lista, 404 só significa caderno
@@ -718,7 +765,7 @@ export function useSecaoCadernoMutations({
             'O caderno de estudo não foi encontrado. Volte à lista de cadernos e atualize.',
         })
 
-        return true
+        return resolvedOutcome()
       }
 
       setState((previous) => ({
@@ -735,27 +782,27 @@ export function useSecaoCadernoMutations({
         )} Consulte a lista novamente antes de decidir.`,
       }))
 
-      return false
+      return unresolvedOutcome
     } finally {
       reconciliationInProgressRef.current = false
       setIsReconciling(false)
     }
   }, [requestGet, secoesPath, state])
 
-  const stopTrackingUncertainMutation = useCallback((): boolean => {
+  const stopTrackingUncertainMutation = useCallback((): SecaoMutationOutcome => {
     if (
       submissionInProgressRef.current ||
       reconciliationInProgressRef.current ||
       pendingMutationRef.current?.mode !== 'create' ||
       state.status !== 'uncertain'
     ) {
-      return false
+      return unresolvedOutcome
     }
 
     pendingMutationRef.current = null
     setState({ status: 'idle' })
 
-    return true
+    return resolvedOutcome()
   }, [state.status])
 
   // Decisões explícitas de edição/exclusão incertas. Todas exigem
@@ -773,8 +820,8 @@ export function useSecaoCadernoMutations({
       mode: 'edit' | 'delete',
       decide: (
         pending: PendingEdit | PendingDelete,
-      ) => Promise<boolean>,
-    ): Promise<boolean> => {
+      ) => Promise<SecaoMutationOutcome>,
+    ): Promise<SecaoMutationOutcome> => {
       const pending = pendingMutationRef.current
 
       if (submissionInProgressRef.current) {
@@ -812,7 +859,7 @@ export function useSecaoCadernoMutations({
   )
 
   const preservePendingAfterDecisionFailure = useCallback(
-    (pending: PendingEdit | PendingDelete, error: unknown): false => {
+    (pending: PendingEdit | PendingDelete, error: unknown): SecaoMutationOutcome => {
       setState((previous) => ({
         status: 'uncertain',
         mode: pending.mode,
@@ -828,7 +875,7 @@ export function useSecaoCadernoMutations({
         )} Consulte a seção novamente antes de decidir.`,
       }))
 
-      return false
+      return unresolvedOutcome
     },
     [],
   )
@@ -851,14 +898,14 @@ export function useSecaoCadernoMutations({
   )
 
   const keepCurrentAfterUncertainEdit =
-    useCallback(async (): Promise<boolean> => {
+    useCallback(async (): Promise<SecaoMutationOutcome> => {
       return runDecision('edit', async (pending) => {
-        if (pending.mode !== 'edit') return false
+        if (pending.mode !== 'edit') return unresolvedOutcome
 
         try {
           const current = await fetchCurrent(pending)
 
-          await finishConfirmed(
+          return await finishConfirmedOutcome(
             'edit',
             'Você optou por usar os dados atuais do servidor, mas a lista não pôde ser atualizada. Atualize a lista para conferir o resultado.',
             {
@@ -868,11 +915,7 @@ export function useSecaoCadernoMutations({
                 'Você optou por usar os dados atuais do servidor. Nenhuma nova edição foi enviada; a requisição original ainda pode ser concluída depois pelo servidor.',
             },
           )
-
-          return true
         } catch (error: unknown) {
-          if (error instanceof MutationSyncError) throw error
-
           if (isNotFound(error)) {
             pendingMutationRef.current = null
             setState({
@@ -881,7 +924,7 @@ export function useSecaoCadernoMutations({
                 'A seção ou o caderno não foi encontrado. Atualize a lista de seções.',
             })
 
-            return true
+            return resolvedOutcome()
           }
 
           return preservePendingAfterDecisionFailure(pending, error)
@@ -889,21 +932,21 @@ export function useSecaoCadernoMutations({
       })
     }, [
       fetchCurrent,
-      finishConfirmed,
+      finishConfirmedOutcome,
       preservePendingAfterDecisionFailure,
       runDecision,
     ])
 
   const reapplyAfterUncertainEdit =
-    useCallback(async (): Promise<boolean> => {
+    useCallback(async (): Promise<SecaoMutationOutcome> => {
       return runDecision('edit', async (pending) => {
-        if (pending.mode !== 'edit') return false
+        if (pending.mode !== 'edit') return unresolvedOutcome
 
         try {
           const current = await fetchCurrent(pending)
 
           if (matchesRequest(current, pending.request)) {
-            await finishConfirmed(
+            return await finishConfirmedOutcome(
               'edit',
               'A edição da seção foi confirmada, mas a lista não pôde ser atualizada. Atualize a lista para conferir o resultado.',
               {
@@ -914,8 +957,6 @@ export function useSecaoCadernoMutations({
                   'Os dados atuais já são os enviados; nenhuma nova edição foi enviada.',
               },
             )
-
-            return true
           }
 
           const secao = await requestPut<SecaoCaderno, SecaoCadernoRequest>(
@@ -923,7 +964,7 @@ export function useSecaoCadernoMutations({
             pending.request,
           )
 
-          await finishConfirmed(
+          return await finishConfirmedOutcome(
             'edit',
             'A seção foi atualizada, mas a lista não pôde ser atualizada. Atualize a lista para conferir o resultado.',
             {
@@ -933,11 +974,7 @@ export function useSecaoCadernoMutations({
               message: 'Alterações reaplicadas à seção.',
             },
           )
-
-          return true
         } catch (error: unknown) {
-          if (error instanceof MutationSyncError) throw error
-
           if (isNotFound(error)) {
             pendingMutationRef.current = null
             setState({
@@ -946,7 +983,7 @@ export function useSecaoCadernoMutations({
                 'A seção ou o caderno não foi encontrado. Atualize a lista de seções.',
             })
 
-            return true
+            return resolvedOutcome()
           }
 
           return preservePendingAfterDecisionFailure(pending, error)
@@ -954,7 +991,7 @@ export function useSecaoCadernoMutations({
       })
     }, [
       fetchCurrent,
-      finishConfirmed,
+      finishConfirmedOutcome,
       preservePendingAfterDecisionFailure,
       requestPut,
       runDecision,
@@ -962,14 +999,14 @@ export function useSecaoCadernoMutations({
     ])
 
   const keepAfterUncertainDelete =
-    useCallback(async (): Promise<boolean> => {
+    useCallback(async (): Promise<SecaoMutationOutcome> => {
       return runDecision('delete', async (pending) => {
-        if (pending.mode !== 'delete') return false
+        if (pending.mode !== 'delete') return unresolvedOutcome
 
         try {
           const current = await fetchCurrent(pending)
 
-          await finishConfirmed(
+          return await finishConfirmedOutcome(
             'delete',
             'Você optou por manter a seção, mas a lista não pôde ser atualizada. Atualize a lista para conferir o resultado.',
             {
@@ -978,14 +1015,11 @@ export function useSecaoCadernoMutations({
               message:
                 'Você optou por manter a seção. Nenhuma nova exclusão foi enviada; a requisição original ainda pode ser concluída depois pelo servidor.',
             },
+            null,
           )
-
-          return true
         } catch (error: unknown) {
-          if (error instanceof MutationSyncError) throw error
-
           if (isNotFound(error)) {
-            await finishConfirmed(
+            return await finishConfirmedOutcome(
               'delete',
               'A exclusão da seção foi confirmada, mas a lista não pôde ser atualizada. Atualize a lista para conferir o resultado.',
               {
@@ -995,9 +1029,8 @@ export function useSecaoCadernoMutations({
                 message:
                   'Exclusão confirmada: a seção não existe mais.',
               },
+              pending.id,
             )
-
-            return true
           }
 
           return preservePendingAfterDecisionFailure(pending, error)
@@ -1005,21 +1038,21 @@ export function useSecaoCadernoMutations({
       })
     }, [
       fetchCurrent,
-      finishConfirmed,
+      finishConfirmedOutcome,
       preservePendingAfterDecisionFailure,
       runDecision,
     ])
 
   const deleteAgainAfterUncertain =
-    useCallback(async (): Promise<boolean> => {
+    useCallback(async (): Promise<SecaoMutationOutcome> => {
       return runDecision('delete', async (pending) => {
-        if (pending.mode !== 'delete') return false
+        if (pending.mode !== 'delete') return unresolvedOutcome
 
         try {
           await fetchCurrent(pending)
           await requestDelete(`${secoesPath}/${pending.id}`)
 
-          await finishConfirmed(
+          return await finishConfirmedOutcome(
             'delete',
             'A seção foi excluída, mas a lista não pôde ser atualizada. Atualize a lista para conferir o resultado.',
             {
@@ -1028,14 +1061,11 @@ export function useSecaoCadernoMutations({
               titulo: pending.titulo,
               message: 'Seção excluída.',
             },
+            pending.id,
           )
-
-          return true
         } catch (error: unknown) {
-          if (error instanceof MutationSyncError) throw error
-
           if (isNotFound(error)) {
-            await finishConfirmed(
+            return await finishConfirmedOutcome(
               'delete',
               'A exclusão da seção foi confirmada, mas a lista não pôde ser atualizada. Atualize a lista para conferir o resultado.',
               {
@@ -1045,9 +1075,8 @@ export function useSecaoCadernoMutations({
                 message:
                   'Exclusão confirmada: a seção não existe mais.',
               },
+              pending.id,
             )
-
-            return true
           }
 
           return preservePendingAfterDecisionFailure(pending, error)
@@ -1055,7 +1084,7 @@ export function useSecaoCadernoMutations({
       })
     }, [
       fetchCurrent,
-      finishConfirmed,
+      finishConfirmedOutcome,
       preservePendingAfterDecisionFailure,
       requestDelete,
       runDecision,

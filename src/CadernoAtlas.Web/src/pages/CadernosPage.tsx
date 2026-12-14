@@ -32,26 +32,31 @@ export default function CadernosPage({ active }: CadernosPageProps) {
   const [workspaceVisible, setWorkspaceVisible] = useState(false)
   const [workspaceOperationPending, setWorkspaceOperationPending] =
     useState(false)
+  const [workspaceUnsavedForm, setWorkspaceUnsavedForm] = useState(false)
   const [openContentNotice, setOpenContentNotice] = useState<string | null>(
     null,
   )
 
-  // Operação de seção em envio ou incerta no caderno aberto trava
-  // abrir outro caderno (desmontaria o workspace e perderia o
-  // acompanhamento) e editar/excluir o caderno aberto (a pendência
-  // ficaria sem caminho de resolução). Reabrir o mesmo caderno
-  // continua permitido e preserva o contexto.
-  function isLockedByWorkspaceOperation(cadernoId: number): boolean {
+  // Operação de seção em envio ou incerta, ou formulário de seção
+  // com alterações não salvas, no caderno aberto trava abrir outro
+  // caderno (desmontaria o workspace e perderia o acompanhamento
+  // ou o rascunho) e editar/excluir o caderno aberto. Reabrir o
+  // mesmo caderno continua permitido e preserva o contexto.
+  const workspaceLocked = workspaceOperationPending || workspaceUnsavedForm
+
+  function isLockedByWorkspace(cadernoId: number): boolean {
     return (
-      workspaceOperationPending &&
+      workspaceLocked &&
       openCaderno !== null &&
       openCaderno.id === cadernoId
     )
   }
 
-  function warnWorkspaceOperationPending(): void {
+  function warnWorkspaceLocked(): void {
     setOpenContentNotice(
-      'Há uma operação de seção em envio ou ainda não confirmada no caderno aberto. Resolva o acompanhamento antes de abrir outro caderno ou editar/excluir o caderno aberto.',
+      workspaceUnsavedForm && !workspaceOperationPending
+        ? 'Há alterações não salvas no formulário de seção do caderno aberto. Salve ou cancele antes de abrir outro caderno ou editar/excluir o caderno aberto.'
+        : 'Há uma operação de seção em envio ou ainda não confirmada no caderno aberto. Resolva o acompanhamento antes de abrir outro caderno ou editar/excluir o caderno aberto.',
     )
   }
 
@@ -78,8 +83,8 @@ export default function CadernosPage({ active }: CadernosPageProps) {
   }
 
   function startEdit(caderno: Caderno): void {
-    if (isLockedByWorkspaceOperation(caderno.id)) {
-      warnWorkspaceOperationPending()
+    if (isLockedByWorkspace(caderno.id)) {
+      warnWorkspaceLocked()
       return
     }
 
@@ -131,8 +136,8 @@ export default function CadernosPage({ active }: CadernosPageProps) {
   }
 
   async function handleDelete(caderno: Caderno): Promise<void> {
-    if (isLockedByWorkspaceOperation(caderno.id)) {
-      warnWorkspaceOperationPending()
+    if (isLockedByWorkspace(caderno.id)) {
+      warnWorkspaceLocked()
       return
     }
 
@@ -210,11 +215,11 @@ export default function CadernosPage({ active }: CadernosPageProps) {
     }
 
     if (
-      workspaceOperationPending &&
+      workspaceLocked &&
       openCaderno !== null &&
       openCaderno.id !== caderno.id
     ) {
-      warnWorkspaceOperationPending()
+      warnWorkspaceLocked()
       return
     }
 
@@ -264,6 +269,14 @@ export default function CadernosPage({ active }: CadernosPageProps) {
         </p>
       )}
 
+      {workspaceUnsavedForm && !workspaceVisible && (
+        <p className="form-error" role="alert">
+          Há alterações não salvas no formulário de seção do caderno
+          aberto. Reabra o caderno para salvar ou cancelar antes de
+          abrir outro caderno.
+        </p>
+      )}
+
       <div hidden={workspaceVisible}>
       <CadernosPanel
         state={state}
@@ -274,9 +287,7 @@ export default function CadernosPage({ active }: CadernosPageProps) {
         isSubmitting={mutations.isSubmitting}
         isReconciling={mutations.isReconciling}
         lockedCadernoId={
-          workspaceOperationPending && openCaderno
-            ? openCaderno.id
-            : null
+          workspaceLocked && openCaderno ? openCaderno.id : null
         }
         onStartCreate={startCreate}
         onStartEdit={startEdit}
@@ -297,6 +308,7 @@ export default function CadernosPage({ active }: CadernosPageProps) {
             active={active && workspaceVisible}
             onBack={handleBackFromWorkspace}
             onOperationPendingChange={setWorkspaceOperationPending}
+            onUnsavedFormChange={setWorkspaceUnsavedForm}
           />
         </div>
       )}

@@ -22,6 +22,7 @@ interface CadernoConteudoWorkspaceProps {
   active: boolean
   onBack: () => void
   onOperationPendingChange: (pending: boolean) => void
+  onUnsavedFormChange: (unsaved: boolean) => void
 }
 
 type SecaoFormMode = 'create' | 'edit' | null
@@ -93,11 +94,13 @@ export default function CadernoConteudoWorkspace({
   active,
   onBack,
   onOperationPendingChange,
+  onUnsavedFormChange,
 }: CadernoConteudoWorkspaceProps) {
   const secoes = useSecoesCaderno({ active, cadernoId: caderno.id })
   const mutations = useSecaoCadernoMutations({ cadernoId: caderno.id })
 
   const [formMode, setFormMode] = useState<SecaoFormMode>(null)
+  const [formDirty, setFormDirty] = useState(false)
   const [editingSecao, setEditingSecao] = useState<SecaoCaderno | null>(null)
   const [selectedSecaoId, setSelectedSecaoId] = useState<number | null>(null)
   const [selectedAnotacaoId, setSelectedAnotacaoId] = useState<number | null>(
@@ -179,6 +182,31 @@ export default function CadernoConteudoWorkspace({
     onOperationPendingChange(operationPending)
   }, [onOperationPendingChange, operationPending])
 
+  // Formulário de seção com alterações não salvas: a página trava
+  // abrir outro caderno (desmontaria este workspace e perderia o
+  // rascunho); voltar e reabrir o mesmo preserva o formulário.
+  const unsavedForm = formMode !== null && formDirty
+
+  useEffect(() => {
+    onUnsavedFormChange(unsavedForm)
+  }, [onUnsavedFormChange, unsavedForm])
+
+  useEffect(
+    () => () => {
+      onUnsavedFormChange(false)
+    },
+    [onUnsavedFormChange],
+  )
+
+  // Seleção atual para os desfechos assíncronos: o ID excluído vem
+  // do retorno da mutação e é comparado com a seleção vigente no
+  // momento da conclusão, não com a capturada no clique.
+  const selectedSecaoIdRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    selectedSecaoIdRef.current = selectedSecaoId
+  }, [selectedSecaoId])
+
   useEffect(() => {
     if (active && !wasActiveRef.current) {
       headingRef.current?.focus()
@@ -202,6 +230,7 @@ export default function CadernoConteudoWorkspace({
 
   function closeFormAndRefresh(): void {
     setFormMode(null)
+    setFormDirty(false)
     setEditingSecao(null)
     secoes.retry()
     focusHeading()
@@ -249,53 +278,43 @@ export default function CadernoConteudoWorkspace({
     // O modal permanece aberto (com busy) até a operação assentar,
     // como no painel de cadernos; só então fecha.
     try {
-      await mutations.deleteSecao(target)
-      clearSelectionIfDeleted(target.id)
+      const outcome = await mutations.deleteSecao(target)
+      clearSelectionIfDeleted(outcome.deletedSecaoId)
       secoes.retry()
-    } catch (error: unknown) {
-      if (isMutationSyncError(error)) {
-        clearSelectionIfDeleted(target.id)
-        secoes.retry()
-      }
+    } catch {
+      // Incerteza ou erro definido: nenhuma exclusão foi
+      // confirmada, a seleção é preservada e o estado da mutação
+      // apresenta o acompanhamento ou o erro.
     } finally {
       setDeleteTarget(null)
       focusHeadingAfterModalClose()
     }
   }
 
-  function clearSelectionIfDeleted(secaoId: number): void {
-    // Exclusão confirmada (ou confirmada sem sincronizar a lista):
-    // a seleção do alvo é encerrada mesmo se o refresh falhar, para
-    // não consultar anotações de uma seção que não existe mais.
-    if (selectedSecaoId === secaoId) {
+  function clearSelectionIfDeleted(deletedSecaoId: number | null): void {
+    // Só a exclusão confirmada da própria seção selecionada limpa
+    // a seleção (mesmo se o refresh da lista falhar, para não
+    // consultar anotações de uma seção que não existe mais).
+    // Excluir outra seção preserva a seleção e o detalhe atuais.
+    if (
+      deletedSecaoId !== null &&
+      selectedSecaoIdRef.current === deletedSecaoId
+    ) {
       setSelectedSecaoId(null)
       setSelectedAnotacaoId(null)
     }
   }
 
   async function handleReconcile(): Promise<void> {
-    const wasDelete =
-      mutations.state.status === 'uncertain' &&
-      mutations.state.mode === 'delete'
     try {
-      const resolved = await mutations.reconcile()
-      if (resolved) {
-        // Exclusão confirmada na reconciliação: encerra a seleção
-        // para não consultar a seção removida se o refresh falhar.
-        if (wasDelete) {
-          setSelectedSecaoId(null)
-          setSelectedAnotacaoId(null)
-        }
+      const outcome = await mutations.reconcile()
+      if (outcome.resolved) {
+        clearSelectionIfDeleted(outcome.deletedSecaoId)
         closeFormAndRefresh()
       }
-    } catch (error: unknown) {
-      if (isMutationSyncError(error)) {
-        if (wasDelete) {
-          setSelectedSecaoId(null)
-          setSelectedAnotacaoId(null)
-        }
-        closeFormAndRefresh()
-      }
+    } catch {
+      // Falha de consulta preserva a pendência e a seleção; o erro
+      // já está no estado da mutação.
     }
   }
 
@@ -305,42 +324,34 @@ export default function CadernoConteudoWorkspace({
     let resolved = false
     // O modal permanece aberto (com busy) até a decisão assentar.
     try {
-      switch (decision) {
-        case 'accept-match':
-          resolved = await mutations.acceptPossibleMatch()
-          break
-        case 'stop-tracking':
-          resolved = mutations.stopTrackingUncertainMutation()
-          break
-        case 'keep-current':
-          resolved = await mutations.keepCurrentAfterUncertainEdit()
-          break
-        case 'reapply':
-          resolved = await mutations.reapplyAfterUncertainEdit()
-          break
-        case 'keep-section':
-          resolved = await mutations.keepAfterUncertainDelete()
-          break
-        case 'delete-again':
-          resolved = await mutations.deleteAgainAfterUncertain()
-          break
-      }
+      // O desfecho informa o ID efetivamente excluído, se houver:
+      // excluir novamente e manter com consulta 404 confirmam a
+      // exclusão; manter com a seção existente não exclui nada.
+      // A seleção só limpa se for a seção excluída.
+      const outcome = await (async () => {
+        switch (decision) {
+          case 'accept-match':
+            return mutations.acceptPossibleMatch()
+          case 'stop-tracking':
+            return mutations.stopTrackingUncertainMutation()
+          case 'keep-current':
+            return mutations.keepCurrentAfterUncertainEdit()
+          case 'reapply':
+            return mutations.reapplyAfterUncertainEdit()
+          case 'keep-section':
+            return mutations.keepAfterUncertainDelete()
+          case 'delete-again':
+            return mutations.deleteAgainAfterUncertain()
+        }
+      })()
+      resolved = outcome.resolved
       if (resolved) {
-        if (decision === 'delete-again') {
-          setSelectedSecaoId(null)
-          setSelectedAnotacaoId(null)
-        }
+        clearSelectionIfDeleted(outcome.deletedSecaoId)
         closeFormAndRefresh()
       }
-    } catch (error: unknown) {
-      if (isMutationSyncError(error)) {
-        resolved = true
-        if (decision === 'delete-again') {
-          setSelectedSecaoId(null)
-          setSelectedAnotacaoId(null)
-        }
-        closeFormAndRefresh()
-      }
+    } catch {
+      // Decisão recusada ou falha de consulta preserva a pendência
+      // e a seleção; o estado da mutação apresenta o motivo.
     } finally {
       setPendingDecision(null)
       // Resolvido: o formulário fecha e o acionador some, então o
@@ -354,6 +365,7 @@ export default function CadernoConteudoWorkspace({
     mutations.reset()
     if (mutations.state.status === 'uncertain') return
     setFormMode(null)
+    setFormDirty(false)
     setEditingSecao(null)
     focusHeading()
   }
@@ -509,6 +521,7 @@ export default function CadernoConteudoWorkspace({
           onCancel={handleCancelForm}
           onReconcile={handleReconcile}
           onRequestDecision={setPendingDecision}
+          onDirtyChange={setFormDirty}
         />
       )}
 
@@ -523,6 +536,7 @@ export default function CadernoConteudoWorkspace({
           onCancel={handleCancelForm}
           onReconcile={handleReconcile}
           onRequestDecision={setPendingDecision}
+          onDirtyChange={setFormDirty}
         />
       )}
 
@@ -730,6 +744,18 @@ export default function CadernoConteudoWorkspace({
                 description={detalhe.state.error}
                 onRetry={detalhe.retry}
                 variant="danger"
+              />
+            )}
+
+          {effectiveAnotacaoId !== null &&
+            detalhe.state.status === 'error' &&
+            detalhe.state.data && (
+              <StatusMessage
+                title="A anotação pode estar desatualizada"
+                description={detalhe.state.error}
+                onRetry={detalhe.retry}
+                compact
+                variant="warning"
               />
             )}
 

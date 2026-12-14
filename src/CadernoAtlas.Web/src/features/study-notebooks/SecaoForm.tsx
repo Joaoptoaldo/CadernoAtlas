@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { isMutationSyncError } from '../shared/mutationOutcome'
 import type {
   SecaoCaderno,
@@ -17,6 +17,7 @@ interface SecaoFormBaseProps {
   onCancel: () => void
   onReconcile: () => Promise<void>
   onRequestDecision: (decision: SecaoUncertainDecision) => void
+  onDirtyChange: (dirty: boolean) => void
 }
 
 export type SecaoFormProps =
@@ -56,6 +57,7 @@ export default function SecaoForm(props: SecaoFormProps) {
     onCancel,
     onReconcile,
     onRequestDecision,
+    onDirtyChange,
   } = props
 
   const [titulo, setTitulo] = useState(() =>
@@ -65,6 +67,23 @@ export default function SecaoForm(props: SecaoFormProps) {
   const [error, setError] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const submissionInProgressRef = useRef(false)
+
+  // Alteração não salva em relação ao valor inicial (comparação
+  // após trim, como no envio): formulário intocado ou revertido
+  // ao título original não bloqueia a navegação.
+  const initialTitulo = mode === 'edit' ? props.initialValue.titulo : ''
+  const dirty = titulo.trim() !== initialTitulo.trim()
+
+  useEffect(() => {
+    onDirtyChange(dirty)
+  }, [dirty, onDirtyChange])
+
+  useEffect(
+    () => () => {
+      onDirtyChange(false)
+    },
+    [onDirtyChange],
+  )
 
   const outcomeUnknown =
     mutationState.status === 'uncertain' && mutationState.mode === mode
