@@ -134,19 +134,32 @@ sessões planejadas da semana e da distribuição por demanda.
   confirmação explicando a cascata sobre as anotações, usando a
   `quantidadeAnotacoes` retornada pela API. Ao selecionar uma seção, a
   Web lista os resumos das anotações e, ao selecionar uma anotação,
-  consulta o detalhe sob demanda e apresenta o conteúdo Markdown
-  original, preservando quebras de linha e espaços. Anotações podem
-  ser criadas, editadas e excluídas no workspace: o editor é um
-  textarea monoespaçado, o Markdown é enviado exatamente como
-  digitado (título aparado; limites em code points), rascunhos não
+  consulta o detalhe sob demanda e apresenta o conteúdo formatado.
+  Anotações podem ser criadas, editadas e excluídas no workspace: o
+  editor visual (Tiptap) é o modo padrão, com barra de formatação, e
+  a edição direta em Markdown em textarea monoespaçado continua
+  disponível como alternativa; o formato persistido continua sendo
+  Markdown (título aparado; limites em code points), rascunhos não
   salvos travam trocar de seção/anotação ou abrir outro caderno e
   cancelar com alterações pede confirmação. Voltar à listagem
   preserva a seleção e o acompanhamento de operações incertas de
   seção e de anotação, que seguem o mesmo padrão dos cadernos:
   nunca são repetidas automaticamente e exigem consulta e decisão
   explícita. A confirmação de exclusão do caderno avisa que seções
-  e anotações também serão removidas. Não há pré-visualização
-  formatada, anexos, pastas, tags
+  e anotações também serão removidas. A leitura é formatada
+  (react-markdown + remark-gfm, sem HTML arbitrário). Abrir ou
+  alternar de modo sem editar preserva o Markdown original
+  exatamente; editar no editor visual gera Markdown equivalente,
+  com sintaxe normalizada, preservando imagens em Markdown (URL,
+  texto alternativo, título e posição no texto; URL com protocolo
+  perigoso não é renderizada; imagem dentro de link perde o link,
+  com aviso no formulário). HTML arbitrário no conteúdo não é executado nem
+  preservado ao regenerar após edição visual, e nota de rodapé,
+  entidade HTML nomeada (como `&copy;`) e subscrito com `~` único
+  (como `H~2~O`) também não são preservados nessa regeneração: o
+  formulário avisa quando o conteúdo usa essas construções, e o
+  modo Markdown as mantém exatamente. Não há
+  anexos, pastas, tags
   nem vínculo com concursos, disciplinas ou tópicos, e os registros
   não são separados por usuário.
 

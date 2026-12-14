@@ -110,8 +110,12 @@ Resumo das áreas atendidas; o contrato detalhado de cada rota está em
   o caractere nulo é inválido (`400`). A migration
   `20261213213535_AdicionarSecoesEAnotacoesCaderno` foi aplicada no
   banco de desenvolvimento. A Web expõe o workspace de conteúdo com
-  gestão de seções e de anotações, com editor Markdown em textarea
-  monoespaçado e sem pré-visualização formatada. Contratos completos
+  gestão de seções e de anotações, com editor visual (Tiptap) como modo padrão, edição direta em
+  Markdown como alternativa e leitura formatada; imagens em
+  Markdown são preservadas na edição visual (imagem dentro de
+  link perde o link, com aviso no formulário), e nota de rodapé,
+  entidade HTML nomeada e subscrito com `~` único só no modo
+  Markdown, com aviso no formulário. Contratos completos
   na seção 8 de
   [docs/endpoints.md](../../docs/endpoints.md).
 
@@ -309,8 +313,9 @@ registrados a partir de uma execução verificável.
   exclusão física.
 - Cadernos de estudo têm gestão na Web (consulta, cadastro, edição e
   exclusão) e workspace de conteúdo com gestão de seções e de
-  anotações em Markdown (editor em textarea, sem pré-visualização
-  formatada). O conteúdo interno está integrado à `main` (PRs #44 e
+  anotações em Markdown (editor visual como modo padrão, edição direta em Markdown
+  como alternativa e leitura formatada, com as limitações de
+  conversão registradas no README da Web). O conteúdo interno está integrado à `main` (PRs #44 e
   #45), com a migration aplicada no desenvolvimento e sem vínculo
   com concursos, disciplinas ou tópicos.
 

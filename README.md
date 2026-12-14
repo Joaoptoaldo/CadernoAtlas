@@ -74,9 +74,14 @@ resultado incerto na interface.
   `/api/cadernos/{cadernoId}/secoes/{secaoId}/anotacoes`, exclusão em
   cascata e contratos em [docs/endpoints.md](docs/endpoints.md). A Web
   expõe esse conteúdo no workspace da seção de cadernos: gestão de
-  seções e gestão de anotações com editor Markdown em textarea
-  monoespaçado, preservando o conteúdo exatamente como digitado e
-  sem pré-visualização formatada nesta entrega. Não há anexos nem vínculo
+  seções e gestão de anotações com editor visual (Tiptap) como modo padrão, com edição direta em
+  Markdown em textarea monoespaçado como alternativa e leitura formatada; o
+  formato persistido continua sendo Markdown
+  das anotações, preservando o conteúdo exatamente como digitado e
+  imagens em Markdown ao editar no visual (imagem dentro de link
+  perde o link, com aviso no formulário); nota de rodapé, entidade
+  HTML nomeada e subscrito com `~` único só são preservados no modo
+  Markdown, com aviso no formulário. Não há anexos nem vínculo
   com concursos, disciplinas ou tópicos.
 
 ## Arquitetura
