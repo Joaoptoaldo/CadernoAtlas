@@ -394,7 +394,9 @@ editor visual (Tiptap) como modo padrão, edição direta em Markdown
 em textarea monoespaçado como alternativa e leitura formatada via
 react-markdown + remark-gfm (sem HTML arbitrário); imagens em
 Markdown são preservadas na edição visual (imagem dentro de link
-perde o link, com aviso no formulário), e nota de rodapé,
+perde o link, com aviso no formulário), HTML arbitrário bloqueia a
+edição visual da anotação (edição só no modo Markdown, com o
+original preservado exatamente), e nota de rodapé,
 entidade HTML nomeada e subscrito com `~` único só são preservados
 no modo Markdown, com aviso no formulário. Validação em code points,
 proteção de rascunhos e o mesmo tratamento de resultados incertos. Não foram
