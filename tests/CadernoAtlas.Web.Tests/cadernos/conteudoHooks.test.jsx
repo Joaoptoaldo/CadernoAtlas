@@ -119,7 +119,7 @@ describe('hooks de consulta do conteúdo dos cadernos', () => {
     expect(result.current.state.possibleMatch?.id).toBe(12)
     let accepted
     await act(async () => { accepted = await result.current.acceptPossibleMatch() })
-    expect(accepted).toBe(true)
+    expect(accepted).toEqual({ resolved: true, deletedSecaoId: null })
     expect(result.current.state).toEqual({
       status: 'not-found',
       message: 'O caderno de estudo não foi encontrado. Volte à lista de cadernos e atualize.',
@@ -141,5 +141,60 @@ describe('hooks de consulta do conteúdo dos cadernos', () => {
       useAnotacoesSecao({ active: true, cadernoId: 1, secaoId: 999, apiGet }))
     await waitFor(() => expect(result.current.state.status).toBe('error'))
     expect(result.current.state.error).toBe('Seção não encontrada.')
+  })
+
+  it('exclusão incerta expõe o ID excluído; falha de consulta preserva a pendência', async () => {
+    const geo = { ...secao, id: 11, titulo: 'Geometria', quantidadeAnotacoes: 0 }
+    const notFound = new Error('Não encontrada.'); notFound.status = 404
+    const unavailable = new Error('Consulta indisponível.'); unavailable.status = 503
+
+    // Manter com consulta individual 404 confirma a exclusão da seção 11;
+    // antes, uma falha de consulta na reconciliação preserva a pendência.
+    let individualGets = 0
+    const apiGetManter = vi.fn(async (path) => {
+      if (path === '/api/cadernos/1/secoes') return [secao]
+      individualGets += 1
+      if (individualGets === 1) throw unavailable
+      if (individualGets === 2) return geo
+      throw notFound
+    })
+    const apiDeleteManter = vi.fn(async () => { throw new TypeError('Failed to fetch') })
+    const manter = renderHook(() =>
+      useSecaoCadernoMutations({ cadernoId: 1, apiGet: apiGetManter, apiDelete: apiDeleteManter }))
+    await act(async () => {
+      await manter.result.current.deleteSecao(geo).catch(() => {})
+    })
+    expect(manter.result.current.state.status).toBe('uncertain')
+    await act(async () => {
+      await manter.result.current.reconcile().catch(() => {})
+    })
+    expect(manter.result.current.state.status).toBe('uncertain')
+    expect(manter.result.current.state.reconciliationError).toBe('Consulta indisponível.')
+    let outcome
+    await act(async () => { outcome = await manter.result.current.reconcile() })
+    expect(outcome).toEqual({ resolved: false, deletedSecaoId: null })
+    await act(async () => {
+      outcome = await manter.result.current.keepAfterUncertainDelete()
+    })
+    expect(outcome).toEqual({ resolved: true, deletedSecaoId: 11 })
+    expect(manter.result.current.state.status).toBe('deleted')
+
+    // Excluir novamente também expõe o ID efetivamente excluído.
+    const apiGetExcluir = vi.fn(async (path) =>
+      path === '/api/cadernos/1/secoes' ? [secao] : geo)
+    const apiDeleteExcluir = vi.fn()
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(undefined)
+    const excluir = renderHook(() =>
+      useSecaoCadernoMutations({ cadernoId: 1, apiGet: apiGetExcluir, apiDelete: apiDeleteExcluir }))
+    await act(async () => {
+      await excluir.result.current.deleteSecao(geo).catch(() => {})
+    })
+    await act(async () => { await excluir.result.current.reconcile() })
+    await act(async () => {
+      outcome = await excluir.result.current.deleteAgainAfterUncertain()
+    })
+    expect(outcome).toEqual({ resolved: true, deletedSecaoId: 11 })
+    expect(apiDeleteExcluir).toHaveBeenCalledTimes(2)
   })
 })

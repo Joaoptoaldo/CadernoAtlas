@@ -36,7 +36,10 @@ function setupApi({ cadernos = [caderno], secoes = [secaoAlgebra, secaoGeo], ano
       secoesData = [...secoesData, created]
       return created
     }
-    const forced = intercept?.({ method, path, body, counts, applyCreate })
+    const applyDelete = (id) => {
+      secoesData = secoesData.filter((secao) => secao.id !== id)
+    }
+    const forced = intercept?.({ method, path, body, counts, applyCreate, applyDelete })
     if (forced === 'network') throw new TypeError('Failed to fetch')
     if (forced && typeof forced.then === 'function') return forced
     if (forced) return json(forced.data, forced.status)
@@ -362,5 +365,156 @@ describe('workspace de conteúdo dos cadernos (página e hooks reais)', () => {
     await screen.findByText(/O caderno de estudo não foi encontrado/)
     expect(screen.queryByRole('button', { name: 'Consultar antes de decidir' }))
       .not.toBeInTheDocument()
+  })
+
+  it('reconciliação confirma exclusão de outra seção e preserva a seleção atual', async () => {
+    setupApi({
+      intercept: ({ method, path, applyDelete }) => {
+        // DELETE aplicado no servidor, mas a resposta se perde.
+        if (method === 'DELETE' && path.endsWith('/secoes/11')) {
+          applyDelete(11)
+          return 'network'
+        }
+        return undefined
+      },
+    })
+    await openWorkspace()
+    await screen.findByText('Geometria')
+    click('Abrir seção Álgebra (ID 10)')
+    await screen.findByText('Funções afins')
+    click('Abrir anotação Funções afins (ID 100)')
+    await screen.findByText(/espaços preservados/)
+    click('Excluir seção Geometria (ID 11)')
+    dialogClick('Excluir seção', 'Excluir seção')
+    await screen.findByText(/Resultado da exclusão ainda não confirmado/)
+    click('Consultar antes de decidir')
+    await screen.findByText(/Exclusão confirmada: a seção não existe mais/)
+    await waitFor(() => expectNoText('Geometria'))
+    // Álgebra continua selecionada, com o detalhe da anotação visível.
+    expect(screen.getByRole('button', { name: 'Abrir seção Álgebra (ID 10)' }))
+      .toHaveAttribute('aria-pressed', 'true')
+    expectText(/espaços preservados/)
+  })
+
+  it('excluir normalmente a seção selecionada limpa seleção e detalhe', async () => {
+    setupApi()
+    await openWorkspace()
+    await screen.findByText('Álgebra')
+    click('Abrir seção Álgebra (ID 10)')
+    await screen.findByText('Funções afins')
+    click('Abrir anotação Funções afins (ID 100)')
+    await screen.findByText(/espaços preservados/)
+    click('Excluir seção Álgebra (ID 10)')
+    dialogClick('Excluir seção', 'Excluir seção')
+    await screen.findByText('Seção excluída.')
+    await screen.findByText('Nenhuma seção selecionada')
+    expectNoText(/espaços preservados/)
+    expect(screen.getByRole('button', { name: 'Abrir seção Geometria (ID 11)' }))
+      .toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('manter seção selecionada com consulta 404 confirma exclusão e limpa a seleção', async () => {
+    let individualGets = 0
+    setupApi({
+      intercept: ({ method, path }) => {
+        // DELETE sem resposta e sem aplicar: a seção ainda existe na
+        // reconciliação, mas some antes da decisão de manter.
+        if (method === 'DELETE' && path.endsWith('/secoes/10')) return 'network'
+        if (method === 'GET' && path === '/api/cadernos/1/secoes/10'
+          && ++individualGets > 1) {
+          return { status: 404, data: { title: 'Seção não encontrada.' } }
+        }
+        // Lista indisponível após a decisão: a limpeza não pode
+        // depender do refresh remover a seção da lista.
+        if (individualGets > 1 && method === 'GET'
+          && path === '/api/cadernos/1/secoes') {
+          return { status: 503, data: { detail: 'Lista indisponível.' } }
+        }
+        return undefined
+      },
+    })
+    await openWorkspace()
+    await screen.findByText('Álgebra')
+    click('Abrir seção Álgebra (ID 10)')
+    await screen.findByText('Funções afins')
+    click('Abrir anotação Funções afins (ID 100)')
+    await screen.findByText(/espaços preservados/)
+    click('Excluir seção Álgebra (ID 10)')
+    dialogClick('Excluir seção', 'Excluir seção')
+    await screen.findByText(/Resultado da exclusão ainda não confirmado/)
+    click('Consultar antes de decidir')
+    await screen.findByText(/A seção ainda existe/)
+    click('Manter seção')
+    dialogClick('Manter seção', 'Manter seção')
+    // Exclusão confirmada, mas a lista não sincronizou.
+    await screen.findByText('Operação realizada, lista não atualizada')
+    await screen.findByText('Nenhuma seção selecionada')
+    expectNoText(/espaços preservados/)
+  })
+
+  it('detalhe preservado com aviso de desatualizado ao reabrir com 5xx; tentar novamente recupera', async () => {
+    let detailFails = false
+    setupApi({
+      intercept: ({ method, path }) => (detailFails && method === 'GET'
+        && path.endsWith('/anotacoes/100')
+        ? { status: 503, data: { detail: 'Detalhe indisponível.' } }
+        : undefined),
+    })
+    const { rerender } = render(<CadernosPage active />)
+    await screen.findByText('Matemática')
+    click('Abrir conteúdo do caderno Matemática (ID 1)')
+    await screen.findByText('Álgebra')
+    click('Abrir seção Álgebra (ID 10)')
+    await screen.findByText('Funções afins')
+    click('Abrir anotação Funções afins (ID 100)')
+    await screen.findByText(/espaços preservados/)
+    // Workspace desativado e reaberto com a consulta do detalhe falhando.
+    rerender(<CadernosPage active={false} />)
+    detailFails = true
+    rerender(<CadernosPage active />)
+    await screen.findByText('A anotação pode estar desatualizada')
+    expectText('Detalhe indisponível.')
+    expectText(/espaços preservados/)
+    detailFails = false
+    click('Tentar novamente')
+    await waitFor(() => expectNoText('A anotação pode estar desatualizada'))
+    expectText(/espaços preservados/)
+  })
+
+  it('formulário de seção alterado trava abrir outro caderno; salvar ou cancelar libera', async () => {
+    setupApi({ cadernos: [caderno, cadernoHistoria] })
+    await openWorkspace()
+    await screen.findByText('Álgebra')
+    // Formulário intocado não bloqueia a troca.
+    click('Cadastrar seção')
+    click('Voltar aos cadernos')
+    await screen.findByRole('heading', { name: 'Cadernos cadastrados' })
+    expect(btn('Abrir conteúdo do caderno História (ID 2)')).toBeEnabled()
+    click('Abrir conteúdo do caderno Matemática (ID 1)')
+    await screen.findByLabelText('Título da seção')
+    // Com rascunho, outro caderno trava e o aviso aparece na listagem.
+    change('Título da seção', 'Probabilidade')
+    click('Voltar aos cadernos')
+    await screen.findByText(/Há alterações não salvas no formulário de seção/)
+    expect(btn('Abrir conteúdo do caderno História (ID 2)')).toBeDisabled()
+    expect(btn('Editar caderno Matemática (ID 1)')).toBeDisabled()
+    expect(btn('Excluir caderno Matemática (ID 1)')).toBeDisabled()
+    // Reabrir o mesmo caderno preserva o rascunho; cancelar libera.
+    click('Abrir conteúdo do caderno Matemática (ID 1)')
+    expect(screen.getByLabelText('Título da seção')).toHaveValue('Probabilidade')
+    click('Cancelar')
+    click('Voltar aos cadernos')
+    await waitFor(() =>
+      expect(btn('Abrir conteúdo do caderno História (ID 2)')).toBeEnabled())
+    // Salvar também libera a navegação.
+    click('Abrir conteúdo do caderno Matemática (ID 1)')
+    await screen.findByText('Álgebra')
+    click('Cadastrar seção')
+    change('Título da seção', 'Probabilidade')
+    click('Cadastrar nova seção')
+    await screen.findByText('Seção cadastrada.')
+    click('Voltar aos cadernos')
+    await waitFor(() =>
+      expect(btn('Abrir conteúdo do caderno História (ID 2)')).toBeEnabled())
   })
 })
