@@ -1,0 +1,145 @@
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { useAnotacaoDetalhe } from '../../../src/CadernoAtlas.Web/src/features/study-notebooks/useAnotacaoDetalhe'
+import { useAnotacoesSecao } from '../../../src/CadernoAtlas.Web/src/features/study-notebooks/useAnotacoesSecao'
+import { useSecoesCaderno } from '../../../src/CadernoAtlas.Web/src/features/study-notebooks/useSecoesCaderno'
+import { useSecaoCadernoMutations } from '../../../src/CadernoAtlas.Web/src/features/study-notebooks/useSecaoCadernoMutations'
+import { gate } from '../helpers/ui.js'
+
+afterEach(() => { cleanup(); vi.clearAllMocks() })
+
+const secao = { id: 10, cadernoId: 1, titulo: 'Álgebra', criadoEm: '2026-12-01T10:00:00Z',
+  atualizadoEm: '2026-12-01T10:00:00Z', quantidadeAnotacoes: 2 }
+const resumo = { id: 100, cadernoId: 1, secaoCadernoId: 10, titulo: 'Funções',
+  criadoEm: '2026-12-01T10:00:00Z', atualizadoEm: '2026-12-02T10:00:00Z' }
+
+describe('hooks de consulta do conteúdo dos cadernos', () => {
+  it('consulta seções do caderno e repete manualmente após erro', async () => {
+    const apiGet = vi.fn()
+      .mockRejectedValueOnce(new Error('Falha temporária.'))
+      .mockResolvedValueOnce([secao])
+    const { result } = renderHook(() =>
+      useSecoesCaderno({ active: true, cadernoId: 1, apiGet }))
+    await waitFor(() => expect(result.current.state.status).toBe('error'))
+    expect(result.current.state.error).toBe('Falha temporária.')
+    act(() => result.current.retry())
+    await waitFor(() => expect(result.current.state.status).toBe('success'))
+    expect(result.current.state.data).toEqual([secao])
+    expect(apiGet).toHaveBeenLastCalledWith('/api/cadernos/1/secoes', expect.any(AbortSignal))
+  })
+
+  it('trocar de caderno isola os dados e cancela a requisição antiga', async () => {
+    const [pending, release] = gate()
+    const signals = []
+    const apiGet = vi.fn((path, signal) => {
+      signals.push(signal)
+      if (path === '/api/cadernos/1/secoes') return pending.then(() => [secao])
+      return Promise.resolve([{ ...secao, id: 20, cadernoId: 2, titulo: 'Outra' }])
+    })
+    const { result, rerender } = renderHook(
+      ({ cadernoId }) => useSecoesCaderno({ active: true, cadernoId, apiGet }),
+      { initialProps: { cadernoId: 1 } })
+    rerender({ cadernoId: 2 })
+    expect(result.current.state).toEqual({ status: 'loading', data: null, error: null })
+    expect(signals[0].aborted).toBe(true)
+    await waitFor(() => expect(result.current.state.status).toBe('success'))
+    expect(result.current.state.data[0].titulo).toBe('Outra')
+    await act(async () => { release() })
+    expect(result.current.state.data[0].titulo).toBe('Outra')
+  })
+
+  it('consulta resumos sem conteúdo e detalhe sob demanda com a hierarquia completa', async () => {
+    const apiGet = vi.fn(async (path) => path.endsWith('/anotacoes')
+      ? [resumo]
+      : { ...resumo, conteudoMarkdown: '# Funções\n\nTexto' })
+    const lista = renderHook(() =>
+      useAnotacoesSecao({ active: true, cadernoId: 1, secaoId: 10, apiGet }))
+    await waitFor(() => expect(lista.result.current.state.status).toBe('success'))
+    expect(lista.result.current.state.data[0]).not.toHaveProperty('conteudoMarkdown')
+    expect(apiGet).toHaveBeenCalledWith('/api/cadernos/1/secoes/10/anotacoes', expect.any(AbortSignal))
+
+    const detalhe = renderHook(() =>
+      useAnotacaoDetalhe({ active: true, cadernoId: 1, secaoId: 10, anotacaoId: 100, apiGet }))
+    await waitFor(() => expect(detalhe.result.current.state.status).toBe('success'))
+    expect(detalhe.result.current.state.data.conteudoMarkdown).toContain('# Funções')
+    expect(apiGet).toHaveBeenLastCalledWith(
+      '/api/cadernos/1/secoes/10/anotacoes/100', expect.any(AbortSignal))
+  })
+
+  it('refresh no mesmo contexto preserva dados no loading e no erro (I1)', async () => {
+    let rejectRefresh
+    const apiGet = vi.fn()
+      .mockResolvedValueOnce([secao])
+      .mockImplementationOnce(() => new Promise((_, reject) => { rejectRefresh = reject }))
+    const { result } = renderHook(() =>
+      useSecoesCaderno({ active: true, cadernoId: 1, apiGet }))
+    await waitFor(() => expect(result.current.state.status).toBe('success'))
+    act(() => result.current.retry())
+    // Lista continua visível durante a atualização, sem apagar para loading vazio.
+    expect(result.current.state).toEqual({ status: 'loading', data: [secao], error: null })
+    await act(async () => { rejectRefresh(new Error('Falha no refresh.')) })
+    expect(result.current.state.status).toBe('error')
+    expect(result.current.state.data).toEqual([secao])
+    expect(result.current.state.error).toBe('Falha no refresh.')
+  })
+
+  it('anotações e detalhe preservam dados no refresh do mesmo contexto (I1)', async () => {
+    const detalheData = { ...resumo, conteudoMarkdown: '# Funções' }
+    const apiGet = vi.fn(async (path) => path.endsWith('/anotacoes') ? [resumo] : detalheData)
+    const lista = renderHook(() =>
+      useAnotacoesSecao({ active: true, cadernoId: 1, secaoId: 10, apiGet }))
+    await waitFor(() => expect(lista.result.current.state.status).toBe('success'))
+    act(() => lista.result.current.retry())
+    expect(lista.result.current.state).toEqual({ status: 'loading', data: [resumo], error: null })
+    await waitFor(() => expect(lista.result.current.state.status).toBe('success'))
+
+    const detalhe = renderHook(() =>
+      useAnotacaoDetalhe({ active: true, cadernoId: 1, secaoId: 10, anotacaoId: 100, apiGet }))
+    await waitFor(() => expect(detalhe.result.current.state.status).toBe('success'))
+    act(() => detalhe.result.current.retry())
+    expect(detalhe.result.current.state).toEqual({ status: 'loading', data: detalheData, error: null })
+    await waitFor(() => expect(detalhe.result.current.state.status).toBe('success'))
+  })
+
+  it('aceite de correspondência com 404 de caderno encerra o acompanhamento (I5)', async () => {
+    const notFound = new Error('Não encontrado.'); notFound.status = 404
+    const candidate = { ...secao, id: 12, titulo: 'Nova' }
+    const apiGet = vi.fn()
+      .mockResolvedValueOnce([]) // linha de base
+      .mockResolvedValueOnce([candidate]) // reconciliação encontra candidato
+      .mockRejectedValueOnce(notFound) // aceite: caderno sumiu
+    const apiPost = vi.fn(async () => { throw new TypeError('Failed to fetch') })
+    const { result } = renderHook(() =>
+      useSecaoCadernoMutations({ cadernoId: 1, apiGet, apiPost }))
+    await act(async () => {
+      await result.current.createSecao({ titulo: 'Nova' }).catch(() => {})
+    })
+    expect(result.current.state.status).toBe('uncertain')
+    await act(async () => { await result.current.reconcile() })
+    expect(result.current.state.possibleMatch?.id).toBe(12)
+    let accepted
+    await act(async () => { accepted = await result.current.acceptPossibleMatch() })
+    expect(accepted).toBe(true)
+    expect(result.current.state).toEqual({
+      status: 'not-found',
+      message: 'O caderno de estudo não foi encontrado. Volte à lista de cadernos e atualize.',
+    })
+  })
+
+  it('sem seção ou anotação selecionada não consulta; 404 vira erro contextualizado', async () => {
+    const apiGet = vi.fn(async () => {
+      const error = new Error('Seção não encontrada.')
+      error.status = 404
+      throw error
+    })
+    const semSelecao = renderHook(() =>
+      useAnotacoesSecao({ active: true, cadernoId: 1, secaoId: null, apiGet }))
+    expect(semSelecao.result.current.state.status).toBe('loading')
+    expect(apiGet).not.toHaveBeenCalled()
+
+    const { result } = renderHook(() =>
+      useAnotacoesSecao({ active: true, cadernoId: 1, secaoId: 999, apiGet }))
+    await waitFor(() => expect(result.current.state.status).toBe('error'))
+    expect(result.current.state.error).toBe('Seção não encontrada.')
+  })
+})
