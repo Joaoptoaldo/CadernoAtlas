@@ -37,7 +37,7 @@ export default function CadernosPage({ active }: CadernosPageProps) {
     null,
   )
 
-  // Operação de seção em envio ou incerta, ou formulário de seção
+  // Operação de seção/anotação em envio ou incerta, ou formulário
   // com alterações não salvas, no caderno aberto trava abrir outro
   // caderno (desmontaria o workspace e perderia o acompanhamento
   // ou o rascunho) e editar/excluir o caderno aberto. Reabrir o
@@ -55,8 +55,8 @@ export default function CadernosPage({ active }: CadernosPageProps) {
   function warnWorkspaceLocked(): void {
     setOpenContentNotice(
       workspaceUnsavedForm && !workspaceOperationPending
-        ? 'Há alterações não salvas no formulário de seção do caderno aberto. Salve ou cancele antes de abrir outro caderno ou editar/excluir o caderno aberto.'
-        : 'Há uma operação de seção em envio ou ainda não confirmada no caderno aberto. Resolva o acompanhamento antes de abrir outro caderno ou editar/excluir o caderno aberto.',
+        ? 'Há alterações não salvas no formulário do caderno aberto. Salve ou cancele antes de abrir outro caderno ou editar/excluir o caderno aberto.'
+        : 'Há uma operação de seção ou anotação em envio ou ainda não confirmada no caderno aberto. Resolva o acompanhamento antes de abrir outro caderno ou editar/excluir o caderno aberto.',
     )
   }
 
@@ -271,7 +271,7 @@ export default function CadernosPage({ active }: CadernosPageProps) {
 
       {workspaceUnsavedForm && !workspaceVisible && (
         <p className="form-error" role="alert">
-          Há alterações não salvas no formulário de seção do caderno
+          Há alterações não salvas no formulário do caderno
           aberto. Reabra o caderno para salvar ou cancelar antes de
           abrir outro caderno.
         </p>

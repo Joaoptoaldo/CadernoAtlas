@@ -214,6 +214,26 @@
   cursor: pointer;
 }
 
+/* O seletor de seção precisa parecer clicável: sem fundo/borda ele
+   era idêntico a um título de texto e o clique que abre a seção
+   (e libera cadastrar anotação) ficava invisível. */
+.study-notebooks-section-select {
+  padding: 8px 10px;
+  background: #f7faf8;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+
+.study-notebooks-section-select:hover {
+  background: #eef5f1;
+  border-color: #2e6b57;
+}
+
+.study-notebooks-section-select[aria-pressed='true'] {
+  background: #e7f0eb;
+  border-color: #2e6b57;
+}
+
 .study-notebooks-note-select {
   padding: 12px;
   background: #fff;
@@ -271,6 +291,15 @@
   line-height: 1.7;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.study-notebooks-note-editor {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  resize: vertical;
 }
 
 @media (max-width: 820px) {
