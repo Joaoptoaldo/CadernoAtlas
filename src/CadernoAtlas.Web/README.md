@@ -128,12 +128,17 @@ sessões planejadas da semana e da distribuição por demanda.
   encerra, sem cancelar a requisição original), e as decisões de usar os
   dados atuais, reaplicar alterações, manter o caderno ou excluir
   novamente exigem nova consulta antes de executar.
-- Nesta versão o caderno tem somente título e descrição: não há páginas,
-  notas, anexos, pastas, tags nem vínculo com concursos, disciplinas ou
-  tópicos, e os registros não são separados por usuário.
+- Na interface atual o caderno tem somente título e descrição. A API
+  já oferece seções e anotações em Markdown nesta branch (ainda não
+  integrada à `main`), mas a Web ainda não as expõe: o workspace de
+  conteúdo e o editor Markdown são entregas pendentes. Não há anexos,
+  pastas, tags nem vínculo com concursos, disciplinas ou tópicos, e os
+  registros não são separados por usuário.
 
 ### O que ainda não existe na Web
 
+- Workspace de conteúdo interno dos cadernos (seções, anotações e
+  editor Markdown), embora a API já ofereça os contratos nesta branch.
 - Edição e exclusão de disponibilidades e exclusão de demandas.
 - Login e contas de usuário: a interface funciona sem autenticação.
 - URLs por seção: sem roteador, não há endereços próprios nem links diretos
