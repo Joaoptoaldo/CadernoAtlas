@@ -735,4 +735,92 @@ describe('anotações e editor Markdown (Entrega 3)', () => {
     await screen.findByText('Anotação excluída.')
     expect(counts['DELETE /api/cadernos/1/secoes/10/anotacoes/100']).toBe(2)
   })
+
+  it('edição com 404 e lista indisponível invalida a seleção sem depender do refresh', async () => {
+    let putAttempted = false
+    setupApi({
+      intercept: ({ method, path }) => {
+        if (method === 'PUT' && path.endsWith('/anotacoes/100')) {
+          putAttempted = true
+          return { status: 404, data: { title: 'Anotação não encontrada.' } }
+        }
+        // Refresh posterior falha: a lista preserva os dados
+        // anteriores, mas a anotação não pode seguir selecionada.
+        if (putAttempted && method === 'GET' && path.endsWith('/anotacoes')) {
+          return { status: 503, data: { detail: 'Lista indisponível.' } }
+        }
+        return undefined
+      },
+    })
+    await openSecao()
+    click('Abrir anotação Funções afins (ID 100)')
+    await screen.findByText(/espaços preservados/)
+    click('Editar anotação Funções afins (ID 100)')
+    change('Conteúdo em Markdown', '# Alterado')
+    click('Salvar alterações')
+    await screen.findByText(/A anotação, a seção ou o caderno não foi encontrado/)
+    await screen.findByText('A lista de anotações pode estar desatualizada')
+    expect(btn('Abrir anotação Funções afins (ID 100)'))
+      .toHaveAttribute('aria-pressed', 'false')
+    expectNoText(/espaços preservados/)
+    expect(screen.queryByLabelText('Conteúdo em Markdown')).toBeNull()
+  })
+
+  it('edição incerta com consulta individual 404 invalida a seleção na reconciliação', async () => {
+    let putAttempted = false
+    setupApi({
+      intercept: ({ method, path }) => {
+        if (method === 'PUT' && path.endsWith('/anotacoes/100')) {
+          putAttempted = true
+          return 'network'
+        }
+        if (putAttempted && method === 'GET' && path.endsWith('/anotacoes/100')) {
+          return { status: 404, data: { title: 'Anotação não encontrada.' } }
+        }
+        if (putAttempted && method === 'GET' && path.endsWith('/anotacoes')) {
+          return { status: 503, data: { detail: 'Lista indisponível.' } }
+        }
+        return undefined
+      },
+    })
+    await openSecao()
+    click('Abrir anotação Funções afins (ID 100)')
+    await screen.findByText(/espaços preservados/)
+    click('Editar anotação Funções afins (ID 100)')
+    change('Conteúdo em Markdown', '# Alterado')
+    click('Salvar alterações')
+    await screen.findByText(/não confirmado/)
+    click('Consultar antes de decidir')
+    await screen.findByText(/A anotação, a seção ou o caderno não foi encontrado/)
+    expect(btn('Abrir anotação Funções afins (ID 100)'))
+      .toHaveAttribute('aria-pressed', 'false')
+    expectNoText(/espaços preservados/)
+    expect(screen.queryByLabelText('Conteúdo em Markdown')).toBeNull()
+  })
+
+  it('validação Unicode do formulário segue o .NET e preserva o Markdown exato', async () => {
+    const bodies = []
+    const { counts } = setupApi({
+      intercept: ({ method, path, body }) => {
+        if (method === 'POST' && path.endsWith('/anotacoes')) bodies.push(body)
+      },
+    })
+    await openSecao()
+    click('Cadastrar anotação')
+    // U+0085 é espaço no .NET: conteúdo só com ele é vazio, mesmo
+    // o trim() do JavaScript não o removendo.
+    change('Título da anotação', '\u0085Limites\u0085')
+    change('Conteúdo em Markdown', '\u0085\u00A0')
+    click('Cadastrar nova anotação')
+    await screen.findByText(/não pode ficar vazio/)
+    expect(counts['POST /api/cadernos/1/secoes/10/anotacoes']).toBeUndefined()
+    // U+FEFF não é espaço no .NET: não é aparado do título nem
+    // torna o conteúdo vazio; espaços, tab e quebra são exatos.
+    change('Título da anotação', '\uFEFFLimites')
+    change('Conteúdo em Markdown', '\uFEFF  # Limites\n\n\tcódigo  \n')
+    click('Cadastrar nova anotação')
+    await screen.findByText('Anotação cadastrada.')
+    expect(bodies).toEqual([{ titulo: '\uFEFFLimites',
+      conteudoMarkdown: '\uFEFF  # Limites\n\n\tcódigo  \n' }])
+  })
 })
