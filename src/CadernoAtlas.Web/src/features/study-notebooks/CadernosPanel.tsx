@@ -25,8 +25,10 @@ interface CadernosPanelProps {
   mutationState: CadernoMutationState
   isSubmitting: boolean
   isReconciling: boolean
+  lockedCadernoId?: number | null
   onStartCreate: () => void
   onStartEdit: (caderno: Caderno) => void
+  onOpenContent: (caderno: Caderno) => void
   onDelete: (caderno: Caderno) => Promise<void>
   onSubmit: (request: CadernoRequest) => Promise<void>
   onCancelForm: () => void
@@ -101,6 +103,7 @@ const decisionModals: Record<
 export default function CadernosPanel({
   state,
   onRetry,
+  lockedCadernoId = null,
   formMode,
   editingCaderno,
   mutationState,
@@ -108,6 +111,7 @@ export default function CadernosPanel({
   isReconciling,
   onStartCreate,
   onStartEdit,
+  onOpenContent,
   onDelete,
   onSubmit,
   onCancelForm,
@@ -149,7 +153,7 @@ export default function CadernosPanel({
       <div className="panel-heading">
         <div>
           <p className="eyebrow">CADERNOS DE ESTUDO</p>
-          <h2 id="study-notebooks-panel-title">
+          <h2 id="study-notebooks-panel-title" tabIndex={-1}>
             Cadernos cadastrados
           </h2>
           <p className="panel-description">
@@ -341,7 +345,14 @@ export default function CadernosPanel({
               icon="book"
             />
           ) : (
-            state.data.map((caderno) => (
+            state.data.map((caderno) => {
+              // Com operação de seção pendente no caderno aberto,
+              // abrir outro e editar/excluir o aberto ficam
+              // travados; reabrir o mesmo continua permitido.
+              const locked = lockedCadernoId === caderno.id
+              const otherLocked =
+                lockedCadernoId !== null && !locked
+              return (
               <article className="study-notebooks-card" key={caderno.id}>
                 <div className="study-notebooks-card-heading">
                   <h3>{caderno.titulo}</h3>
@@ -356,11 +367,20 @@ export default function CadernosPanel({
                 </p>
                 <div className="study-notebooks-actions">
                   <button
+                    className="button button-primary"
+                    type="button"
+                    aria-label={`Abrir conteúdo do caderno ${caderno.titulo} (ID ${caderno.id})`}
+                    onClick={() => onOpenContent(caderno)}
+                    disabled={actionsDisabled || otherLocked}
+                  >
+                    Abrir conteúdo
+                  </button>
+                  <button
                     className="button button-secondary"
                     type="button"
                     aria-label={`Editar caderno ${caderno.titulo} (ID ${caderno.id})`}
                     onClick={() => onStartEdit(caderno)}
-                    disabled={actionsDisabled}
+                    disabled={actionsDisabled || locked}
                   >
                     Editar
                   </button>
@@ -369,13 +389,14 @@ export default function CadernosPanel({
                     type="button"
                     aria-label={`Excluir caderno ${caderno.titulo} (ID ${caderno.id})`}
                     onClick={() => setDeleteTarget(caderno)}
-                    disabled={actionsDisabled}
+                    disabled={actionsDisabled || locked}
                   >
                     Excluir
                   </button>
                 </div>
               </article>
-            ))
+              )
+            })
           )}
         </section>
       )}
@@ -385,7 +406,7 @@ export default function CadernosPanel({
         title="Excluir caderno de estudo"
         message={
           deleteTarget
-            ? `Excluir o caderno de estudo “${deleteTarget.titulo}” (ID ${deleteTarget.id}, criado em ${formatDateTime(deleteTarget.criadoEm)})? Esta ação é irreversível pela interface.`
+            ? `Excluir o caderno de estudo “${deleteTarget.titulo}” (ID ${deleteTarget.id}, criado em ${formatDateTime(deleteTarget.criadoEm)})? Todas as seções e anotações deste caderno também serão excluídas. Esta ação é irreversível pela interface.`
             : ''
         }
         confirmLabel="Excluir caderno"
