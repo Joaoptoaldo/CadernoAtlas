@@ -128,20 +128,99 @@ function detectarConstrucoesSemSuporteVisual(
   return construcoes
 }
 
-// HTML inline ou em bloco fora de código. Só nomes de elementos
-// HTML conhecidos (ou elementos personalizados com hífen) contam,
-// para não bloquear comparações matemáticas (a < b), autolinks
-// (<https://...>) nem e-mails (<nome@exemplo.com>); tag escapada
-// (\<div>) também não conta.
-const ELEMENTOS_HTML =
-  'a|abbr|address|area|article|aside|audio|b|base|bdi|bdo|blockquote|body|br|button|canvas|caption|cite|code|col|colgroup|data|datalist|dd|del|details|dfn|dialog|div|dl|dt|em|embed|fieldset|figcaption|figure|footer|form|h[1-6]|head|header|hgroup|hr|html|i|iframe|img|input|ins|kbd|label|legend|li|link|main|map|mark|math|menu|meta|meter|nav|noscript|object|ol|optgroup|option|output|p|path|picture|pre|progress|q|rp|rt|ruby|s|samp|script|search|section|select|slot|small|source|span|strong|style|sub|summary|sup|svg|table|tbody|td|template|textarea|tfoot|th|thead|time|title|tr|track|u|ul|var|video|wbr'
-const HTML_SEM_SUPORTE = new RegExp(
-  `(?<!\\\\)<(?:!--|!doctype\\s|!\\[cdata\\[|\\?|/?(?:${ELEMENTOS_HTML}|[a-z][a-z0-9]*-[a-z0-9-]+)(?:\\s[^<>]*)?/?>)`,
-  'i',
-)
+// HTML inline ou em bloco fora de código, reconhecido pela forma
+// lexical da construção (como no CommonMark), sem lista de nomes:
+// tag de abertura, fechamento ou autocontida com qualquer nome
+// (conhecido, desconhecido como <font>/<marquee>/<widget> ou
+// personalizado com hífen), atributos com valores entre aspas
+// (o valor pode conter >), comentários, declarações (<!DOCTYPE>,
+// <![CDATA[) e instruções de processamento (<?xml ...?>).
+// A gramática evita falsos positivos comuns: comparação (a < b,
+// a<b && c>d), autolink (<https://...>, o : não fecha o nome da
+// tag) e e-mail (<nome@exemplo.com>, o @ idem). Tag escapada com
+// número ímpar de barras invertidas (\<div>) não conta; com
+// número par (\\<div>) as barras se escapam e a tag conta.
+// Construções com forma de tag em texto comum, como <T> ou
+// List<String>, bloqueiam: na dúvida, preservar o conteúdo no
+// modo Markdown é preferível a descartá-lo ao regenerar.
+const NOME_TAG_HTML = /[A-Za-z][A-Za-z0-9-]*/y
+const NOME_ATRIBUTO_HTML = /[A-Za-z_:][A-Za-z0-9_.:-]*/y
+const VALOR_ATRIBUTO_SEM_ASPAS = /[^ \t\r\n"'=<>`]+/y
+const ESPACOS_HTML = /[ \t\r\n]*/y
+
+function consumir(
+  padrao: RegExp,
+  texto: string,
+  posicao: number,
+): number {
+  padrao.lastIndex = posicao
+  const encontrado = padrao.exec(texto)
+  return encontrado ? padrao.lastIndex : posicao
+}
+
+// texto[inicio] é '<'. Retorna true se ali começa uma construção
+// HTML válida; tag incompleta ou malformada é texto comum.
+function ehConstrucaoHtml(texto: string, inicio: number): boolean {
+  const seguinte = texto[inicio + 1]
+  if (seguinte === '!') {
+    // Comentário, CDATA ou declaração (<!DOCTYPE ...>): o início
+    // já basta, mesmo sem fechamento, para não arriscar o conteúdo.
+    return (
+      texto.startsWith('<!--', inicio) ||
+      /^<!\[CDATA\[/i.test(texto.slice(inicio)) ||
+      /[A-Za-z]/.test(texto[inicio + 2] ?? '')
+    )
+  }
+  if (seguinte === '?') {
+    return /[A-Za-z_]/.test(texto[inicio + 2] ?? '')
+  }
+  let posicao = inicio + 1
+  const fechamento = seguinte === '/'
+  if (fechamento) posicao += 1
+  const aposNome = consumir(NOME_TAG_HTML, texto, posicao)
+  if (aposNome === posicao) return false
+  posicao = aposNome
+  if (fechamento) {
+    posicao = consumir(ESPACOS_HTML, texto, posicao)
+    return texto[posicao] === '>'
+  }
+  // Atributos: cada um precedido de espaço, com valor opcional
+  // entre aspas simples/duplas ou sem aspas; depois, '>' ou '/>'.
+  for (;;) {
+    const aposEspacos = consumir(ESPACOS_HTML, texto, posicao)
+    if (texto[aposEspacos] === '>') return true
+    if (texto[aposEspacos] === '/' && texto[aposEspacos + 1] === '>') {
+      return true
+    }
+    if (aposEspacos === posicao) return false
+    const aposAtributo = consumir(NOME_ATRIBUTO_HTML, texto, aposEspacos)
+    if (aposAtributo === aposEspacos) return false
+    posicao = consumir(ESPACOS_HTML, texto, aposAtributo)
+    if (texto[posicao] !== '=') continue
+    posicao = consumir(ESPACOS_HTML, texto, posicao + 1)
+    const aspas = texto[posicao]
+    if (aspas === '"' || aspas === "'") {
+      const fim = texto.indexOf(aspas, posicao + 1)
+      if (fim === -1) return false
+      posicao = fim + 1
+    } else {
+      const aposValor = consumir(VALOR_ATRIBUTO_SEM_ASPAS, texto, posicao)
+      if (aposValor === posicao) return false
+      posicao = aposValor
+    }
+  }
+}
 
 function detectarHtmlSemSuporteVisual(conteudoMarkdown: string): boolean {
-  return HTML_SEM_SUPORTE.test(removerCodigoMarkdown(conteudoMarkdown))
+  const semCodigo = removerCodigoMarkdown(conteudoMarkdown)
+  for (let i = 0; i < semCodigo.length; i += 1) {
+    if (semCodigo[i] !== '<') continue
+    let barras = 0
+    while (semCodigo[i - 1 - barras] === '\\') barras += 1
+    if (barras % 2 === 1) continue
+    if (ehConstrucaoHtml(semCodigo, i)) return true
+  }
+  return false
 }
 
 interface FieldErrors {
