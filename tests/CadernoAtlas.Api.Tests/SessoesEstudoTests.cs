@@ -1,8 +1,9 @@
-
+﻿
 using System.Net;
 using System.Net.Http.Json;
 using CadernoAtlas.Api.Contracts.SessoesEstudo;
 using CadernoAtlas.Api.Models;
+using Microsoft.AspNetCore.Mvc;
 
 namespace CadernoAtlas.Api.Tests;
 
@@ -109,6 +110,15 @@ public class SessoesEstudoTests
             $"/api/sessoes-estudo/{criada.Id}/iniciar", null);
 
         Assert.Equal(HttpStatusCode.Conflict, segundaTentativa.StatusCode);
+
+        var problema = await segundaTentativa.Content
+            .ReadFromJsonAsync<ProblemDetails>();
+
+        Assert.NotNull(problema);
+        Assert.Equal("Não é possível iniciar a sessão", problema.Title);
+        Assert.Equal(
+            "Somente sessões planejadas podem ser iniciadas.",
+            problema.Detail);
     }
     
     [Fact]
@@ -388,6 +398,14 @@ public class SessoesEstudoTests
             request);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+
+        var problema = await response.Content
+            .ReadFromJsonAsync<ValidationProblemDetails>();
+
+        Assert.NotNull(problema);
+        Assert.Contains(
+            "Informe uma demanda ou uma tarefa, não ambas.",
+            problema.Errors[nameof(CriarSessaoEstudoRequest.DemandaAcademicaId)]);
     }
 
     [Fact]
@@ -411,6 +429,14 @@ public class SessoesEstudoTests
             request);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+
+        var problema = await response.Content
+            .ReadFromJsonAsync<ValidationProblemDetails>();
+
+        Assert.NotNull(problema);
+        Assert.Contains(
+            "A demanda acadêmica informada não existe.",
+            problema.Errors[nameof(CriarSessaoEstudoRequest.DemandaAcademicaId)]);
     }
 
     [Fact]
@@ -498,10 +524,30 @@ public class SessoesEstudoTests
 
         Assert.Equal(HttpStatusCode.Conflict, atualizacao.StatusCode);
 
+        var problemaEdicao = await atualizacao.Content
+            .ReadFromJsonAsync<ProblemDetails>();
+
+        Assert.NotNull(problemaEdicao);
+        Assert.Equal("Sessão não pode ser editada", problemaEdicao.Title);
+        Assert.Equal(
+            "Somente sessões planejadas podem ser editadas.",
+            problemaEdicao.Detail);
+
         var exclusao = await client.DeleteAsync(
             $"/api/sessoes-estudo/{criada.Id}");
 
         Assert.Equal(HttpStatusCode.Conflict, exclusao.StatusCode);
+
+        var problemaExclusao = await exclusao.Content
+            .ReadFromJsonAsync<ProblemDetails>();
+
+        Assert.NotNull(problemaExclusao);
+        Assert.Equal(
+            "Não é possível excluir a sessão",
+            problemaExclusao.Title);
+        Assert.Equal(
+            "Somente sessões planejadas podem ser excluídas. Registros de sessões iniciadas devem ser preservados.",
+            problemaExclusao.Detail);
     }
 
     [Fact]
@@ -525,5 +571,14 @@ public class SessoesEstudoTests
             content: null);
 
         Assert.Equal(HttpStatusCode.Conflict, conclusao.StatusCode);
+
+        var problema = await conclusao.Content
+            .ReadFromJsonAsync<ProblemDetails>();
+
+        Assert.NotNull(problema);
+        Assert.Equal("Não é possível concluir a sessão", problema.Title);
+        Assert.Equal(
+            "A sessão precisa estar em andamento para ser concluída.",
+            problema.Detail);
     }
 }
