@@ -1,5 +1,6 @@
 using CadernoAtlas.Api.Services.ConcursosExternos;
 using CadernoAtlas.Api.Data;
+using CadernoAtlas.Api.Interfaces;
 using CadernoAtlas.Api.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
@@ -56,6 +57,11 @@ if (string.IsNullOrWhiteSpace(chaveHmac))
 
 builder.Services.AddSingleton(
     new PlanejamentoSemanalPropostaIdService(chaveHmac));
+
+// Scoped: a coordenação usa o AppDbContext da requisição.
+builder.Services.AddScoped<
+    IPlanejamentoSemanalService,
+    PlanejamentoSemanalService>();
 
 var connectionString =
     builder.Configuration.GetConnectionString("DefaultConnection");
