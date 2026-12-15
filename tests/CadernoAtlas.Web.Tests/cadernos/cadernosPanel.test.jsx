@@ -1,4 +1,6 @@
 import { cleanup, render, waitFor } from '@testing-library/react'
+import { useState } from 'react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import CadernoForm from '../../../src/CadernoAtlas.Web/src/features/study-notebooks/CadernoForm'
 import CadernosPanel from '../../../src/CadernoAtlas.Web/src/features/study-notebooks/CadernosPanel'
@@ -85,5 +87,67 @@ describe('incertos na interface', () => {
     click('Excluir novamente'); dialogClick('Excluir novamente', 'Cancelar'); expectNotCalled(props.onDecision)
     click('Manter caderno'); dialogClick('Manter caderno de estudo', 'Manter caderno')
     await waitCalledWith(props.onDecision, 'keep-notebook'); expectNoText('Nenhum caderno de estudo cadastrado')
+  })
+})
+
+describe('CadernosPanel — foco do formulário (A1)', () => {
+  // Harness com o mesmo ciclo da página: abrir define o modo,
+  // cancelar/salvar fecha, erro mantém aberto.
+  function Harness({ onSubmitImpl }) {
+    const [formMode, setFormMode] = useState(null)
+    const [editing, setEditing] = useState(null)
+    return <CadernosPanel state={{ status: 'success', data: [caderno, semDescricao], error: null }}
+      onRetry={vi.fn()} formMode={formMode} editingCaderno={editing}
+      mutationState={{ status: 'idle' }} isSubmitting={false} isReconciling={false}
+      onStartCreate={() => setFormMode('create')}
+      onStartEdit={(c) => { setEditing(c); setFormMode('edit') }}
+      onOpenContent={vi.fn()} onDelete={ok()}
+      onSubmit={async (request) => { await onSubmitImpl(request); setFormMode(null); setEditing(null) }}
+      onCancelForm={() => { setFormMode(null); setEditing(null) }}
+      onReconcile={ok()} onDecision={ok()} />
+  }
+  const renderHarness = (onSubmitImpl = async () => {}) => {
+    cleanup(); render(<Harness onSubmitImpl={onSubmitImpl} />); return userEvent.setup()
+  }
+  it('abrir cadastro foca o título; cancelar restaura o foco ao botão Cadastrar caderno', async () => {
+    const user = renderHarness()
+    await user.click(buttons('Cadastrar caderno')[0])
+    expect(label(tituloLabel)).toHaveFocus()
+    await user.click(buttons('Cancelar')[0])
+    await waitFor(() => expect(buttons('Cadastrar caderno')[0]).toHaveFocus())
+  })
+  it('abrir edição foca o título; cancelar restaura o foco ao botão Editar do registro', async () => {
+    const user = renderHarness()
+    await user.click(buttons('Editar caderno Matemática (ID 1)')[0])
+    expect(label(tituloLabel)).toHaveFocus()
+    expect(label(tituloLabel)).toHaveValue('Matemática')
+    await user.click(buttons('Cancelar')[0])
+    await waitFor(() => expect(buttons('Editar caderno Matemática (ID 1)')[0]).toHaveFocus())
+  })
+  it('salvar cadastro com sucesso restaura o foco ao botão Cadastrar caderno', async () => {
+    const user = renderHarness()
+    await user.click(buttons('Cadastrar caderno')[0])
+    await user.type(label(tituloLabel), 'Biologia')
+    await user.click(buttons('Cadastrar caderno de estudo')[0])
+    await waitFor(() => expect(buttons('Cadastrar caderno')[0]).toHaveFocus())
+  })
+  it('salvar edição com sucesso restaura o foco ao botão Editar do registro', async () => {
+    const user = renderHarness()
+    await user.click(buttons('Editar caderno História (ID 2)')[0])
+    await user.type(label(descricaoLabel), 'Brasil colonial')
+    await user.click(buttons('Salvar alterações')[0])
+    await waitFor(() => expect(buttons('Editar caderno História (ID 2)')[0]).toHaveFocus())
+  })
+  it('erro ao salvar preserva formulário, valores e foco dentro do formulário', async () => {
+    const user = renderHarness(async () => { throw new Error('Falha definida.') })
+    await user.click(buttons('Cadastrar caderno')[0])
+    await user.type(label(tituloLabel), 'Biologia')
+    await user.type(label(descricaoLabel), 'Células')
+    await user.click(buttons('Cadastrar caderno de estudo')[0])
+    expectText('Falha definida.')
+    expect(label(tituloLabel)).toHaveValue('Biologia')
+    expect(label(descricaoLabel)).toHaveValue('Células')
+    expect(buttons('Cancelar')[0]).toBeEnabled()
+    expect(document.activeElement).not.toBe(document.body)
   })
 })
