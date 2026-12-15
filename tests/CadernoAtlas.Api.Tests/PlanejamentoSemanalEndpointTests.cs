@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using CadernoAtlas.Api.Contracts.PlanejamentoSemanal;
 using CadernoAtlas.Api.Data;
 using CadernoAtlas.Api.Models;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -152,6 +153,15 @@ public class PlanejamentoSemanalEndpointTests
             $"/api/planejamento-semanal/previa?inicioSemana={InicioSemana.AddDays(1):yyyy-MM-dd}");
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+
+        var problema = await response.Content
+            .ReadFromJsonAsync<ProblemDetails>();
+
+        Assert.NotNull(problema);
+        Assert.Equal("Início de semana inválido.", problema.Title);
+        Assert.Equal(
+            "InicioSemana deve ser uma segunda-feira.",
+            problema.Detail);
     }
 
     [Fact]
@@ -592,6 +602,15 @@ public class PlanejamentoSemanalEndpointTests
                 alocacaoAdulterada));
 
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+
+        var problema = await response.Content
+            .ReadFromJsonAsync<ProblemDetails>();
+
+        Assert.NotNull(problema);
+        Assert.Equal("Proposta desatualizada.", problema.Title);
+        Assert.Equal(
+            "A prévia não corresponde mais aos dados atuais ou contém alocações inválidas.",
+            problema.Detail);
 
         using var scope = factory.Services.CreateScope();
         var dbContext = scope.ServiceProvider
