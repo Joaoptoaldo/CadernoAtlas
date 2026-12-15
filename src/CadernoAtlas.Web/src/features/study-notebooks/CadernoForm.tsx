@@ -203,6 +203,7 @@ export default function CadernoForm(props: CadernoFormProps) {
                   value={values.titulo}
                   minLength={2}
                   required
+                  autoFocus
                   aria-invalid={Boolean(fieldErrors.titulo)}
                   aria-describedby={
                     fieldErrors.titulo
