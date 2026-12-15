@@ -1,5 +1,5 @@
 import './study-notebooks.css'
-import { useState } from 'react'
+import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import ConfirmActionModal from '../../components/ui/ConfirmActionModal'
 import EmptyState from '../../components/ui/EmptyState'
 import StatusMessage from '../../components/ui/StatusMessage'
@@ -127,6 +127,65 @@ export default function CadernosPanel({
   const actionsDisabled =
     state.status !== 'success' || busy || uncertain || formMode !== null
 
+  // Foco do formulário (A1): o acionador fica desabilitado com o
+  // formulário aberto e o formulário desmonta com o foco dentro ao
+  // fechar. Guardamos o botão que abriu e restauramos o foco a ele
+  // quando o formulário fecha e o botão volta a estar habilitado
+  // (após cancelar, salvar ou resolver um incerto; erro definido
+  // mantém o formulário aberto e não restaura nada).
+  const formTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const panelTitleRef = useRef<HTMLHeadingElement | null>(null)
+  const previousFormModeRef = useRef<CadernoFormMode>(formMode)
+  const restoreFocusPendingRef = useRef(false)
+
+  function startCreate(event: MouseEvent<HTMLButtonElement>): void {
+    formTriggerRef.current = event.currentTarget
+    onStartCreate()
+  }
+
+  function startEdit(
+    event: MouseEvent<HTMLButtonElement>,
+    caderno: Caderno,
+  ): void {
+    formTriggerRef.current = event.currentTarget
+    onStartEdit(caderno)
+  }
+
+  useEffect(() => {
+    if (previousFormModeRef.current !== null && formMode === null) {
+      restoreFocusPendingRef.current = true
+    }
+    previousFormModeRef.current = formMode
+
+    if (!restoreFocusPendingRef.current || formMode !== null) return
+
+    // Não roubar o foco se a pessoa já o moveu para outro elemento
+    // enquanto a lista atualizava; só recuperar quando ele se
+    // perdeu (caiu no body com a desmontagem do formulário).
+    const active = document.activeElement
+    if (active && active !== document.body) {
+      restoreFocusPendingRef.current = false
+      return
+    }
+
+    const trigger = formTriggerRef.current
+    if (trigger?.isConnected && !trigger.disabled) {
+      restoreFocusPendingRef.current = false
+      trigger.focus()
+      return
+    }
+
+    // Acionador inexistente (ex.: edição de registro removido) ou
+    // lista em erro definitivo: destino determinístico é o título
+    // da listagem, nunca um elemento oculto ou desabilitado.
+    if (!trigger?.isConnected || state.status === 'error') {
+      restoreFocusPendingRef.current = false
+      panelTitleRef.current?.focus()
+    }
+    // Caso contrário (lista atualizando após salvar), aguarda a
+    // próxima renderização com o acionador reabilitado.
+  }, [formMode, actionsDisabled, state.status])
+
   async function handleConfirmDelete(): Promise<void> {
     if (!deleteTarget) return
 
@@ -153,7 +212,7 @@ export default function CadernosPanel({
       <div className="panel-heading">
         <div>
           <p className="eyebrow">CADERNOS DE ESTUDO</p>
-          <h2 id="study-notebooks-panel-title" tabIndex={-1}>
+          <h2 id="study-notebooks-panel-title" tabIndex={-1} ref={panelTitleRef}>
             Cadernos cadastrados
           </h2>
           <p className="panel-description">
@@ -174,7 +233,7 @@ export default function CadernosPanel({
           <button
             className="button button-primary"
             type="button"
-            onClick={onStartCreate}
+            onClick={startCreate}
             disabled={actionsDisabled}
           >
             Cadastrar caderno
@@ -379,7 +438,7 @@ export default function CadernosPanel({
                     className="button button-secondary"
                     type="button"
                     aria-label={`Editar caderno ${caderno.titulo} (ID ${caderno.id})`}
-                    onClick={() => onStartEdit(caderno)}
+                    onClick={(event) => startEdit(event, caderno)}
                     disabled={actionsDisabled || locked}
                   >
                     Editar
