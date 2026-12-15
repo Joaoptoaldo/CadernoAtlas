@@ -231,19 +231,29 @@ export default function AnotacaoEditorVisual({
   // Recuperação de falha de serialização, sem requisição à API:
   // 'retry' serializa o rascunho visual atual; 'discard' restaura
   // o documento do Markdown anterior e limpa o histórico, como
-  // na sincronização entre modos.
+  // na sincronização entre modos. Ao recuperar, o foco volta ao
+  // editor: o botão acionado fica dentro do alerta do formulário,
+  // que desmonta ao limpar o erro e derrubaria o foco para o
+  // body (A3). Se a nova tentativa falhar, o alerta e o botão
+  // continuam montados e o foco permanece no botão.
   const lastRecoveryTokenRef = useRef(0)
   useEffect(() => {
     if (!editor || !recoveryAction) return
     if (recoveryAction.token === lastRecoveryTokenRef.current) return
     lastRecoveryTokenRef.current = recoveryAction.token
     if (recoveryAction.type === 'retry') {
+      let markdown: string
       try {
-        onChangeRef.current(editor.getMarkdown())
-        onSerializationRecoveredRef.current?.()
+        markdown = editor.getMarkdown()
       } catch {
         onSerializationErrorRef.current?.()
+        return
       }
+      onChangeRef.current(markdown)
+      onSerializationRecoveredRef.current?.()
+      // Foco síncrono na view: commands.focus() agenda para o
+      // próximo frame, depois de o alerta desmontar.
+      editor.view.focus()
       return
     }
     try {
@@ -253,10 +263,12 @@ export default function AnotacaoEditorVisual({
       })
       const { doc, schema, plugins } = editor.state
       editor.view.updateState(EditorState.create({ doc, schema, plugins }))
-      onSerializationRecoveredRef.current?.()
     } catch {
       onSerializationErrorRef.current?.()
+      return
     }
+    onSerializationRecoveredRef.current?.()
+    editor.view.focus()
   }, [editor, recoveryAction, conteudoMarkdown])
 
   // A toolbar reflete cursor/seleção mesmo sem digitar: o seletor
