@@ -4,7 +4,6 @@ using CadernoAtlas.Api.Data;
 using CadernoAtlas.Api.Interfaces;
 using CadernoAtlas.Api.Models;
 using Microsoft.EntityFrameworkCore;
-using Npgsql;
 using System.Data;
 
 namespace CadernoAtlas.Api.Services;
@@ -140,31 +139,31 @@ public sealed class PlanejamentoSemanalService
                 new ConfirmarPlanejamentoSemanalResponse(
                     inicioSemana,
                     agoraOriginalUtc,
-                    sessoes.Select(ParaResposta).ToList()));
+                    sessoes.Select(SessaoEstudoResponse.De).ToList()));
         }
         catch (DbUpdateException excecao)
-            when (EhViolacaoDeSobreposicao(excecao))
+            when (ErrosPostgreSql.EhViolacaoDeSobreposicaoDeSessao(excecao))
         {
             await transacao.RollbackAsync(CancellationToken.None);
             return ConfirmarPlanejamentoSemanalResultado.Conflito(
                 ConfirmarPlanejamentoSemanalStatus.SessaoSobreposta);
         }
         catch (DbUpdateException excecao)
-            when (EhDeadlock(excecao))
+            when (ErrosPostgreSql.EhDeadlock(excecao))
         {
             await transacao.RollbackAsync(CancellationToken.None);
             return ConfirmarPlanejamentoSemanalResultado.Conflito(
                 ConfirmarPlanejamentoSemanalStatus.Deadlock);
         }
         catch (InvalidOperationException excecao)
-            when (EhDeadlock(excecao))
+            when (ErrosPostgreSql.EhDeadlock(excecao))
         {
             await transacao.RollbackAsync(CancellationToken.None);
             return ConfirmarPlanejamentoSemanalResultado.Conflito(
                 ConfirmarPlanejamentoSemanalStatus.Deadlock);
         }
         catch (Exception excecao)
-            when (EhFalhaDeSerializacao(excecao))
+            when (ErrosPostgreSql.EhFalhaDeSerializacao(excecao))
         {
             await transacao.RollbackAsync(CancellationToken.None);
             return ConfirmarPlanejamentoSemanalResultado.Conflito(
@@ -226,75 +225,6 @@ public sealed class PlanejamentoSemanalService
 
             return inicioPlanejadoLocal > instanteAtualLocal;
         });
-    }
-
-    private static bool EhFalhaDeSerializacao(Exception excecao)
-    {
-        for (Exception? atual = excecao;
-            atual is not null;
-            atual = atual.InnerException)
-        {
-            if (atual is PostgresException postgresException
-                && postgresException.SqlState == "40001")
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private static bool EhDeadlock(Exception excecao)
-    {
-        for (Exception? atual = excecao;
-            atual is not null;
-            atual = atual.InnerException)
-        {
-            if (atual is PostgresException postgresException
-                && postgresException.SqlState == "40P01")
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private static bool EhViolacaoDeSobreposicao(Exception excecao)
-    {
-        for (Exception? atual = excecao;
-            atual is not null;
-            atual = atual.InnerException)
-        {
-            if (atual is PostgresException postgresException
-                && postgresException.SqlState == "23P01"
-                && postgresException.ConstraintName
-                    == "EX_SessoesEstudo_SemSobreposicaoAtiva")
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private static SessaoEstudoResponse ParaResposta(SessaoEstudo sessao)
-    {
-        return new SessaoEstudoResponse(
-            sessao.Id,
-            sessao.Titulo,
-            sessao.DataPlanejada,
-            sessao.HoraInicioPlanejada,
-            sessao.DuracaoPlanejadaMinutos,
-            sessao.DuracaoRealMinutos,
-            sessao.Situacao,
-            sessao.DemandaAcademicaId,
-            sessao.TarefaDemandaId,
-            sessao.Observacoes,
-            sessao.CriadoEm,
-            sessao.InicioRealEm,
-            sessao.ConcluidaEm,
-            sessao.CanceladaEm);
     }
 
     private sealed record DadosPlanejamento(

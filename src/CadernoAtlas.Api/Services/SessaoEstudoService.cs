@@ -3,7 +3,6 @@ using CadernoAtlas.Api.Data;
 using CadernoAtlas.Api.Interfaces;
 using CadernoAtlas.Api.Models;
 using Microsoft.EntityFrameworkCore;
-using Npgsql;
 
 namespace CadernoAtlas.Api.Services;
 
@@ -53,7 +52,7 @@ public sealed class SessaoEstudoService : ISessaoEstudoService
             .ThenBy(sessao => sessao.Id)
             .ToListAsync(cancellationToken);
 
-        return sessoes.Select(ParaResposta).ToList();
+        return sessoes.Select(SessaoEstudoResponse.De).ToList();
     }
 
     public async Task<SessaoEstudoResponse?> ObterPorIdAsync(
@@ -66,7 +65,7 @@ public sealed class SessaoEstudoService : ISessaoEstudoService
 
         return sessao is null
             ? null
-            : ParaResposta(sessao);
+            : SessaoEstudoResponse.De(sessao);
     }
 
     public async Task<SessaoEstudoResultado> CriarAsync(
@@ -97,7 +96,7 @@ public sealed class SessaoEstudoService : ISessaoEstudoService
         var falhaAoSalvar = await TentarSalvarAsync(cancellationToken);
 
         return falhaAoSalvar
-            ?? SessaoEstudoResultado.Sucesso(ParaResposta(sessao));
+            ?? SessaoEstudoResultado.Sucesso(SessaoEstudoResponse.De(sessao));
     }
 
     public async Task<SessaoEstudoResultado> AtualizarAsync(
@@ -137,7 +136,7 @@ public sealed class SessaoEstudoService : ISessaoEstudoService
         var falhaAoSalvar = await TentarSalvarAsync(cancellationToken);
 
         return falhaAoSalvar
-            ?? SessaoEstudoResultado.Sucesso(ParaResposta(sessao));
+            ?? SessaoEstudoResultado.Sucesso(SessaoEstudoResponse.De(sessao));
     }
 
     public async Task<SessaoEstudoResultado> IniciarAsync(
@@ -162,7 +161,7 @@ public sealed class SessaoEstudoService : ISessaoEstudoService
 
         await _context.SaveChangesAsync(cancellationToken);
 
-        return SessaoEstudoResultado.Sucesso(ParaResposta(sessao));
+        return SessaoEstudoResultado.Sucesso(SessaoEstudoResponse.De(sessao));
     }
 
     public async Task<SessaoEstudoResultado> ConcluirAsync(
@@ -193,7 +192,7 @@ public sealed class SessaoEstudoService : ISessaoEstudoService
 
         await _context.SaveChangesAsync(cancellationToken);
 
-        return SessaoEstudoResultado.Sucesso(ParaResposta(sessao));
+        return SessaoEstudoResultado.Sucesso(SessaoEstudoResponse.De(sessao));
     }
 
     public async Task<SessaoEstudoResultado> CancelarAsync(
@@ -227,7 +226,7 @@ public sealed class SessaoEstudoService : ISessaoEstudoService
 
         await _context.SaveChangesAsync(cancellationToken);
 
-        return SessaoEstudoResultado.Sucesso(ParaResposta(sessao));
+        return SessaoEstudoResultado.Sucesso(SessaoEstudoResponse.De(sessao));
     }
 
     public async Task<SessaoEstudoResultado> ExcluirAsync(
@@ -264,19 +263,19 @@ public sealed class SessaoEstudoService : ISessaoEstudoService
             return null;
         }
         catch (DbUpdateException excecao)
-            when (EhViolacaoDeSobreposicao(excecao))
+            when (ErrosPostgreSql.EhViolacaoDeSobreposicaoDeSessao(excecao))
         {
             return SessaoEstudoResultado.Falha(
                 SessaoEstudoStatus.SessaoSobreposta);
         }
         catch (DbUpdateException excecao)
-            when (EhDeadlock(excecao))
+            when (ErrosPostgreSql.EhDeadlock(excecao))
         {
             return SessaoEstudoResultado.Falha(
                 SessaoEstudoStatus.Deadlock);
         }
         catch (InvalidOperationException excecao)
-            when (EhDeadlock(excecao))
+            when (ErrosPostgreSql.EhDeadlock(excecao))
         {
             return SessaoEstudoResultado.Falha(
                 SessaoEstudoStatus.Deadlock);
@@ -319,40 +318,6 @@ public sealed class SessaoEstudoService : ISessaoEstudoService
         return null;
     }
 
-    private static bool EhViolacaoDeSobreposicao(Exception excecao)
-    {
-        for (Exception? atual = excecao;
-            atual is not null;
-            atual = atual.InnerException)
-        {
-            if (atual is PostgresException postgresException
-                && postgresException.SqlState == "23P01"
-                && postgresException.ConstraintName
-                    == "EX_SessoesEstudo_SemSobreposicaoAtiva")
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private static bool EhDeadlock(Exception excecao)
-    {
-        for (Exception? atual = excecao;
-            atual is not null;
-            atual = atual.InnerException)
-        {
-            if (atual is PostgresException postgresException
-                && postgresException.SqlState == "40P01")
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
     private static int CalcularDuracaoRealMinutos(
         DateTime inicio,
         DateTime fim)
@@ -369,22 +334,4 @@ public sealed class SessaoEstudoService : ISessaoEstudoService
             : valor.Trim();
     }
 
-    private static SessaoEstudoResponse ParaResposta(SessaoEstudo sessao)
-    {
-        return new SessaoEstudoResponse(
-            sessao.Id,
-            sessao.Titulo,
-            sessao.DataPlanejada,
-            sessao.HoraInicioPlanejada,
-            sessao.DuracaoPlanejadaMinutos,
-            sessao.DuracaoRealMinutos,
-            sessao.Situacao,
-            sessao.DemandaAcademicaId,
-            sessao.TarefaDemandaId,
-            sessao.Observacoes,
-            sessao.CriadoEm,
-            sessao.InicioRealEm,
-            sessao.ConcluidaEm,
-            sessao.CanceladaEm);
-    }
 }
