@@ -62,6 +62,9 @@ builder.Services.AddSingleton(
 builder.Services.AddScoped<
     IPlanejamentoSemanalService,
     PlanejamentoSemanalService>();
+builder.Services.AddScoped<
+    ISessaoEstudoService,
+    SessaoEstudoService>();
 
 var connectionString =
     builder.Configuration.GetConnectionString("DefaultConnection");
