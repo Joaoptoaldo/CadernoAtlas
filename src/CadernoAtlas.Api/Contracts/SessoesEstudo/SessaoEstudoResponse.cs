@@ -16,5 +16,24 @@ public sealed record SessaoEstudoResponse(
     DateTime CriadoEm,
     DateTime? InicioRealEm,
     DateTime? ConcluidaEm,
-    DateTime? CanceladaEm
-  );
+    DateTime? CanceladaEm)
+{
+    public static SessaoEstudoResponse De(SessaoEstudo sessao)
+    {
+        return new SessaoEstudoResponse(
+            sessao.Id,
+            sessao.Titulo,
+            sessao.DataPlanejada,
+            sessao.HoraInicioPlanejada,
+            sessao.DuracaoPlanejadaMinutos,
+            sessao.DuracaoRealMinutos,
+            sessao.Situacao,
+            sessao.DemandaAcademicaId,
+            sessao.TarefaDemandaId,
+            sessao.Observacoes,
+            sessao.CriadoEm,
+            sessao.InicioRealEm,
+            sessao.ConcluidaEm,
+            sessao.CanceladaEm);
+    }
+}
