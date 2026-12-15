@@ -1269,11 +1269,16 @@ describe('editor visual de anotações (Tiptap)', () => {
     click('Salvar alterações')
     expect(counts['PUT /api/cadernos/1/secoes/10/anotacoes/100']).toBeUndefined()
     // Descartar a edição visual restaura o Markdown anterior e
-    // libera o salvamento, também sem requisição.
-    click('Descartar edição visual')
+    // libera o salvamento, também sem requisição. O botão fica
+    // dentro do alerta que desmonta: o foco volta ao editor, sem
+    // cair no body (A3).
+    const antesDescartar = { ...counts }
+    await user.click(btn('Descartar edição visual'))
     await waitFor(() =>
       expect(screen.queryByText(/Não foi possível converter a edição visual/))
         .not.toBeInTheDocument())
+    expect(counts).toEqual(antesDescartar)
+    expect(editor).toHaveFocus()
     expect(editor.textContent).toContain('Original')
     expect(editor.textContent).not.toContain('editado')
     expect(btn('Salvar alterações')).toBeEnabled()
@@ -1285,11 +1290,14 @@ describe('editor visual de anotações (Tiptap)', () => {
       .toBeInTheDocument()
     const antes = { ...counts }
     falhar = false
-    click('Tentar converter novamente')
+    await user.click(btn('Tentar converter novamente'))
     await waitFor(() =>
       expect(screen.queryByText(/Não foi possível converter a edição visual/))
         .not.toBeInTheDocument())
     expect(counts).toEqual(antes)
+    // Recuperação bem-sucedida: foco de volta ao editor visual
+    // que continua visível, sem recomeçar do topo (A3).
+    expect(editor).toHaveFocus()
     expect(btn('Salvar alterações')).toBeEnabled()
     click('Editar Markdown diretamente')
     expect(screen.getByLabelText(/Conteúdo (em Markdown|da anotação)/).value)
@@ -1423,13 +1431,61 @@ describe('editor visual de anotações (Tiptap)', () => {
     expect(screen.getByText(/Não foi possível converter a edição visual/))
       .toBeInTheDocument()
     falhar = false
-    click('Tentar converter novamente')
+    await user.click(btn('Tentar converter novamente'))
     await waitFor(() =>
       expect(screen.queryByText(/Não foi possível converter a edição visual/))
         .not.toBeInTheDocument())
+    expect(editor).toHaveFocus()
     expect(btn('Editar Markdown diretamente')).toBeEnabled()
     click('Editar Markdown diretamente')
     expect(screen.getByLabelText(/Conteúdo (em Markdown|da anotação)/).value)
       .toContain('editado')
+  })
+
+  it('nova tentativa de serialização com falha mantém alerta, rascunho e foco; recuperação posterior foca o editor', async () => {
+    const user = userEvent.setup()
+    const { counts } = setupApi({ anotacoes: [{ ...anotacao, conteudoMarkdown: 'Original' }] })
+    await openSecao()
+    click('Abrir anotação Funções afins (ID 100)')
+    await screen.findByText('Original')
+    click('Editar anotação Funções afins (ID 100)')
+    const editor = screen.getByLabelText('Editor visual do conteúdo da anotação')
+    const serializeOriginal = MarkdownManager.prototype.serialize
+    let falhar = true
+    vi.spyOn(MarkdownManager.prototype, 'serialize')
+      .mockImplementation(function (...args) {
+        if (falhar) throw new Error('falha simulada de serialização')
+        return serializeOriginal.apply(this, args)
+      })
+    await user.click(editor)
+    await user.type(editor, 'editado ')
+    expect(await screen.findByText(/Não foi possível converter a edição visual/))
+      .toBeInTheDocument()
+    // Nova tentativa ainda falhando: alerta continua acessível,
+    // rascunho preservado, salvar/alternar bloqueados, foco
+    // determinístico no botão de tentar (o alerta não desmonta)
+    // e nenhuma requisição à API.
+    const antes = { ...counts }
+    await user.click(btn('Tentar converter novamente'))
+    expect(screen.getByRole('alert'))
+      .toHaveTextContent(/Não foi possível converter a edição visual/)
+    expect(editor.textContent).toContain('editado')
+    expect(editor.textContent).toContain('Original')
+    expect(btn('Tentar converter novamente')).toHaveFocus()
+    expect(btn('Descartar edição visual')).toBeEnabled()
+    expect(btn('Salvar alterações')).toBeDisabled()
+    expect(btn('Editar Markdown diretamente')).toBeDisabled()
+    expect(counts).toEqual(antes)
+    // Recuperação posterior: alerta some, edição incorporada,
+    // foco retorna ao editor e segue sem requisição.
+    falhar = false
+    await user.click(btn('Tentar converter novamente'))
+    await waitFor(() =>
+      expect(screen.queryByText(/Não foi possível converter a edição visual/))
+        .not.toBeInTheDocument())
+    expect(editor).toHaveFocus()
+    expect(editor.textContent).toContain('editado')
+    expect(btn('Salvar alterações')).toBeEnabled()
+    expect(counts).toEqual(antes)
   })
 })
