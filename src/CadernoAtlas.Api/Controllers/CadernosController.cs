@@ -22,8 +22,13 @@ public sealed class CadernosController : ControllerBase
     public async Task<ActionResult<IReadOnlyList<CadernoResponse>>> Listar(
         CancellationToken cancellationToken)
     {
+        var usuarioId = User.ObterUsuarioId();
+
+        // Isolamento (E3.4): a lista só contém cadernos do
+        // proprietário autenticado.
         var cadernos = await _dbContext.Cadernos
             .AsNoTracking()
+            .Where(caderno => caderno.UsuarioId == usuarioId)
             .OrderBy(caderno => caderno.Titulo)
             .Select(caderno => new CadernoResponse(
                 caderno.Id,
@@ -40,9 +45,14 @@ public sealed class CadernosController : ControllerBase
         int id,
         CancellationToken cancellationToken)
     {
+        var usuarioId = User.ObterUsuarioId();
+
+        // Outro dono responde o mesmo 404 de inexistente.
         var caderno = await _dbContext.Cadernos
             .AsNoTracking()
-            .Where(caderno => caderno.Id == id)
+            .Where(caderno =>
+                caderno.Id == id
+                && caderno.UsuarioId == usuarioId)
             .Select(caderno => new CadernoResponse(
                 caderno.Id,
                 caderno.Titulo,
@@ -88,9 +98,15 @@ public sealed class CadernosController : ControllerBase
         [FromBody] AtualizarCadernoRequest request,
         CancellationToken cancellationToken)
     {
+        var usuarioId = User.ObterUsuarioId();
+
+        // Propriedade na carga: caderno de outro dono é 404 e a
+        // exclusão nunca alcança a subárvore alheia.
         var caderno = await _dbContext.Cadernos
             .FirstOrDefaultAsync(
-                caderno => caderno.Id == id,
+                caderno =>
+                    caderno.Id == id
+                    && caderno.UsuarioId == usuarioId,
                 cancellationToken);
 
         if (caderno is null)
@@ -111,9 +127,15 @@ public sealed class CadernosController : ControllerBase
         int id,
         CancellationToken cancellationToken)
     {
+        var usuarioId = User.ObterUsuarioId();
+
+        // Propriedade na carga: caderno de outro dono é 404 e a
+        // exclusão nunca alcança a subárvore alheia.
         var caderno = await _dbContext.Cadernos
             .FirstOrDefaultAsync(
-                caderno => caderno.Id == id,
+                caderno =>
+                    caderno.Id == id
+                    && caderno.UsuarioId == usuarioId,
                 cancellationToken);
 
         if (caderno is null)
