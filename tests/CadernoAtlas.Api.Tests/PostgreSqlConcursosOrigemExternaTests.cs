@@ -107,6 +107,12 @@ public sealed class PostgreSqlConcursosOrigemExternaTests(
 
                 // Daqui em diante o teste usa o modelo atual via EF,
                 // então o schema avança até a migration mais recente.
+                // Antes do fechamento do E1.3, reconcilia os registros
+                // antigos sem dono como o backfill real faria.
+                await migrator.MigrateAsync(
+                    "20261216032417_AdicionarUsuarioIdAnulavel");
+                var usuarioId = await BackfillTesteMigration
+                    .ExecutarAsync(schemaConnectionString);
                 await migrator.MigrateAsync();
 
                 // A migration adiciona a tabela nova sem perder o concurso preexistente.
@@ -118,7 +124,7 @@ public sealed class PostgreSqlConcursosOrigemExternaTests(
 
                     Assert.Equal("Concurso de integração PostgreSQL", concursoPreservado.Nome);
 
-                    var origem = CriarOrigem(concursoId, identificadorExterno);
+                    var origem = CriarOrigem(concursoId, usuarioId, identificadorExterno);
                     context.ConcursosOrigensExternas.Add(origem);
                     await context.SaveChangesAsync();
                     origemId = origem.Id;
@@ -140,7 +146,7 @@ public sealed class PostgreSqlConcursosOrigemExternaTests(
                 await using (var context = new AppDbContext(options))
                 {
                     context.ConcursosOrigensExternas.Add(
-                        CriarOrigem(concursoId, identificadorExterno));
+                        CriarOrigem(concursoId, usuarioId, identificadorExterno));
 
                     var exception = await Assert.ThrowsAsync<DbUpdateException>(
                         () => context.SaveChangesAsync());
@@ -152,7 +158,7 @@ public sealed class PostgreSqlConcursosOrigemExternaTests(
                 await using (var context = new AppDbContext(options))
                 {
                     context.ConcursosOrigensExternas.Add(
-                        CriarOrigem(int.MaxValue, $"origem-sem-concurso-{Guid.NewGuid():N}"));
+                        CriarOrigem(int.MaxValue, usuarioId, $"origem-sem-concurso-{Guid.NewGuid():N}"));
 
                     var exception = await Assert.ThrowsAsync<DbUpdateException>(
                         () => context.SaveChangesAsync());
@@ -197,10 +203,12 @@ public sealed class PostgreSqlConcursosOrigemExternaTests(
 
     private static ConcursoOrigemExterna CriarOrigem(
         int concursoId,
+        Guid usuarioId,
         string identificadorExterno)
     {
         return new ConcursoOrigemExterna
         {
+            UsuarioId = usuarioId,
             ConcursoId = concursoId,
             CodigoFonte = "vagalix",
             IdentificadorExterno = identificadorExterno,

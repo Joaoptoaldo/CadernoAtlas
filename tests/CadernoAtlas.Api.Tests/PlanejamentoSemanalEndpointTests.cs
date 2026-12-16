@@ -32,6 +32,7 @@ public class PlanejamentoSemanalEndpointTests
 
             var demanda = new DemandaAcademica
             {
+                UsuarioId = factory.UsuarioIdTeste,
                 Titulo = "Preparar prova",
                 EsforcoEstimadoMinutos = 60,
                 Importancia = ImportanciaDemandaAcademica.Media,
@@ -43,6 +44,7 @@ public class PlanejamentoSemanalEndpointTests
             dbContext.DisponibilidadesEstudo.Add(
                 new DisponibilidadeEstudo
                 {
+                    UsuarioId = factory.UsuarioIdTeste,
                     Data = InicioSemana,
                     HoraInicio = new TimeOnly(9, 0),
                     HoraFim = new TimeOnly(12, 0)
@@ -205,12 +207,14 @@ public class PlanejamentoSemanalEndpointTests
             var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var demanda = new DemandaAcademica
             {
+                UsuarioId = factory.UsuarioIdTeste,
                 Titulo = "Preparar prova",
                 EsforcoEstimadoMinutos = 60
             };
             dbContext.DemandasAcademicas.Add(demanda);
             dbContext.DisponibilidadesEstudo.Add(new DisponibilidadeEstudo
             {
+                UsuarioId = factory.UsuarioIdTeste,
                 Data = InicioSemana,
                 HoraInicio = new TimeOnly(9, 0),
                 HoraFim = new TimeOnly(10, 0)
@@ -254,6 +258,7 @@ public class PlanejamentoSemanalEndpointTests
             var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var demanda = new DemandaAcademica
             {
+                UsuarioId = factory.UsuarioIdTeste,
                 Titulo = "Trabalho de banco de dados",
                 EsforcoEstimadoMinutos = 120,
                 Tarefas =
@@ -276,6 +281,7 @@ public class PlanejamentoSemanalEndpointTests
             dbContext.DemandasAcademicas.Add(demanda);
             dbContext.DisponibilidadesEstudo.Add(new DisponibilidadeEstudo
             {
+                UsuarioId = factory.UsuarioIdTeste,
                 Data = InicioSemana,
                 HoraInicio = new TimeOnly(9, 0),
                 HoraFim = new TimeOnly(10, 0)
@@ -310,10 +316,12 @@ public class PlanejamentoSemanalEndpointTests
             var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             dbContext.DemandasAcademicas.Add(new DemandaAcademica
             {
+                UsuarioId = factory.UsuarioIdTeste,
                 Titulo = "Demanda sem estimativa"
             });
             dbContext.DisponibilidadesEstudo.Add(new DisponibilidadeEstudo
             {
+                UsuarioId = factory.UsuarioIdTeste,
                 Data = InicioSemana,
                 HoraInicio = new TimeOnly(9, 0),
                 HoraFim = new TimeOnly(10, 0)
@@ -346,11 +354,13 @@ public class PlanejamentoSemanalEndpointTests
             var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var demandaComSessao = new DemandaAcademica
             {
+                UsuarioId = factory.UsuarioIdTeste,
                 Titulo = "Já planejada",
                 EsforcoEstimadoMinutos = 30
             };
             var demandaElegivel = new DemandaAcademica
             {
+                UsuarioId = factory.UsuarioIdTeste,
                 Titulo = "Outra demanda",
                 EsforcoEstimadoMinutos = 30
             };
@@ -358,6 +368,7 @@ public class PlanejamentoSemanalEndpointTests
             await dbContext.SaveChangesAsync();
             dbContext.SessoesEstudo.Add(new SessaoEstudo
             {
+                UsuarioId = factory.UsuarioIdTeste,
                 Titulo = demandaComSessao.Titulo,
                 DemandaAcademicaId = demandaComSessao.Id,
                 DataPlanejada = InicioSemana.AddDays(7),
@@ -367,6 +378,7 @@ public class PlanejamentoSemanalEndpointTests
             });
             dbContext.DisponibilidadesEstudo.Add(new DisponibilidadeEstudo
             {
+                UsuarioId = factory.UsuarioIdTeste,
                 Data = InicioSemana,
                 HoraInicio = new TimeOnly(9, 0),
                 HoraFim = new TimeOnly(10, 0)
@@ -401,11 +413,13 @@ public class PlanejamentoSemanalEndpointTests
             var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             dbContext.DemandasAcademicas.Add(new DemandaAcademica
             {
+                UsuarioId = factory.UsuarioIdTeste,
                 Titulo = "Atividade da semana",
                 EsforcoEstimadoMinutos = 60
             });
             dbContext.SessoesEstudo.Add(new SessaoEstudo
             {
+                UsuarioId = factory.UsuarioIdTeste,
                 Titulo = "Sessão que cruza a meia-noite",
                 DataPlanejada = InicioSemana.AddDays(-1),
                 HoraInicioPlanejada = new TimeOnly(23, 30),
@@ -414,6 +428,7 @@ public class PlanejamentoSemanalEndpointTests
             });
             dbContext.DisponibilidadesEstudo.Add(new DisponibilidadeEstudo
             {
+                UsuarioId = factory.UsuarioIdTeste,
                 Data = InicioSemana,
                 HoraInicio = new TimeOnly(0, 0),
                 HoraFim = new TimeOnly(3, 0)
@@ -448,11 +463,13 @@ public class PlanejamentoSemanalEndpointTests
             var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             dbContext.DemandasAcademicas.Add(new DemandaAcademica
             {
+                UsuarioId = factory.UsuarioIdTeste,
                 Titulo = "Preparar prova",
                 EsforcoEstimadoMinutos = 60
             });
             dbContext.SessoesEstudo.Add(new SessaoEstudo
             {
+                UsuarioId = factory.UsuarioIdTeste,
                 Titulo = "Sessão anterior",
                 DataPlanejada = InicioSemana,
                 HoraInicioPlanejada = new TimeOnly(9, 0),
@@ -461,6 +478,7 @@ public class PlanejamentoSemanalEndpointTests
             });
             dbContext.DisponibilidadesEstudo.Add(new DisponibilidadeEstudo
             {
+                UsuarioId = factory.UsuarioIdTeste,
                 Data = InicioSemana,
                 HoraInicio = new TimeOnly(9, 0),
                 HoraFim = new TimeOnly(10, 0)
@@ -492,23 +510,27 @@ public class PlanejamentoSemanalEndpointTests
             dbContext.DemandasAcademicas.AddRange(
                 new DemandaAcademica
                 {
+                    UsuarioId = factory.UsuarioIdTeste,
                     Titulo = "Alocada no domingo",
                     EsforcoEstimadoMinutos = 30
                 },
                 new DemandaAcademica
                 {
+                    UsuarioId = factory.UsuarioIdTeste,
                     Titulo = "Sem disponibilidade na semana",
                     EsforcoEstimadoMinutos = 30
                 });
             dbContext.DisponibilidadesEstudo.AddRange(
                 new DisponibilidadeEstudo
                 {
+                    UsuarioId = factory.UsuarioIdTeste,
                     Data = InicioSemana.AddDays(6),
                     HoraInicio = new TimeOnly(9, 0),
                     HoraFim = new TimeOnly(9, 30)
                 },
                 new DisponibilidadeEstudo
                 {
+                    UsuarioId = factory.UsuarioIdTeste,
                     Data = InicioSemana.AddDays(7),
                     HoraInicio = new TimeOnly(9, 0),
                     HoraFim = new TimeOnly(10, 0)
@@ -760,6 +782,7 @@ public class PlanejamentoSemanalEndpointTests
 
         var demanda = new DemandaAcademica
         {
+            UsuarioId = factory.UsuarioIdTeste,
             Titulo = "Preparar confirmação",
             EsforcoEstimadoMinutos = 60,
             Importancia = ImportanciaDemandaAcademica.Media,
@@ -770,6 +793,7 @@ public class PlanejamentoSemanalEndpointTests
         dbContext.DisponibilidadesEstudo.Add(
             new DisponibilidadeEstudo
             {
+                UsuarioId = factory.UsuarioIdTeste,
                 Data = InicioSemana,
                 HoraInicio = new TimeOnly(9, 0),
                 HoraFim = new TimeOnly(12, 0)

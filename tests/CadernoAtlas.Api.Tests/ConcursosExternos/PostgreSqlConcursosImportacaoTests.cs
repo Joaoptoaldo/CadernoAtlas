@@ -1,8 +1,11 @@
+using System.Security.Claims;
 using System.Threading;
 using CadernoAtlas.Api.Contracts.ConcursosExternos;
 using CadernoAtlas.Api.Controllers;
+using CadernoAtlas.Api.Data;
 using CadernoAtlas.Api.Models;
 using CadernoAtlas.Api.Services.ConcursosExternos;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using CadernoAtlas.Api.Tests;
@@ -27,8 +30,8 @@ public sealed class PostgreSqlConcursosImportacaoTests(
             await using var contextoA = fixture.CreateDbContext();
             await using var contextoB = fixture.CreateDbContext();
 
-            var controllerA = new ConcursosImportacaoController(contextoA, provider);
-            var controllerB = new ConcursosImportacaoController(contextoB, provider);
+            var controllerA = CriarController(contextoA, provider);
+            var controllerB = CriarController(contextoB, provider);
             var request = new ImportarConcursoDescobertoRequest
             {
                 Nome = nomeConcurso,
@@ -93,6 +96,26 @@ public sealed class PostgreSqlConcursosImportacaoTests(
             await contextoLimpeza.SaveChangesAsync();
         }
     }
+
+
+    private ConcursosImportacaoController CriarController(
+        AppDbContext contexto,
+        IConcursoProvider provider) =>
+        new(contexto, provider)
+        {
+            ControllerContext = new ControllerContext
+            {
+                HttpContext = new DefaultHttpContext
+                {
+                    User = new ClaimsPrincipal(
+                        new ClaimsIdentity(
+                            [new Claim(
+                                ClaimTypes.NameIdentifier,
+                                fixture.UsuarioIdTeste.ToString())],
+                            "Teste"))
+                }
+            }
+        };
 
     private static CatalogoConcursosExternos CriarCatalogo(string identificador)
     {

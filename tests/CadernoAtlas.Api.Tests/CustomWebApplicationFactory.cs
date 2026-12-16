@@ -58,6 +58,10 @@ public sealed class CustomWebApplicationFactory
     public const string EmailTeste = "proprietario@cadernoatlas.local";
     public const string SenhaTeste = "Senha-Teste-123!";
 
+    // Guid da conta de teste, obtido do Identity em
+    // InicializarBancoAsync; sementes usam este dono.
+    public Guid UsuarioIdTeste { get; private set; }
+
     public async Task InicializarBancoAsync()
     {
         using var scope = Services.CreateScope();
@@ -72,7 +76,13 @@ public sealed class CustomWebApplicationFactory
         var userManager = scope.ServiceProvider
             .GetRequiredService<UserManager<Usuario>>();
 
-        if (await userManager.FindByEmailAsync(EmailTeste) is null)
+        var existente = await userManager.FindByEmailAsync(EmailTeste);
+        if (existente is not null)
+        {
+            UsuarioIdTeste = existente.Id;
+            return;
+        }
+
         {
             var resultado = await userManager.CreateAsync(
                 new Usuario
@@ -91,6 +101,9 @@ public sealed class CustomWebApplicationFactory
                     string.Join("; ", resultado.Errors.Select(e => e.Description)));
             }
         }
+
+        UsuarioIdTeste = (await userManager
+            .FindByEmailAsync(EmailTeste))!.Id;
     }
 
     // Clientes autenticados pelo fluxo real: o handler faz login,

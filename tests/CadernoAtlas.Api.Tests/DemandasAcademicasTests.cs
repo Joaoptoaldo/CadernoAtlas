@@ -28,18 +28,21 @@ public class DemandasAcademicasTests
         {
             new DemandaAcademica
             {
+                UsuarioId = factory.UsuarioIdTeste,
                 Titulo = "Prazo vencido",
                 Prazo = hoje.AddDays(-2),
                 Importancia = ImportanciaDemandaAcademica.Baixa
             },
             new DemandaAcademica
             {
+                UsuarioId = factory.UsuarioIdTeste,
                 Titulo = "Vence hoje",
                 Prazo = hoje,
                 Importancia = ImportanciaDemandaAcademica.Baixa
             },
             new DemandaAcademica
             {
+                UsuarioId = factory.UsuarioIdTeste,
                 Titulo = "Amanhã pendente alta",
                 Prazo = hoje.AddDays(1),
                 Importancia = ImportanciaDemandaAcademica.Alta,
@@ -47,6 +50,7 @@ public class DemandasAcademicasTests
             },
             new DemandaAcademica
             {
+                UsuarioId = factory.UsuarioIdTeste,
                 Titulo = "Amanhã em andamento alta",
                 Prazo = hoje.AddDays(1),
                 Importancia = ImportanciaDemandaAcademica.Alta,
@@ -54,39 +58,46 @@ public class DemandasAcademicasTests
             },
             new DemandaAcademica
             {
+                UsuarioId = factory.UsuarioIdTeste,
                 Titulo = "Amanhã baixa",
                 Prazo = hoje.AddDays(1),
                 Importancia = ImportanciaDemandaAcademica.Baixa
             },
             new DemandaAcademica
             {
+                UsuarioId = factory.UsuarioIdTeste,
                 Titulo = "Prazo em 5 dias",
                 Prazo = hoje.AddDays(5)
             },
             new DemandaAcademica
             {
+                UsuarioId = factory.UsuarioIdTeste,
                 Titulo = "Prazo em 10 dias",
                 Prazo = hoje.AddDays(10)
             },
             new DemandaAcademica
             {
+                UsuarioId = factory.UsuarioIdTeste,
                 Titulo = "Prazo em 20 dias",
                 Prazo = hoje.AddDays(20)
             },
             new DemandaAcademica
             {
+                UsuarioId = factory.UsuarioIdTeste,
                 Titulo = "Sem prazo",
                 Prazo = null,
                 Importancia = ImportanciaDemandaAcademica.Alta
             },
             new DemandaAcademica
             {
+                UsuarioId = factory.UsuarioIdTeste,
                 Titulo = "Concluída atrasada",
                 Prazo = hoje.AddDays(-3),
                 Situacao = SituacaoDemandaAcademica.Concluida
             },
             new DemandaAcademica
             {
+                UsuarioId = factory.UsuarioIdTeste,
                 Titulo = "Cancelada atrasada",
                 Prazo = hoje.AddDays(-4),
                 Situacao = SituacaoDemandaAcademica.Cancelada
@@ -179,6 +190,7 @@ public class DemandasAcademicasTests
 
             var demanda = new DemandaAcademica
             {
+                UsuarioId = factory.UsuarioIdTeste,
                 Titulo = "Preparar prova de banco de dados"
             };
 
@@ -571,6 +583,7 @@ public class DemandasAcademicasTests
 
         var demandaInvalida = new DemandaAcademica
         {
+            UsuarioId = factory.UsuarioIdTeste,
             Titulo = "Demanda com esforço inválido",
             EsforcoEstimadoMinutos = esforcoEstimadoMinutos
         };
@@ -629,12 +642,14 @@ public class DemandasAcademicasTests
 
             var demandaPendente = new DemandaAcademica
             {
+                UsuarioId = factory.UsuarioIdTeste,
                 Titulo = "Tarefa Pendente",
                 Situacao = SituacaoDemandaAcademica.Pendente
             };
 
             var demandaEmAndamento = new DemandaAcademica
             {
+                UsuarioId = factory.UsuarioIdTeste,
                 Titulo = "Tarefa Em Andamento",
                 Situacao = SituacaoDemandaAcademica.EmAndamento
             };
@@ -818,6 +833,7 @@ public class DemandasAcademicasTests
             {
                 new DemandaAcademica
                 {
+                    UsuarioId = factory.UsuarioIdTeste,
                     Titulo = "Prova Alta Pendente",
                     Tipo = TipoDemandaAcademica.Prova,
                     Importancia = ImportanciaDemandaAcademica.Alta,
@@ -826,6 +842,7 @@ public class DemandasAcademicasTests
                 },
                 new DemandaAcademica
                 {
+                    UsuarioId = factory.UsuarioIdTeste,
                     Titulo = "Prova Baixa Pendente",
                     Tipo = TipoDemandaAcademica.Prova,
                     Importancia = ImportanciaDemandaAcademica.Baixa,
@@ -834,6 +851,7 @@ public class DemandasAcademicasTests
                 },
                 new DemandaAcademica
                 {
+                    UsuarioId = factory.UsuarioIdTeste,
                     Titulo = "Trabalho Alta Pendente",
                     Tipo = TipoDemandaAcademica.Trabalho,
                     Importancia = ImportanciaDemandaAcademica.Alta,

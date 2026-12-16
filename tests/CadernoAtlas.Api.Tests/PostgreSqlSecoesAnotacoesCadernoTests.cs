@@ -33,6 +33,7 @@ public sealed class PostgreSqlSecoesAnotacoesCadernoTests(
         var agora = DateTime.UtcNow;
         var caderno = new Caderno
         {
+            UsuarioId = fixture.UsuarioIdTeste,
             Titulo = $"Caderno cascata {Guid.NewGuid():N}",
             CriadoEm = agora
         };

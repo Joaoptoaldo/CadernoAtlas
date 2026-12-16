@@ -76,11 +76,18 @@ public sealed class PostgreSqlUsuarioIdMigrationTests(
                     .UseNpgsql(schemaConnectionString)
                     .Options;
 
-                // Registro sem proprietário continua aceito na transição.
-                await using (var ctx = new AppDbContext(options))
+                // Registro sem proprietário era aceito na transição
+                // (SQL bruto: o modelo atual já exige UsuarioId).
+                await using (var conn = new NpgsqlConnection(
+                    schemaConnectionString))
                 {
-                    ctx.Cadernos.Add(new Caderno { Titulo = "Sem dono" });
-                    await ctx.SaveChangesAsync();
+                    await conn.OpenAsync();
+                    await using var cmd = conn.CreateCommand();
+                    cmd.CommandText = """
+                        INSERT INTO "Cadernos" ("Titulo", "CriadoEm", "UsuarioId")
+                        VALUES ('Sem dono', now(), NULL)
+                        """;
+                    await cmd.ExecuteNonQueryAsync();
                 }
 
                 // Proprietário inexistente é rejeitado pela FK.

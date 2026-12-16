@@ -98,6 +98,12 @@ public sealed class PostgreSqlDemandasMigrationTests(PostgreSqlSessoesEstudoFixt
 
                 // Daqui em diante o teste usa o modelo atual via EF,
                 // então o schema avança até a migration mais recente.
+                // Antes do fechamento do E1.3, reconcilia os registros
+                // antigos sem dono como o backfill real faria.
+                await migrator.MigrateAsync(
+                    "20261216032417_AdicionarUsuarioIdAnulavel");
+                await BackfillTesteMigration.ExecutarAsync(
+                    schemaConnectionString);
                 await migrator.MigrateAsync();
 
                 await using (var ctxLeitura = new AppDbContext(options))
