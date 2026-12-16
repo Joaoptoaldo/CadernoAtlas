@@ -101,12 +101,14 @@ public class ConcursosTests
 
             var concurso = new Concurso
             {
+                UsuarioId = factory.UsuarioIdTeste,
                 Nome = "Concurso Original",
                 Orgao = "Órgão Original"
             };
 
             concurso.OrigensExternas.Add(new ConcursoOrigemExterna
             {
+                UsuarioId = factory.UsuarioIdTeste,
                 CodigoFonte = "vagalix",
                 IdentificadorExterno = "concurso-put-teste",
                 NomeFonte = "Vagalix",
@@ -188,12 +190,14 @@ public class ConcursosTests
 
             var concurso = new Concurso
             {
+                UsuarioId = factory.UsuarioIdTeste,
                 Nome = "Concurso Importado",
                 Orgao = "Órgão de Teste"
             };
 
             concurso.OrigensExternas.Add(new ConcursoOrigemExterna
             {
+                UsuarioId = factory.UsuarioIdTeste,
                 CodigoFonte = "vagalix",
                 IdentificadorExterno = "concurso-teste",
                 NomeFonte = "Vagalix",

@@ -169,6 +169,7 @@ public sealed class PostgreSqlTarefasDemandaTests(
 
         var demanda = new DemandaAcademica
         {
+            UsuarioId = fixture.UsuarioIdTeste,
             Titulo = TituloUnico("FK Tarefa"),
             EsforcoEstimadoMinutos = 60
         };
@@ -197,6 +198,7 @@ public sealed class PostgreSqlTarefasDemandaTests(
 
         var demanda = new DemandaAcademica
         {
+            UsuarioId = fixture.UsuarioIdTeste,
             Titulo = TituloUnico("FK Tarefa"),
             EsforcoEstimadoMinutos = 60
         };
@@ -225,6 +227,7 @@ public sealed class PostgreSqlTarefasDemandaTests(
 
         var demanda = new DemandaAcademica
         {
+            UsuarioId = fixture.UsuarioIdTeste,
             Titulo = TituloUnico("FK Tarefa"),
             EsforcoEstimadoMinutos = 60
         };
@@ -252,6 +255,7 @@ public sealed class PostgreSqlTarefasDemandaTests(
 
         var demanda = new DemandaAcademica
         {
+            UsuarioId = fixture.UsuarioIdTeste,
             Titulo = TituloUnico("FK Tarefa"),
             EsforcoEstimadoMinutos = 60
         };
@@ -280,6 +284,7 @@ public sealed class PostgreSqlTarefasDemandaTests(
 
         var demanda = new DemandaAcademica
         {
+            UsuarioId = fixture.UsuarioIdTeste,
             Titulo = TituloUnico("FK Tarefa"),
             EsforcoEstimadoMinutos = 60
         };
@@ -315,6 +320,7 @@ public sealed class PostgreSqlTarefasDemandaTests(
 
         var demanda = new DemandaAcademica
         {
+            UsuarioId = fixture.UsuarioIdTeste,
             Titulo = TituloUnico("Cascade delete tarefas"),
             EsforcoEstimadoMinutos = 60
         };
@@ -374,6 +380,7 @@ public sealed class PostgreSqlTarefasDemandaTests(
 
         var demanda = new DemandaAcademica
         {
+            UsuarioId = fixture.UsuarioIdTeste,
             Titulo = TituloUnico("FK SetNull tarefa"),
             EsforcoEstimadoMinutos = 60
         };
@@ -391,6 +398,7 @@ public sealed class PostgreSqlTarefasDemandaTests(
 
         var sessao = new SessaoEstudo
         {
+            UsuarioId = fixture.UsuarioIdTeste,
             Titulo = "Sessão vinculada à tarefa",
             DataPlanejada = new DateOnly(2030, 1, 15),
             HoraInicioPlanejada = new TimeOnly(9, 0),

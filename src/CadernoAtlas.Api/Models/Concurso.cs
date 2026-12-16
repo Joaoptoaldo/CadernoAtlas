@@ -4,9 +4,9 @@ public class Concurso
 {
     public int Id { get; set; }
 
-    public Guid? UsuarioId { get; set; }
+    public Guid UsuarioId { get; set; }
 
-    public Usuario? Usuario { get; set; }
+    public Usuario Usuario { get; set; } = null!;
 
     public string Nome { get; set; } = string.Empty;
 

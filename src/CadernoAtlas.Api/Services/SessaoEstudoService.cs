@@ -69,6 +69,7 @@ public sealed class SessaoEstudoService : ISessaoEstudoService
     }
 
     public async Task<SessaoEstudoResultado> CriarAsync(
+        Guid usuarioId,
         CriarSessaoEstudoRequest request,
         CancellationToken cancellationToken)
     {
@@ -82,6 +83,7 @@ public sealed class SessaoEstudoService : ISessaoEstudoService
 
         var sessao = new SessaoEstudo
         {
+            UsuarioId = usuarioId,
             Titulo = request.Titulo.Trim(),
             DataPlanejada = request.DataPlanejada!.Value,
             HoraInicioPlanejada = request.HoraInicioPlanejada!.Value,

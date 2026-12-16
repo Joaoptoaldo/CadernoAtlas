@@ -87,6 +87,53 @@ public sealed class PostgreSqlSessoesEstudoFixture : IAsyncLifetime
 
         await using var dbContext = CreateDbContext();
         await dbContext.Database.MigrateAsync();
+
+        var usuario = await dbContext.Users.FirstOrDefaultAsync(
+            u => u.Email == CustomWebApplicationFactory.EmailTeste);
+        if (usuario is null)
+        {
+            usuario = new Usuario
+            {
+                UserName = CustomWebApplicationFactory.EmailTeste,
+                Email = CustomWebApplicationFactory.EmailTeste,
+                NormalizedUserName =
+                    CustomWebApplicationFactory.EmailTeste.ToUpperInvariant(),
+                NormalizedEmail =
+                    CustomWebApplicationFactory.EmailTeste.ToUpperInvariant(),
+                EmailConfirmed = true,
+                Nome = "Proprietário de teste"
+            };
+            dbContext.Users.Add(usuario);
+        }
+
+        // A conta precisa ser utilizável pelo login real das
+        // factories HTTP: sem hash e security stamp, o
+        // SignInManager falha (banco novo no CI expôs isso; no
+        // banco local a conta já existia criada pelo Identity).
+        var reparado = false;
+        if (string.IsNullOrEmpty(usuario.PasswordHash))
+        {
+            usuario.PasswordHash = new PasswordHasher<Usuario>()
+                .HashPassword(
+                    usuario, CustomWebApplicationFactory.SenhaTeste);
+            reparado = true;
+        }
+        if (string.IsNullOrEmpty(usuario.SecurityStamp))
+        {
+            usuario.SecurityStamp = Guid.NewGuid().ToString();
+            reparado = true;
+        }
+        if (string.IsNullOrEmpty(usuario.ConcurrencyStamp))
+        {
+            usuario.ConcurrencyStamp = Guid.NewGuid().ToString();
+            reparado = true;
+        }
+        if (reparado)
+        {
+            await dbContext.SaveChangesAsync();
+        }
+
+        UsuarioIdTeste = usuario.Id;
     }
 
     public AppDbContext CreateDbContext()
@@ -99,6 +146,10 @@ public sealed class PostgreSqlSessoesEstudoFixture : IAsyncLifetime
     }
 
     public string ConnectionString => _connectionString;
+
+    // Conta proprietária de teste (mesma da factory HTTP),
+    // semeada após as migrations; sementes diretas usam este dono.
+    public Guid UsuarioIdTeste { get; private set; }
 
     public Task DisposeAsync() => Task.CompletedTask;
 }
@@ -494,7 +545,7 @@ public sealed class PostgreSqlSessoesEstudoTests(
         Assert.Equal("23P01", EncontrarSqlState(excecao));
     }
 
-    private static SessaoEstudo CriarSessao(
+    private SessaoEstudo CriarSessao(
         DateOnly data,
         TimeOnly horaInicio,
         int duracaoMinutos,
@@ -502,6 +553,7 @@ public sealed class PostgreSqlSessoesEstudoTests(
     {
         return new SessaoEstudo
         {
+            UsuarioId = fixture.UsuarioIdTeste,
             Titulo = "Sessão de integração",
             DataPlanejada = data,
             HoraInicioPlanejada = horaInicio,
@@ -603,6 +655,7 @@ public sealed class PostgreSqlPlanejamentoSemanalTests(
                 var dbContextScope = scope.ServiceProvider.GetRequiredService<AppDbContext>();
                 var demanda = new DemandaAcademica
                 {
+                    UsuarioId = factory.UsuarioIdTeste,
                     Titulo = prefixoTitulo,
                     EsforcoEstimadoMinutos = 60,
                     Importancia = ImportanciaDemandaAcademica.Media,
@@ -612,6 +665,7 @@ public sealed class PostgreSqlPlanejamentoSemanalTests(
                 dbContextScope.DemandasAcademicas.Add(demanda);
                 var disponibilidade = new DisponibilidadeEstudo
                 {
+                    UsuarioId = factory.UsuarioIdTeste,
                     Data = InicioSemana,
                     HoraInicio = new TimeOnly(9, 0),
                     HoraFim = new TimeOnly(12, 0)
@@ -809,8 +863,12 @@ internal sealed class PostgreSqlWebApplicationFactory(
     {
         GarantirContaDeTeste();
         return base.CreateDefaultClient(
-            new CustomWebApplicationFactory.AutenticacaoTesteHandler());
+            new CustomWebApplicationFactory.AutenticacaoTesteHandler(
+                CustomWebApplicationFactory.EmailTeste,
+                CustomWebApplicationFactory.SenhaTeste));
     }
+
+    public Guid UsuarioIdTeste { get; private set; }
 
     private void GarantirContaDeTeste()
     {
@@ -824,6 +882,7 @@ internal sealed class PostgreSqlWebApplicationFactory(
 
         if (existente is not null)
         {
+            UsuarioIdTeste = existente.Id;
             return;
         }
 
@@ -846,6 +905,10 @@ internal sealed class PostgreSqlWebApplicationFactory(
                     "; ",
                     resultado.Errors.Select(e => e.Description)));
         }
+
+        UsuarioIdTeste = userManager
+            .FindByEmailAsync(CustomWebApplicationFactory.EmailTeste)
+            .GetAwaiter().GetResult()!.Id;
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)

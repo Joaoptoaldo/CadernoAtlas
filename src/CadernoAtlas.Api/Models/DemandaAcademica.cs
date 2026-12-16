@@ -4,9 +4,9 @@ public class DemandaAcademica
 {
     public int Id { get; set; }
 
-    public Guid? UsuarioId { get; set; }
+    public Guid UsuarioId { get; set; }
 
-    public Usuario? Usuario { get; set; }
+    public Usuario Usuario { get; set; } = null!;
 
     public string Titulo { get; set; } = string.Empty;
 

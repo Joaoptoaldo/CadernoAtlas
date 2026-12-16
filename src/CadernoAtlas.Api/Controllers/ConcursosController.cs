@@ -1,5 +1,6 @@
 using CadernoAtlas.Api.Contracts.Concursos;
 using CadernoAtlas.Api.Data;
+using CadernoAtlas.Api.Extensions;
 using CadernoAtlas.Api.Models;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -106,6 +107,7 @@ public sealed class ConcursosController : ControllerBase
     {
         var concurso = new Concurso
         {
+            UsuarioId = User.ObterUsuarioId(),
             Nome = request.Nome.Trim(),
             Orgao = request.Orgao.Trim(),
             Banca = NormalizarOpcional(request.Banca),

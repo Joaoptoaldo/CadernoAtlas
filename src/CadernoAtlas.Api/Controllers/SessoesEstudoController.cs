@@ -1,4 +1,5 @@
 using CadernoAtlas.Api.Contracts.SessoesEstudo;
+using CadernoAtlas.Api.Extensions;
 using CadernoAtlas.Api.Interfaces;
 using CadernoAtlas.Api.Models;
 using Microsoft.AspNetCore.Mvc;
@@ -60,6 +61,7 @@ public sealed class SessoesEstudoController : ControllerBase
         CancellationToken cancellationToken)
     {
         var resultado = await _sessaoEstudoService.CriarAsync(
+            User.ObterUsuarioId(),
             request,
             cancellationToken);
 

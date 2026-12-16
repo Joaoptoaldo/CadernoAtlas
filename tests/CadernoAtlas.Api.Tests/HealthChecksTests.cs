@@ -98,6 +98,7 @@ public sealed class HealthChecksTests
         var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         dbContext.DemandasAcademicas.Add(new DemandaAcademica
         {
+            UsuarioId = factory.UsuarioIdTeste,
             Titulo = "Registro de controle"
         });
         await dbContext.SaveChangesAsync();

@@ -21,6 +21,7 @@ public interface ISessaoEstudoService
         CancellationToken cancellationToken);
 
     Task<SessaoEstudoResultado> CriarAsync(
+        Guid usuarioId,
         CriarSessaoEstudoRequest request,
         CancellationToken cancellationToken);
 

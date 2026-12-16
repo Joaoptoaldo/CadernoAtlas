@@ -132,7 +132,20 @@ public class ConcorrenciaSecoesAnotacoesCadernoTests
             await using var contexto = banco.CriarContexto();
             await contexto.Database.EnsureCreatedAsync();
 
-            var caderno = new Caderno { Titulo = "Preparação" };
+            var usuario = new Usuario
+            {
+                UserName = "teste@cadernoatlas.local",
+                Email = "teste@cadernoatlas.local",
+                EmailConfirmed = true
+            };
+            contexto.Users.Add(usuario);
+            await contexto.SaveChangesAsync();
+
+            var caderno = new Caderno
+            {
+                UsuarioId = usuario.Id,
+                Titulo = "Preparação"
+            };
             var secao = new SecaoCaderno
             {
                 Caderno = caderno,

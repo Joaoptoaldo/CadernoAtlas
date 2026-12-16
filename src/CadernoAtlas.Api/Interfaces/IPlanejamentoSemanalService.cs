@@ -15,6 +15,7 @@ public interface IPlanejamentoSemanalService
         CancellationToken cancellationToken);
 
     Task<ConfirmarPlanejamentoSemanalResultado> ConfirmarAsync(
+        Guid usuarioId,
         DateOnly inicioSemana,
         DateTimeOffset agoraOriginal,
         string? propostaId,

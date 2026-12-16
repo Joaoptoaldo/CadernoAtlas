@@ -763,6 +763,7 @@ public class TarefasDemandaTests
 
         var demanda = new DemandaAcademica
         {
+            UsuarioId = factory.UsuarioIdTeste,
             Titulo = "Demanda para teste de constraint"
         };
         dbContext.DemandasAcademicas.Add(demanda);

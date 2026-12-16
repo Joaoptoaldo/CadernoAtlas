@@ -1,5 +1,6 @@
 using CadernoAtlas.Api.Contracts.DisponibilidadesEstudo;
 using CadernoAtlas.Api.Data;
+using CadernoAtlas.Api.Extensions;
 using CadernoAtlas.Api.Models;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -80,10 +81,15 @@ public sealed class DisponibilidadesEstudoController : ControllerBase
         var horaInicio = request.HoraInicio!.Value;
         var horaFim = request.HoraFim!.Value;
 
+        var usuarioId = User.ObterUsuarioId();
+
+        // A sobreposição é por usuário: disponibilidades de outro
+        // proprietário no mesmo intervalo não bloqueiam o cadastro.
         var existeSobreposicao = await _context.DisponibilidadesEstudo
             .AnyAsync(
                 item =>
-                    item.Data == data
+                    item.UsuarioId == usuarioId
+                    && item.Data == data
                     && item.HoraInicio < horaFim
                     && item.HoraFim > horaInicio,
                 cancellationToken);
@@ -100,6 +106,7 @@ public sealed class DisponibilidadesEstudoController : ControllerBase
 
         var disponibilidade = new DisponibilidadeEstudo
         {
+            UsuarioId = usuarioId,
             Data = data,
             HoraInicio = horaInicio,
             HoraFim = horaFim

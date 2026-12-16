@@ -1,4 +1,6 @@
 using System.Net;
+using System.Security.Claims;
+using Microsoft.AspNetCore.Http;
 using CadernoAtlas.Api.Contracts.Concursos;
 using CadernoAtlas.Api.Contracts.ConcursosExternos;
 using CadernoAtlas.Api.Controllers;
@@ -21,7 +23,7 @@ public sealed class ConcursosImportacaoControllerTests
         await dbContext.Database.EnsureCreatedAsync();
 
         var provider = new FakeConcursoProvider(CriarCatalogo());
-        var controller = new ConcursosImportacaoController(dbContext, provider);
+        var controller = await CriarControllerAsync(dbContext, provider);
 
         var resultado = await controller.Importar(
             "prefeitura-juazeiro-ce-2026",
@@ -77,8 +79,10 @@ public sealed class ConcursosImportacaoControllerTests
         await using var dbContext = CriarDbContext(connection);
         await dbContext.Database.EnsureCreatedAsync();
 
+        var usuario = await SemearUsuarioAsync(dbContext);
         var concursoExistente = new Concurso
         {
+            UsuarioId = usuario.Id,
             Nome = "Concurso já cadastrado",
             Orgao = "Órgão existente"
         };
@@ -87,6 +91,7 @@ public sealed class ConcursosImportacaoControllerTests
 
         dbContext.ConcursosOrigensExternas.Add(new ConcursoOrigemExterna
         {
+            UsuarioId = usuario.Id,
             ConcursoId = concursoExistente.Id,
             CodigoFonte = "vagalix",
             IdentificadorExterno = "prefeitura-juazeiro-ce-2026",
@@ -97,7 +102,7 @@ public sealed class ConcursosImportacaoControllerTests
         await dbContext.SaveChangesAsync();
 
         var provider = new FakeConcursoProvider(CriarCatalogo());
-        var controller = new ConcursosImportacaoController(dbContext, provider);
+        var controller = await CriarControllerAsync(dbContext, provider);
 
         var resultado = await controller.Importar(
             "prefeitura-juazeiro-ce-2026",
@@ -122,7 +127,7 @@ public sealed class ConcursosImportacaoControllerTests
         await dbContext.Database.EnsureCreatedAsync();
 
         var provider = new FakeConcursoProvider(CriarCatalogo());
-        var controller = new ConcursosImportacaoController(dbContext, provider);
+        var controller = await CriarControllerAsync(dbContext, provider);
 
         var resultado = await controller.Importar(
             "identificador-inexistente",
@@ -148,7 +153,7 @@ public sealed class ConcursosImportacaoControllerTests
 
         var provider = new FakeConcursoProvider(
             new ConcursoProviderException("detalhe interno que não deve vazar"));
-        var controller = new ConcursosImportacaoController(dbContext, provider);
+        var controller = await CriarControllerAsync(dbContext, provider);
 
         var resultado = await controller.Importar(
             "prefeitura-juazeiro-ce-2026",
@@ -163,6 +168,51 @@ public sealed class ConcursosImportacaoControllerTests
         Assert.DoesNotContain("detalhe interno", problema.Detail);
         Assert.Empty(await dbContext.Concursos.ToListAsync());
         Assert.Empty(await dbContext.ConcursosOrigensExternas.ToListAsync());
+    }
+
+    private static async Task<Usuario> SemearUsuarioAsync(
+        AppDbContext dbContext)
+    {
+        var existente = await dbContext.Users.FirstOrDefaultAsync();
+        if (existente is not null)
+        {
+            return existente;
+        }
+
+        var usuario = new Usuario
+        {
+            UserName = "teste@cadernoatlas.local",
+            Email = "teste@cadernoatlas.local",
+            EmailConfirmed = true
+        };
+        dbContext.Users.Add(usuario);
+        await dbContext.SaveChangesAsync();
+        return usuario;
+    }
+
+    private static async Task<ConcursosImportacaoController>
+        CriarControllerAsync(
+            AppDbContext dbContext,
+            IConcursoProvider provider)
+    {
+        var usuario = await SemearUsuarioAsync(dbContext);
+        var controller = new ConcursosImportacaoController(
+            dbContext, provider)
+        {
+            ControllerContext = new ControllerContext
+            {
+                HttpContext = new DefaultHttpContext
+                {
+                    User = new ClaimsPrincipal(
+                        new ClaimsIdentity(
+                            [new Claim(
+                                ClaimTypes.NameIdentifier,
+                                usuario.Id.ToString())],
+                            "Teste"))
+                }
+            }
+        };
+        return controller;
     }
 
     private static ImportarConcursoDescobertoRequest CriarRequest()

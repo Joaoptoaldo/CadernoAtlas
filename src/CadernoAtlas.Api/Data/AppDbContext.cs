@@ -83,19 +83,31 @@ public class AppDbContext : IdentityUserContext<Usuario, Guid>
                 .HasMaxLength(500)
                 .IsRequired();
 
+            // FK composta: a origem só pode apontar para concurso
+            // do mesmo proprietário (E1.3).
             entity.HasOne(x => x.Concurso)
                 .WithMany(x => x.OrigensExternas)
-                .HasForeignKey(x => x.ConcursoId)
+                .HasForeignKey(x => new
+                {
+                    x.ConcursoId,
+                    x.UsuarioId
+                })
+                .HasPrincipalKey(x => new
+                {
+                    x.Id,
+                    x.UsuarioId
+                })
                 .OnDelete(DeleteBehavior.Cascade);
 
             entity.HasIndex(x => new
                 {
+                    x.UsuarioId,
                     x.CodigoFonte,
                     x.IdentificadorExterno
                 })
                 .IsUnique()
                 .HasDatabaseName(
-                    "IX_ConcursosOrigensExternas_CodigoFonte_IdentificadorExterno");
+                    "IX_OrigensExternas_UsuarioId_CodigoFonte_Identificador");
         });
 
         modelBuilder.Entity<DemandaAcademica>(entity =>
@@ -329,8 +341,8 @@ public class AppDbContext : IdentityUserContext<Usuario, Guid>
                 x.Ordem
             });
         });
-        // Propriedade dos registros (E1.2): UsuarioId anulável até o
-        // fechamento do E1.3; exclusão de usuário não apaga dados.
+        // Propriedade dos registros (E1.3): UsuarioId obrigatório
+        // nas raízes; exclusão de usuário não apaga dados.
         modelBuilder.Entity<DemandaAcademica>(entity =>
         {
             entity.HasOne(x => x.Usuario)
@@ -375,9 +387,8 @@ public class AppDbContext : IdentityUserContext<Usuario, Guid>
                 .OnDelete(DeleteBehavior.Restrict);
             entity.HasIndex(x => x.UsuarioId);
 
-            // Preparação para a FK composta da origem externa no E1.3.
-            entity.HasIndex(x => new { x.Id, x.UsuarioId })
-                .IsUnique();
+            // Chave alternativa alvo da FK composta da origem.
+            entity.HasAlternateKey(x => new { x.Id, x.UsuarioId });
         });
 
         modelBuilder.Entity<ConcursoOrigemExterna>(entity =>
@@ -386,7 +397,9 @@ public class AppDbContext : IdentityUserContext<Usuario, Guid>
                 .WithMany()
                 .HasForeignKey(x => x.UsuarioId)
                 .OnDelete(DeleteBehavior.Restrict);
-            entity.HasIndex(x => x.UsuarioId);
+            // Sem índice isolado em UsuarioId: o índice único
+            // (UsuarioId, CodigoFonte, IdentificadorExterno) já
+            // cobre buscas pelo proprietário.
         });
 
     }

@@ -58,6 +58,10 @@ public sealed class CustomWebApplicationFactory
     public const string EmailTeste = "proprietario@cadernoatlas.local";
     public const string SenhaTeste = "Senha-Teste-123!";
 
+    // Guid da conta de teste, obtido do Identity em
+    // InicializarBancoAsync; sementes usam este dono.
+    public Guid UsuarioIdTeste { get; private set; }
+
     public async Task InicializarBancoAsync()
     {
         using var scope = Services.CreateScope();
@@ -72,7 +76,13 @@ public sealed class CustomWebApplicationFactory
         var userManager = scope.ServiceProvider
             .GetRequiredService<UserManager<Usuario>>();
 
-        if (await userManager.FindByEmailAsync(EmailTeste) is null)
+        var existente = await userManager.FindByEmailAsync(EmailTeste);
+        if (existente is not null)
+        {
+            UsuarioIdTeste = existente.Id;
+            return;
+        }
+
         {
             var resultado = await userManager.CreateAsync(
                 new Usuario
@@ -91,6 +101,9 @@ public sealed class CustomWebApplicationFactory
                     string.Join("; ", resultado.Errors.Select(e => e.Description)));
             }
         }
+
+        UsuarioIdTeste = (await userManager
+            .FindByEmailAsync(EmailTeste))!.Id;
     }
 
     // Clientes autenticados pelo fluxo real: o handler faz login,
@@ -98,7 +111,15 @@ public sealed class CustomWebApplicationFactory
     // requisições seguintes, como o navegador faria.
     public new HttpClient CreateClient()
     {
-        return base.CreateDefaultClient(new AutenticacaoTesteHandler());
+        return CriarClienteAutenticado(EmailTeste, SenhaTeste);
+    }
+
+    // Cliente autenticado como outro usuário, para cenários de
+    // acesso cruzado; a conta precisa existir no banco de teste.
+    public HttpClient CriarClienteAutenticado(string email, string senha)
+    {
+        return base.CreateDefaultClient(
+            new AutenticacaoTesteHandler(email, senha));
     }
 
     // Cliente sem autenticação, para os testes de 401.
@@ -111,7 +132,9 @@ public sealed class CustomWebApplicationFactory
         return client;
     }
 
-    internal sealed class AutenticacaoTesteHandler : DelegatingHandler
+    internal sealed class AutenticacaoTesteHandler(
+        string email,
+        string senha) : DelegatingHandler
     {
         private readonly SemaphoreSlim _loginLock = new(1, 1);
         private string? _cookieAutenticacao;
@@ -176,8 +199,8 @@ public sealed class CustomWebApplicationFactory
                 {
                     Content = JsonContent.Create(new
                     {
-                        email = CustomWebApplicationFactory.EmailTeste,
-                        senha = CustomWebApplicationFactory.SenhaTeste
+                        email,
+                        senha
                     })
                 };
                 using var respostaLogin =

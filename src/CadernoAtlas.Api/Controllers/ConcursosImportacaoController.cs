@@ -1,6 +1,7 @@
 using CadernoAtlas.Api.Contracts.Concursos;
 using CadernoAtlas.Api.Contracts.ConcursosExternos;
 using CadernoAtlas.Api.Data;
+using CadernoAtlas.Api.Extensions;
 using CadernoAtlas.Api.Models;
 using CadernoAtlas.Api.Services.ConcursosExternos;
 using Microsoft.AspNetCore.Mvc;
@@ -17,7 +18,7 @@ namespace CadernoAtlas.Api.Controllers;
 public sealed class ConcursosImportacaoController : ControllerBase
 {
     private const string IndiceUnicoOrigemExterna =
-        "IX_ConcursosOrigensExternas_CodigoFonte_IdentificadorExterno";
+        "IX_OrigensExternas_UsuarioId_CodigoFonte_Identificador";
 
     private readonly AppDbContext _dbContext;
     private readonly IConcursoProvider _concursoProvider;
@@ -52,11 +53,15 @@ public sealed class ConcursosImportacaoController : ControllerBase
             });
         }
 
-        // A consulta local evita uma chamada externa desnecessária para uma origem já importada.
+        var usuarioId = User.ObterUsuarioId();
+
+        // A consulta local evita uma chamada externa desnecessária para uma origem já importada
+        // por este usuário; outro usuário pode importar a mesma origem.
         // O índice único continua sendo a proteção definitiva contra requisições concorrentes.
         var origemJaImportada = await _dbContext.ConcursosOrigensExternas
             .AsNoTracking()
             .AnyAsync(origem =>
+                origem.UsuarioId == usuarioId &&
                 origem.CodigoFonte == _concursoProvider.CodigoFonte &&
                 origem.IdentificadorExterno == identificador,
                 cancellationToken);
@@ -104,6 +109,7 @@ public sealed class ConcursosImportacaoController : ControllerBase
 
         var concurso = new Concurso
         {
+            UsuarioId = usuarioId,
             Nome = request.Nome.Trim(),
             Orgao = request.Orgao.Trim(),
             Banca = NormalizarOpcional(request.Banca),
@@ -114,6 +120,7 @@ public sealed class ConcursosImportacaoController : ControllerBase
 
         var origemExterna = new ConcursoOrigemExterna
         {
+            UsuarioId = concurso.UsuarioId,
             Concurso = concurso,
             CodigoFonte = _concursoProvider.CodigoFonte,
             IdentificadorExterno = identificador,
