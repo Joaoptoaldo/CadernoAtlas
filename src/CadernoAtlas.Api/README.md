@@ -301,8 +301,9 @@ Como a suíte é organizada:
   Para os testes de acesso cruzado do isolamento por proprietário (E3), a
   factory oferece um segundo usuário opt-in e logável
   (`CriarSegundoUsuarioAsync`/`CriarClienteSegundoUsuarioAsync`, idempotente),
-  criado só quando o teste pede; o isolamento das consultas ainda não está
-  implementado e o cadastro público segue desabilitado.
+  criado só quando o teste pede; demandas e tarefas já têm testes de
+  acesso cruzado, os demais agregados ainda não, e o cadastro público
+  segue desabilitado.
 - **Categoria PostgreSQL** (`Category=PostgreSql`) roda contra um banco
   PostgreSQL real e descartável, cujo nome precisa terminar em `_test`
   (banco dedicado `cadernoatlas_test`), configurado pela variável
@@ -340,8 +341,10 @@ registrados a partir de uma execução verificável.
   `POST /api/auth/logout`, `GET /api/auth/me` e `GET /api/auth/csrf`,
   com antiforgery nas operações de escrita e política fallback
   autenticada (exceções: login e health checks). Não há cadastro
-  público (`/register` responde 404), recuperação automática de
-  senha nem isolamento de dados entre usuários nesta etapa; a conta
+  público (`/register` responde 404) nem recuperação automática de
+  senha nesta etapa; o isolamento de dados entre usuários está em
+  andamento (demandas e tarefas isoladas, demais agregados pendentes)
+  e a conta
   proprietária é provisionada administrativamente com
   `--provisionar-proprietario=true`, com e-mail e senha em variáveis
   de ambiente da sessão (`CADERNOATLAS_PROPRIETARIO_EMAIL`/`_SENHA`,
@@ -351,8 +354,11 @@ registrados a partir de uma execução verificável.
   (`Extensions/ClaimsPrincipalExtensions.cs`), nunca pelo corpo da
   requisição; a origem externa referencia o concurso por FK composta
   `(ConcursoId, UsuarioId)`, sua unicidade é por usuário e a
-  não sobreposição de sessões ativas também. As consultas ainda não
-  isolam por proprietário: nenhum segundo usuário antes dessa etapa.
+  não sobreposição de sessões ativas também. As consultas de demandas
+  e tarefas já isolam por proprietário (registro de outro dono responde
+  404 como inexistente); sessões, planejamento, disponibilidades,
+  cadernos e concursos ainda não: nenhum segundo usuário antes de o
+  isolamento estar concluído e testado.
 - A descoberta de concursos externos depende de catálogo de terceiros e vem
   desabilitada por padrão.
 - Disponibilidades de estudo não têm edição nem exclusão; demandas não têm

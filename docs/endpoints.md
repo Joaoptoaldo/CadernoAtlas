@@ -79,6 +79,7 @@ Representa compromissos e entregas acadêmicas (provas, trabalhos, atividades de
 | `prazoAte` | `string` | Não | Limite máximo de prazo no formato estrito `yyyy-MM-dd`. Retorna `400 Bad Request` se a data for inválida. |
 
 ### Regras de Negócio
+- **Isolamento por proprietário:** listagens (incluindo `/priorizadas`), consulta e atualização são escopadas ao usuário autenticado. Demanda de outro proprietário responde `404 NotFound`, indistinguível de inexistente; o `400` de concluir com tarefas em aberto só existe para o dono.
 - **Conclusão de Demanda:** Uma demanda não pode ser atualizada para `Concluida` se ainda possuir tarefas vinculadas com situação `Pendente` ou `EmAndamento`. Caso tente, a API retorna `400 Bad Request`.
 - **Esforço Estimado:** Quando informado, deve ser um número inteiro maior que zero (minutos). O campo pode ser omitido quando a estimativa ainda não estiver disponível.
 - **Priorização Determinística (`/priorizadas`):**
@@ -151,7 +152,7 @@ Representa compromissos e entregas acadêmicas (provas, trabalhos, atividades de
 - `200 OK`: Consulta ou atualização realizada com sucesso.
 - `201 Created`: Demanda cadastrada com sucesso (com cabeçalho `Location`).
 - `400 Bad Request`: Parâmetro de data inválido, falha de validação de modelo (ex.: título com menos de 2 caracteres) ou tentativa de concluir demanda com tarefas em aberto.
-- `404 NotFound`: Demanda não encontrada pelo `id`.
+- `404 NotFound`: Demanda não encontrada pelo `id` ou pertencente a outro proprietário.
 
 ---
 
@@ -170,6 +171,7 @@ Tarefas representam etapas menores e executáveis necessárias para o cumpriment
 | `DELETE` | `/api/demandas-academicas/{demandaId}/tarefas/{tarefaId}` | Excluir uma tarefa vinculada à demanda. |
 
 ### Regras de Negócio
+- **Isolamento por proprietário:** todas as operações são escopadas ao usuário autenticado, via demanda pai. Demanda ou tarefa de outro proprietário responde `404 NotFound`, indistinguível de inexistente; os `409` de demanda finalizada só existem para o dono.
 - **Demanda Finalizada Bloqueada:** Não é permitido adicionar novas tarefas em uma demanda cuja situação seja `Concluida` ou `Cancelada` (`409 Conflict`).
 - **Bloqueio de Alterações:** Não é permitido editar ou excluir tarefas vinculadas a uma demanda cuja situação seja `Concluida` ou `Cancelada` (`409 Conflict`). A demanda deve ser reaberta primeiro.
 - **Sequenciamento Automático:** Ao criar uma tarefa, o sistema calcula automaticamente o campo `Ordem` como o próximo valor incremental disponível (`ultimaOrdem + 1`).

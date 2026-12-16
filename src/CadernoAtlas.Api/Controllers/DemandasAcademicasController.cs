@@ -49,7 +49,13 @@ public sealed class DemandasAcademicasController : ControllerBase
             prazoAteDate = dataParsada;
         }
 
-        var query = _dbContext.DemandasAcademicas.AsNoTracking();
+        var usuarioId = User.ObterUsuarioId();
+
+        // Isolamento (E3.1): a lista só contém demandas do
+        // proprietário autenticado, antes dos filtros opcionais.
+        var query = _dbContext.DemandasAcademicas
+            .AsNoTracking()
+            .Where(d => d.UsuarioId == usuarioId);
 
         if (situacao.HasValue)
         {
@@ -93,11 +99,14 @@ public sealed class DemandasAcademicasController : ControllerBase
         ActionResult<IReadOnlyList<DemandaAcademicaPrioridadeResponse>>>
         ListarPriorizadas(CancellationToken cancellationToken)
     {
+        var usuarioId = User.ObterUsuarioId();
+
         var demandas = await _dbContext.DemandasAcademicas
             .AsNoTracking()
             .Where(d =>
-                d.Situacao == SituacaoDemandaAcademica.Pendente ||
-                d.Situacao == SituacaoDemandaAcademica.EmAndamento)
+                d.UsuarioId == usuarioId &&
+                (d.Situacao == SituacaoDemandaAcademica.Pendente ||
+                d.Situacao == SituacaoDemandaAcademica.EmAndamento))
             .Select(d => new DemandaAcademicaResponse(
                 d.Id,
                 d.Titulo,
@@ -126,9 +135,14 @@ public sealed class DemandasAcademicasController : ControllerBase
         int id,
         CancellationToken cancellationToken)
     {
+        var usuarioId = User.ObterUsuarioId();
+
+        // Outro dono responde o mesmo 404 vazio de inexistente.
         var demanda = await _dbContext.DemandasAcademicas
             .AsNoTracking()
-            .Where(demanda => demanda.Id == id)
+            .Where(demanda =>
+                demanda.Id == id
+                && demanda.UsuarioId == usuarioId)
             .Select(demanda => new DemandaAcademicaResponse(
                 demanda.Id,
                 demanda.Titulo,
@@ -156,9 +170,15 @@ public sealed class DemandasAcademicasController : ControllerBase
         [FromBody] AtualizarDemandaAcademicaRequest request,
         CancellationToken cancellationToken)
     {
+        var usuarioId = User.ObterUsuarioId();
+
+        // Propriedade antes de qualquer regra: demanda de outro
+        // dono é 404, nunca o 400 de concluir com tarefa pendente.
         var demanda = await _dbContext.DemandasAcademicas
             .FirstOrDefaultAsync(
-                demanda => demanda.Id == id,
+                demanda =>
+                    demanda.Id == id
+                    && demanda.UsuarioId == usuarioId,
                 cancellationToken);
 
         if (demanda is null)
