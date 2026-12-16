@@ -777,11 +777,15 @@ Permite estruturar a árvore de conteúdos programáticos de uma disciplina, sup
 
 Gerenciamento de cadernos temáticos para registro de anotações e consolidação de estudos.
 
+Cadernos, seções e anotações são isolados por proprietário: as listas só
+contêm registros do usuário autenticado e registro de outro dono responde
+o mesmo `404` de inexistente nos três níveis.
+
 ### Rotas
 
 | Método | Caminho | Finalidade |
 |---|---|---|
-| `GET` | `/api/cadernos` | Listar todos os cadernos de estudo, ordenados por título. |
+| `GET` | `/api/cadernos` | Listar os cadernos de estudo do usuário autenticado, ordenados por título. |
 | `GET` | `/api/cadernos/{id}` | Obter detalhes de um caderno de estudo. |
 | `POST` | `/api/cadernos` | Cadastrar um novo caderno. |
 | `PUT` | `/api/cadernos/{id}` | Atualizar título e descrição de um caderno. |
