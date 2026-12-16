@@ -298,13 +298,20 @@ Como a suíte é organizada:
   autenticados usam o fluxo real de login e CSRF (`POST /api/auth/login` e
   `GET /api/auth/csrf`), por meio do `AutenticacaoTesteHandler` interno e
   compartilhado; os testes de acesso anônimo usam cliente sem autenticação.
+  Para os testes de acesso cruzado do isolamento por proprietário (E3), a
+  factory oferece um segundo usuário opt-in e logável
+  (`CriarSegundoUsuarioAsync`/`CriarClienteSegundoUsuarioAsync`, idempotente),
+  criado só quando o teste pede; o isolamento das consultas ainda não está
+  implementado e o cadastro público segue desabilitado.
 - **Categoria PostgreSQL** (`Category=PostgreSql`) roda contra um banco
   PostgreSQL real e descartável, cujo nome precisa terminar em `_test`
   (banco dedicado `cadernoatlas_test`), configurado pela variável
   `CADERNOATLAS_POSTGRES_TEST_CONNECTION_STRING`. A fixture aplica as
   migrations nesse banco. A factory cria a conta de teste via
   `UserManager<Usuario>` se ela ainda não existir e autentica seus clientes
-  pelo mesmo handler real de login e CSRF. Nunca aponte essa variável para o
+  pelo mesmo handler real de login e CSRF; o segundo usuário opt-in também
+  está disponível nela (`CriarClienteSegundoUsuario`), como conta fixa do
+  banco compartilhado. Nunca aponte essa variável para o
   banco de desenvolvimento.
 
 Para executar somente a categoria PostgreSQL, depois de configurar a

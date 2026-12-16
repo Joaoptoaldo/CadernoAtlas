@@ -5,7 +5,6 @@ using CadernoAtlas.Api.Data;
 using CadernoAtlas.Api.Models;
 using CadernoAtlas.Api.Services.ConcursosExternos;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace CadernoAtlas.Api.Tests;
@@ -171,10 +170,10 @@ public sealed class PropriedadeCriacaoTests
         using var factory = new CustomWebApplicationFactory(
             concursoProvider: new FakeConcursoProvider());
         await factory.InicializarBancoAsync();
-        var segundoId = await CriarSegundoUsuarioAsync(factory);
+        var segundoId = await factory.CriarSegundoUsuarioAsync();
         using var clientA = factory.CreateClient();
-        using var clientB = factory.CriarClienteAutenticado(
-            SegundoEmail, SegundaSenha);
+        using var clientB =
+            await factory.CriarClienteSegundoUsuarioAsync();
 
         var request = new
         {
@@ -211,10 +210,9 @@ public sealed class PropriedadeCriacaoTests
     {
         using var factory = new CustomWebApplicationFactory();
         await factory.InicializarBancoAsync();
-        await CriarSegundoUsuarioAsync(factory);
         using var clientA = factory.CreateClient();
-        using var clientB = factory.CriarClienteAutenticado(
-            SegundoEmail, SegundaSenha);
+        using var clientB =
+            await factory.CriarClienteSegundoUsuarioAsync();
 
         var request = new
         {
@@ -236,31 +234,6 @@ public sealed class PropriedadeCriacaoTests
         using var duplicadaA = await clientA.PostAsJsonAsync(
             "/api/disponibilidades-estudo", request);
         Assert.Equal(HttpStatusCode.Conflict, duplicadaA.StatusCode);
-    }
-
-    private const string SegundoEmail = "segundo@cadernoatlas.local";
-    private const string SegundaSenha = "Senha-Segundo-123!";
-
-    private static async Task<Guid> CriarSegundoUsuarioAsync(
-        CustomWebApplicationFactory factory)
-    {
-        using var scope = factory.Services.CreateScope();
-        var userManager = scope.ServiceProvider
-            .GetRequiredService<UserManager<Usuario>>();
-        var resultado = await userManager.CreateAsync(
-            new Usuario
-            {
-                UserName = SegundoEmail,
-                Email = SegundoEmail,
-                EmailConfirmed = true,
-                Nome = "Segundo usuário de teste"
-            },
-            SegundaSenha);
-        Assert.True(
-            resultado.Succeeded,
-            string.Join(
-                "; ", resultado.Errors.Select(e => e.Description)));
-        return (await userManager.FindByEmailAsync(SegundoEmail))!.Id;
     }
 
     private sealed class FixedTimeProvider(DateTimeOffset instant)
