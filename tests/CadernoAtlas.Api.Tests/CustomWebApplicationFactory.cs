@@ -58,9 +58,18 @@ public sealed class CustomWebApplicationFactory
     public const string EmailTeste = "proprietario@cadernoatlas.local";
     public const string SenhaTeste = "Senha-Teste-123!";
 
+    public const string EmailSegundoTeste = "segundo@cadernoatlas.local";
+    public const string SenhaSegundoTeste = "Senha-Segundo-123!";
+
     // Guid da conta de teste, obtido do Identity em
     // InicializarBancoAsync; sementes usam este dono.
     public Guid UsuarioIdTeste { get; private set; }
+
+    // Guid do segundo usuário, preenchido por
+    // CriarSegundoUsuarioAsync; Guid.Empty enquanto ele não for
+    // criado neste banco de teste. Quem precisa de B deve pedir
+    // B explicitamente (opt-in), nunca usar este Guid antes.
+    public Guid UsuarioIdSegundoTeste { get; private set; }
 
     public async Task InicializarBancoAsync()
     {
@@ -104,6 +113,58 @@ public sealed class CustomWebApplicationFactory
 
         UsuarioIdTeste = (await userManager
             .FindByEmailAsync(EmailTeste))!.Id;
+    }
+
+    // Segundo usuário (B) para testes de acesso cruzado do E3,
+    // criado só quando o teste pede: criar sempre mudaria o
+    // estado inicial de testes sem relação com isolamento.
+    // Idempotente: se a conta já existir, apenas registra o
+    // Guid, sem alterar a senha existente.
+    public async Task<Guid> CriarSegundoUsuarioAsync()
+    {
+        using var scope = Services.CreateScope();
+        var userManager = scope.ServiceProvider
+            .GetRequiredService<UserManager<Usuario>>();
+
+        var existente = await userManager
+            .FindByEmailAsync(EmailSegundoTeste);
+        if (existente is not null)
+        {
+            UsuarioIdSegundoTeste = existente.Id;
+            return UsuarioIdSegundoTeste;
+        }
+
+        var resultado = await userManager.CreateAsync(
+            new Usuario
+            {
+                UserName = EmailSegundoTeste,
+                Email = EmailSegundoTeste,
+                EmailConfirmed = true,
+                Nome = "Segundo usuário de teste"
+            },
+            SenhaSegundoTeste);
+
+        if (!resultado.Succeeded)
+        {
+            throw new InvalidOperationException(
+                "Falha ao criar o segundo usuário de teste: " +
+                string.Join(
+                    "; ",
+                    resultado.Errors.Select(e => e.Description)));
+        }
+
+        UsuarioIdSegundoTeste = (await userManager
+            .FindByEmailAsync(EmailSegundoTeste))!.Id;
+        return UsuarioIdSegundoTeste;
+    }
+
+    // Garante o segundo usuário e devolve cliente autenticado
+    // pelo fluxo real login + CSRF, como CreateClient() para A.
+    public async Task<HttpClient> CriarClienteSegundoUsuarioAsync()
+    {
+        await CriarSegundoUsuarioAsync();
+        return CriarClienteAutenticado(
+            EmailSegundoTeste, SenhaSegundoTeste);
     }
 
     // Clientes autenticados pelo fluxo real: o handler faz login,
