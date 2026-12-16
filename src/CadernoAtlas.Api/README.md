@@ -305,8 +305,15 @@ registrados a partir de uma execução verificável.
 
 ## Limites atuais
 
-- Não há autenticação nem autorização por usuário: nenhum endpoint exige
-  login, e não há isolamento de dados entre usuários.
+- Não há login nem autorização por usuário: nenhum endpoint exige
+  autenticação, e não há isolamento de dados entre usuários. A base do
+  ASP.NET Core Identity está integrada (`Usuario : IdentityUser<Guid>`,
+  `IdentityUserContext` sem papéis, unicidade de e-mail também no banco)
+  apenas para o provisionamento administrativo da conta proprietária:
+  `dotnet run --project .\src\CadernoAtlas.Api -- --provisionar-proprietario=true`,
+  com e-mail e senha em variáveis de ambiente da sessão
+  (`CADERNOATLAS_PROPRIETARIO_EMAIL`/`_SENHA`, nome opcional em `_NOME`).
+  Nenhum endpoint de cadastro ou login é exposto nesta etapa.
 - A descoberta de concursos externos depende de catálogo de terceiros e vem
   desabilitada por padrão.
 - Disponibilidades de estudo não têm edição nem exclusão; demandas não têm

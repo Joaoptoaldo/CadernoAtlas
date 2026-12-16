@@ -294,8 +294,11 @@ indica a fonte oficial de cada assunto. Os principais são:
   conclusão da interface ficam no
   [roadmap da Web](docs/roadmap-interface-web.md), que é a fonte oficial
   desse acompanhamento.
-- Ainda não há autenticação nem contas de usuário: a API e a Web funcionam
-  sem login e sem isolamento de dados entre usuários.
+- Ainda não há login nem isolamento de dados entre usuários: a API e a Web
+  funcionam sem autenticação. A base do ASP.NET Core Identity já está
+  integrada (tabelas de usuário e comando administrativo de provisionamento
+  da conta proprietária), mas nenhum endpoint de cadastro ou login é
+  exposto nesta etapa.
 - A descoberta de concursos externos depende de um catálogo de terceiros e
   vem desabilitada por padrão; sem ativação, ela responde `503` de forma
   controlada, e o restante da plataforma continua funcionando.
