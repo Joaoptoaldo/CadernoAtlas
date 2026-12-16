@@ -271,8 +271,9 @@ correspondente. Se a aplicação nem iniciar, o problema é de configuração
 (ver Configuração), não de health check.
 
 Observação: o projeto ainda expõe `GET /WeatherForecast`, resíduo do template
-inicial do ASP.NET Core. Ele não é uma funcionalidade do produto e não deve
-ser usado por clientes.
+inicial do ASP.NET Core, mantido por decisão registrada e protegido pela
+autenticação como os demais endpoints. Ele não é uma funcionalidade do
+produto e não deve ser usado por clientes.
 
 ## Testes
 

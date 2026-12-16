@@ -1090,7 +1090,7 @@ Endpoints utilitários disponíveis no pipeline da aplicação:
 |---|---|---|---|
 | `GET` | `/_dev/database-check` | `Development` | Verifica a conectividade com o banco PostgreSQL. Retorna `200 OK` (`{"status":"ok","database":"connected"}`) ou `503 Service Unavailable`. |
 | `GET` | `/openapi/v1.json` | `Development` | Especificação OpenAPI 3.0 gerada dinamicamente pelo ASP.NET Core. |
-| `GET` | `/WeatherForecast` | Todos | Endpoint modelo gerado no scaffolding inicial do projeto. |
+| `GET` | `/WeatherForecast` | Todos | Endpoint modelo do scaffolding inicial, mantido por decisão registrada e protegido pela autenticação. |
 
 
 ---
