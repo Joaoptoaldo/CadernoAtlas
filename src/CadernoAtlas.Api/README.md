@@ -302,8 +302,8 @@ Como a suíte é organizada:
   factory oferece um segundo usuário opt-in e logável
   (`CriarSegundoUsuarioAsync`/`CriarClienteSegundoUsuarioAsync`, idempotente),
   criado só quando o teste pede; demandas, tarefas, sessões, planejamento e
-  disponibilidades e cadernos já têm testes de acesso cruzado, concursos
-  ainda não, e o cadastro público segue desabilitado.
+  disponibilidades, cadernos e concursos já têm testes de acesso cruzado,
+  e o cadastro público segue desabilitado.
 - **Categoria PostgreSQL** (`Category=PostgreSql`) roda contra um banco
   PostgreSQL real e descartável, cujo nome precisa terminar em `_test`
   (banco dedicado `cadernoatlas_test`), configurado pela variável
@@ -343,8 +343,9 @@ registrados a partir de uma execução verificável.
   autenticada (exceções: login e health checks). Não há cadastro
   público (`/register` responde 404) nem recuperação automática de
   senha nesta etapa; o isolamento de dados entre usuários está em
-  andamento (demandas, tarefas, sessões, planejamento, disponibilidades e
-  cadernos isolados; concursos pendentes)
+  andamento por agregado (demandas, tarefas, sessões, planejamento,
+  disponibilidades, cadernos e concursos isolados; varredura final e
+  rate limiting pendentes)
   e a conta
   proprietária é provisionada administrativamente com
   `--provisionar-proprietario=true`, com e-mail e senha em variáveis
@@ -365,8 +366,10 @@ registrados a partir de uma execução verificável.
   desatualizada; prévia emitida antes de uma atualização pode exigir nova
   prévia). Cadernos, seções e anotações também isolam por proprietário
   (registro de outro dono responde 404 como inexistente nos três níveis);
-  concursos ainda não isolam: nenhum segundo usuário antes de o isolamento
-  estar concluído e testado.
+  concursos, disciplinas e tópicos também isolam por proprietário nos três
+  níveis (pai de outro dono responde o mesmo 400 genérico de pai inválido).
+  Mesmo com todos os agregados isolados, nenhum segundo usuário é liberado
+  antes da varredura final (E3.6) e do rate limiting no login.
 - A descoberta de concursos externos depende de catálogo de terceiros e vem
   desabilitada por padrão.
 - Disponibilidades de estudo não têm edição nem exclusão; demandas não têm

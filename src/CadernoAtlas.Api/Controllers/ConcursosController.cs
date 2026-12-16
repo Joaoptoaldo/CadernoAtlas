@@ -26,8 +26,14 @@ public sealed class ConcursosController : ControllerBase
     public async Task<ActionResult<IReadOnlyList<ConcursoResponse>>> Listar(
         CancellationToken cancellationToken)
     {
+        var usuarioId = User.ObterUsuarioId();
+
+        // Isolamento (E3.5): a lista só contém concursos do
+        // proprietário; a projeção de origens externas herda
+        // o filtro da raiz.
         var concursos = await _dbContext.Concursos
             .AsNoTracking() // reduz o trabalho do EF Core em consultas que não precisam editar as entidades
+            .Where(concurso => concurso.UsuarioId == usuarioId)
             .OrderBy(concurso => concurso.Nome)
             .Select(concurso => new ConcursoResponse(
                 concurso.Id,
@@ -63,9 +69,14 @@ public sealed class ConcursosController : ControllerBase
         int id,
         CancellationToken cancellationToken)
     {
+        var usuarioId = User.ObterUsuarioId();
+
+        // Outro dono responde o mesmo 404 de inexistente.
         var concurso = await _dbContext.Concursos
             .AsNoTracking()
-            .Where(concurso => concurso.Id == id)
+            .Where(concurso =>
+                concurso.Id == id
+                && concurso.UsuarioId == usuarioId)
             .Select(concurso => new ConcursoResponse(
                 concurso.Id,
                 concurso.Nome,
@@ -148,10 +159,14 @@ public sealed class ConcursosController : ControllerBase
         AtualizarConcursoRequest request,
         CancellationToken cancellationToken)
     {
+        var usuarioId = User.ObterUsuarioId();
+
         var concurso = await _dbContext.Concursos
             .Include(concurso => concurso.OrigensExternas)
             .FirstOrDefaultAsync(
-                concurso => concurso.Id == id,
+                concurso =>
+                    concurso.Id == id
+                    && concurso.UsuarioId == usuarioId,
                 cancellationToken);
 
         if (concurso is null)
@@ -203,9 +218,14 @@ public sealed class ConcursosController : ControllerBase
         int id,
         CancellationToken cancellationToken)
     {
+        var usuarioId = User.ObterUsuarioId();
+
+        // Predicado na raiz protege a subárvore da cascata.
         var concurso = await _dbContext.Concursos
             .FirstOrDefaultAsync(
-                concurso => concurso.Id == id,
+                concurso =>
+                    concurso.Id == id
+                    && concurso.UsuarioId == usuarioId,
                 cancellationToken);
 
         if (concurso is null)

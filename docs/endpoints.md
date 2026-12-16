@@ -615,6 +615,8 @@ Cada item representa uma origem externa persistida em `ConcursoOrigemExterna` e 
 
 Concursos cadastrados manualmente continuam independentes de qualquer fornecedor externo. A ausência de proveniência é representada por uma lista vazia, e não por `null`.
 
+- **Isolamento por proprietário:** concursos, disciplinas e tópicos são visíveis e operáveis apenas pelo dono; as listas só contêm registros do usuário autenticado (a projeção de origens externas herda o filtro do concurso) e registro de outro dono responde o mesmo `404` de inexistente nos três níveis. Tópico pai de outro dono responde o mesmo `400` genérico de pai inválido.
+
 ### Exemplo de Criação (`POST /api/concursos`)
 
 **Requisição:**

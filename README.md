@@ -307,8 +307,9 @@ indica a fonte oficial de cada assunto. Os principais são:
   desse acompanhamento.
 - O login por cookie já é exigido pela API (sem cadastro público;
   nesta etapa, só a conta proprietária acessa), mas o isolamento de dados
-  entre usuários está em andamento (demandas, tarefas, sessões, planejamento
-  e disponibilidades e cadernos isolados; concursos seguem pendentes) e ainda
+  entre usuários avançou por agregado (demandas, tarefas, sessões,
+  planejamento, disponibilidades, cadernos e concursos isolados; varredura
+  final e rate limiting seguem pendentes) e ainda
   não há tela de login ou
   integração de CSRF na Web.
   As chamadas atuais da Web a endpoints protegidos recebem `401`. A
@@ -319,9 +320,9 @@ indica a fonte oficial de cada assunto. Os principais são:
   disponibilidades já são isolados por proprietário nas consultas (a proposta
   do planejamento é vinculada ao usuário pela assinatura; uma prévia emitida
   antes de uma atualização pode exigir nova prévia), e cadernos, seções e
-  anotações também isolam por proprietário; concursos ainda não, então
-  nenhum segundo usuário é liberado antes de o isolamento
-  estar concluído e testado.
+  anotações também isolam por proprietário, e concursos, disciplinas e
+  tópicos também; mesmo assim, nenhum segundo usuário é liberado antes da
+  varredura final do isolamento (E3.6) e do rate limiting no login.
 - A descoberta de concursos externos depende de um catálogo de terceiros e
   vem desabilitada por padrão; sem ativação, ela responde `503` de forma
   controlada, e o restante da plataforma continua funcionando.
