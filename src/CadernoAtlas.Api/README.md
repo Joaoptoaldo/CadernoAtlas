@@ -42,11 +42,12 @@ CadernoAtlas.Api/
 │   ├── TarefasDemanda/
 │   └── TopicosEdital/
 ├── Controllers/          # Endpoints HTTP, validação e coordenação
+├── Interfaces/           # Interfaces dos serviços de aplicação
 ├── Data/
 │   ├── AppDbContext.cs   # Mapeamentos e restrições do EF Core
 │   └── Migrations/       # Migrations versionadas do banco
 ├── Models/               # Entidades de domínio e enums
-├── Services/             # Regras determinísticas e integrações
+├── Services/             # Serviços de aplicação, regras e integrações
 │   └── ConcursosExternos/  # Provedor do catálogo externo de concursos
 ├── Properties/
 │   └── launchSettings.json  # Perfis http/https de desenvolvimento
@@ -60,6 +61,16 @@ códigos de status. As regras determinísticas (priorização de demandas,
 alocação do planejamento semanal, fingerprint dos dados e assinatura HMAC da
 proposta) vivem em `Services/`, sem efeitos colaterais de I/O sempre que
 possível.
+
+O planejamento semanal e as sessões de estudo foram extraídos dos
+controllers para serviços de aplicação (`PlanejamentoSemanalService` e
+`SessaoEstudoService`, registrados como scoped e expostos pelas interfaces
+`IPlanejamentoSemanalService` e `ISessaoEstudoService` em `Interfaces/`),
+sem alteração dos contratos HTTP (PRs #50 e #51, integradas em
+15/12/2026). Os dois serviços compartilham a classificação de erros do
+PostgreSQL (`ErrosPostgreSql`, por SQLSTATE) e o mapeamento
+`SessaoEstudoResponse.De` (PR #52). As demais áreas seguem nos controllers,
+sem camada de serviço adicional.
 
 ## Áreas funcionais
 
