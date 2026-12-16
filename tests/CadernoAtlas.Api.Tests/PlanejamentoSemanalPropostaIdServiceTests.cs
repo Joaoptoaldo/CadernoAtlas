@@ -7,6 +7,12 @@ public sealed class PlanejamentoSemanalPropostaIdServiceTests
 {
     private const string FingerprintDados = "sha256:dados-originais";
 
+    private static readonly Guid UsuarioId =
+        Guid.Parse("11111111-1111-1111-1111-111111111111");
+
+    private static readonly Guid OutroUsuarioId =
+        Guid.Parse("22222222-2222-2222-2222-222222222222");
+
     private static readonly DateOnly InicioSemana =
         new(2026, 10, 19);
 
@@ -49,15 +55,15 @@ public sealed class PlanejamentoSemanalPropostaIdServiceTests
         var alocacoes = CriarAlocacoes();
 
         var primeiro = servico.GerarPropostaId(
-            InicioSemana, Agora, FingerprintDados, alocacoes);
+            UsuarioId, InicioSemana, Agora, FingerprintDados, alocacoes);
 
         var segundo = servico.GerarPropostaId(
-            InicioSemana, Agora, FingerprintDados, alocacoes);
+            UsuarioId, InicioSemana, Agora, FingerprintDados, alocacoes);
 
         Assert.Equal(primeiro, segundo);
 
         Assert.True(servico.ValidarPropostaId(
-            primeiro, InicioSemana, Agora, FingerprintDados, alocacoes));
+            UsuarioId, primeiro, InicioSemana, Agora, FingerprintDados, alocacoes));
     }
 
     [Fact]
@@ -67,13 +73,13 @@ public sealed class PlanejamentoSemanalPropostaIdServiceTests
         var original = CriarAlocacoes();
 
         var propostaId = servico.GerarPropostaId(
-            InicioSemana, Agora, FingerprintDados, original);
+            UsuarioId, InicioSemana, Agora, FingerprintDados, original);
 
         var alteradas = CriarAlocacoes(
             horaInicio: new TimeOnly(9, 1));
 
         Assert.False(servico.ValidarPropostaId(
-            propostaId, InicioSemana, Agora, FingerprintDados, alteradas));
+            UsuarioId, propostaId, InicioSemana, Agora, FingerprintDados, alteradas));
     }
 
     [Fact]
@@ -83,12 +89,12 @@ public sealed class PlanejamentoSemanalPropostaIdServiceTests
         var original = CriarAlocacoes();
 
         var propostaId = servico.GerarPropostaId(
-            InicioSemana, Agora, FingerprintDados, original);
+            UsuarioId, InicioSemana, Agora, FingerprintDados, original);
 
         var alteradas = CriarAlocacoes(duracao: 45);
 
         Assert.False(servico.ValidarPropostaId(
-            propostaId, InicioSemana, Agora, FingerprintDados, alteradas));
+            UsuarioId, propostaId, InicioSemana, Agora, FingerprintDados, alteradas));
     }
 
     [Fact]
@@ -98,9 +104,10 @@ public sealed class PlanejamentoSemanalPropostaIdServiceTests
         var alocacoes = CriarAlocacoes();
 
         var propostaId = servico.GerarPropostaId(
-            InicioSemana, Agora, FingerprintDados, alocacoes);
+            UsuarioId, InicioSemana, Agora, FingerprintDados, alocacoes);
 
         Assert.False(servico.ValidarPropostaId(
+            UsuarioId,
             propostaId,
             InicioSemana,
             Agora.AddMinutes(1),
@@ -115,9 +122,10 @@ public sealed class PlanejamentoSemanalPropostaIdServiceTests
         var alocacoes = CriarAlocacoes();
 
         var propostaId = servico.GerarPropostaId(
-            InicioSemana, Agora, FingerprintDados, alocacoes);
+            UsuarioId, InicioSemana, Agora, FingerprintDados, alocacoes);
 
         Assert.False(servico.ValidarPropostaId(
+            UsuarioId,
             propostaId,
             InicioSemana,
             Agora,
@@ -133,10 +141,10 @@ public sealed class PlanejamentoSemanalPropostaIdServiceTests
         var alocacoes = CriarAlocacoes();
 
         var propostaId = emissor.GerarPropostaId(
-            InicioSemana, Agora, FingerprintDados, alocacoes);
+            UsuarioId, InicioSemana, Agora, FingerprintDados, alocacoes);
 
         Assert.False(outroServico.ValidarPropostaId(
-            propostaId, InicioSemana, Agora, FingerprintDados, alocacoes));
+            UsuarioId, propostaId, InicioSemana, Agora, FingerprintDados, alocacoes));
     }
 
     [Fact]
@@ -145,10 +153,36 @@ public sealed class PlanejamentoSemanalPropostaIdServiceTests
         var servico = CriarServico();
 
         Assert.False(servico.ValidarPropostaId(
+            UsuarioId,
             "valor-invalido",
             InicioSemana,
             Agora,
             FingerprintDados,
             CriarAlocacoes()));
+    }
+
+    [Fact]
+    public void ValidarPropostaId_UsuarioDiferente_RetornaFalse()
+    {
+        var servico = CriarServico();
+
+        // Com alocações e vazia: o vínculo é o usuário no
+        // payload assinado, não o conteúdo da proposta.
+        foreach (var alocacoes in new[]
+        {
+            CriarAlocacoes(),
+            Array.Empty<AlocacaoPlanejamentoResponse>()
+        })
+        {
+            var propostaId = servico.GerarPropostaId(
+                UsuarioId, InicioSemana, Agora, FingerprintDados, alocacoes);
+
+            Assert.True(servico.ValidarPropostaId(
+                UsuarioId, propostaId, InicioSemana, Agora,
+                FingerprintDados, alocacoes));
+            Assert.False(servico.ValidarPropostaId(
+                OutroUsuarioId, propostaId, InicioSemana, Agora,
+                FingerprintDados, alocacoes));
+        }
     }
 }

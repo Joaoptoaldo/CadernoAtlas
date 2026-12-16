@@ -32,12 +32,14 @@ public sealed class PlanejamentoSemanalService
     }
 
     public async Task<PlanejamentoSemanalResponse> ObterPreviaAsync(
+        Guid usuarioId,
         DateOnly inicioSemana,
         CancellationToken cancellationToken)
     {
         var agora = _timeProvider.GetUtcNow();
 
         var dados = await CarregarDadosAsync(
+            usuarioId,
             inicioSemana,
             cancellationToken);
 
@@ -54,6 +56,7 @@ public sealed class PlanejamentoSemanalService
                 dados.SessoesAtivas);
 
         var propostaId = _propostaIdService.GerarPropostaId(
+            usuarioId,
             planejamento.InicioSemana,
             planejamento.Agora,
             fingerprintDados,
@@ -86,6 +89,7 @@ public sealed class PlanejamentoSemanalService
         try
         {
             var dados = await CarregarDadosAsync(
+                usuarioId,
                 inicioSemana,
                 cancellationToken);
 
@@ -102,6 +106,7 @@ public sealed class PlanejamentoSemanalService
                 dados.SessoesAtivas);
 
             if (!_propostaIdService.ValidarPropostaId(
+                    usuarioId,
                     propostaId,
                     inicioSemana,
                     agoraOriginalUtc,
@@ -173,7 +178,11 @@ public sealed class PlanejamentoSemanalService
         }
     }
 
+    // Isolamento (E3.3): a carga só enxerga dados do
+    // proprietário; fingerprint, motivos e contadores da
+    // proposta passam a refletir apenas os dados dele.
     private async Task<DadosPlanejamento> CarregarDadosAsync(
+        Guid usuarioId,
         DateOnly inicioSemana,
         CancellationToken cancellationToken)
     {
@@ -182,14 +191,16 @@ public sealed class PlanejamentoSemanalService
         var demandas = await _dbContext.DemandasAcademicas
             .AsNoTracking()
             .Where(demanda =>
-                demanda.Situacao == SituacaoDemandaAcademica.Pendente ||
-                demanda.Situacao == SituacaoDemandaAcademica.EmAndamento)
+                demanda.UsuarioId == usuarioId &&
+                (demanda.Situacao == SituacaoDemandaAcademica.Pendente ||
+                demanda.Situacao == SituacaoDemandaAcademica.EmAndamento))
             .Include(demanda => demanda.Tarefas)
             .ToListAsync(cancellationToken);
 
         var disponibilidades = await _dbContext.DisponibilidadesEstudo
             .AsNoTracking()
             .Where(disponibilidade =>
+                disponibilidade.UsuarioId == usuarioId &&
                 disponibilidade.Data >= inicioSemana &&
                 disponibilidade.Data <= fimSemana)
             .ToListAsync(cancellationToken);
@@ -199,8 +210,9 @@ public sealed class PlanejamentoSemanalService
         var sessoesAtivas = await _dbContext.SessoesEstudo
             .AsNoTracking()
             .Where(sessao =>
-                sessao.Situacao == SituacaoSessaoEstudo.Planejada ||
-                sessao.Situacao == SituacaoSessaoEstudo.EmAndamento)
+                sessao.UsuarioId == usuarioId &&
+                (sessao.Situacao == SituacaoSessaoEstudo.Planejada ||
+                sessao.Situacao == SituacaoSessaoEstudo.EmAndamento))
             .ToListAsync(cancellationToken);
 
         return new DadosPlanejamento(

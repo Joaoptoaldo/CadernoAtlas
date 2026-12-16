@@ -11,6 +11,7 @@ namespace CadernoAtlas.Api.Interfaces;
 public interface IPlanejamentoSemanalService
 {
     Task<PlanejamentoSemanalResponse> ObterPreviaAsync(
+        Guid usuarioId,
         DateOnly inicioSemana,
         CancellationToken cancellationToken);
 
