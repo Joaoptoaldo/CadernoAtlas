@@ -307,17 +307,20 @@ indica a fonte oficial de cada assunto. Os principais são:
   desse acompanhamento.
 - O login por cookie já é exigido pela API (sem cadastro público;
   nesta etapa, só a conta proprietária acessa), mas o isolamento de dados
-  entre usuários está apenas começando (demandas, tarefas e sessões isoladas; os
-  demais agregados seguem pendentes) e ainda não há tela de login ou
+  entre usuários está em andamento (demandas, tarefas, sessões, planejamento
+  e disponibilidades isolados; cadernos e concursos seguem pendentes) e ainda
+  não há tela de login ou
   integração de CSRF na Web.
   As chamadas atuais da Web a endpoints protegidos recebem `401`. A
   propriedade está fechada no banco: `UsuarioId` é obrigatório nas
   entidades raiz, preenchido na criação a partir do usuário
   autenticado, e as constraints de origem externa e de sobreposição
-  de sessões são por usuário. Demandas, tarefas e sessões já são isoladas por
-  proprietário nas consultas; planejamento, disponibilidades,
-  cadernos e concursos ainda não, então nenhum segundo usuário é liberado
-  antes de o isolamento estar concluído e testado.
+  de sessões são por usuário. Demandas, tarefas, sessões, planejamento e
+  disponibilidades já são isolados por proprietário nas consultas (a proposta
+  do planejamento é vinculada ao usuário pela assinatura; uma prévia emitida
+  antes de uma atualização pode exigir nova prévia); cadernos e concursos
+  ainda não, então nenhum segundo usuário é liberado antes de o isolamento
+  estar concluído e testado.
 - A descoberta de concursos externos depende de um catálogo de terceiros e
   vem desabilitada por padrão; sem ativação, ela responde `503` de forma
   controlada, e o restante da plataforma continua funcionando.
