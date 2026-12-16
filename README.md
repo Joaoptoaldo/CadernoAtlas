@@ -299,15 +299,14 @@ indica a fonte oficial de cada assunto. Os principais são:
   conclusão da interface ficam no
   [roadmap da Web](docs/roadmap-interface-web.md), que é a fonte oficial
   desse acompanhamento.
-- Ainda não há login nem isolamento de dados entre usuários: a API e a Web
-  funcionam sem autenticação. A base do ASP.NET Core Identity já está
-  integrada (tabelas de usuário e comando administrativo de provisionamento
-  da conta proprietária) e o esquema já prepara `UsuarioId` anulável nos
-  registros principais; os registros existentes permanecem sem proprietário
-  até a execução separada do backfill
-  ([docs/backfill-usuarioid.sql](docs/backfill-usuarioid.sql)), com a API
-  parada e o destino confirmado. Nenhum endpoint de cadastro ou login é
-  exposto nesta etapa e registros novos ainda nascem sem proprietário.
+- O login por cookie já é exigido pela API (sem cadastro público;
+  só a conta proprietária acessa), mas ainda não há isolamento de
+  dados entre usuários nem tela de login na Web. O esquema prepara
+  `UsuarioId` anulável nos registros principais e os dados
+  existentes já foram associados à conta proprietária pelo
+  backfill ([docs/backfill-usuarioid.sql](docs/backfill-usuarioid.sql));
+  registros novos ainda nascem sem proprietário até o fechamento
+  da propriedade e o isolamento.
 - A descoberta de concursos externos depende de um catálogo de terceiros e
   vem desabilitada por padrão; sem ativação, ela responde `503` de forma
   controlada, e o restante da plataforma continua funcionando.
