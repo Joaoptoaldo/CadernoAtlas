@@ -1,9 +1,10 @@
 using CadernoAtlas.Api.Models;
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
 namespace CadernoAtlas.Api.Data;
 
-public class AppDbContext : DbContext
+public class AppDbContext : IdentityUserContext<Usuario, Guid>
 {
     public AppDbContext(DbContextOptions<AppDbContext> options)
         : base(options)
@@ -35,6 +36,16 @@ public class AppDbContext : DbContext
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+
+        modelBuilder.Entity<Usuario>(entity =>
+        {
+            entity.Property(x => x.Nome)
+                .HasMaxLength(150);
+
+            entity.HasIndex(x => x.NormalizedEmail)
+                .HasDatabaseName("EmailIndex")
+                .IsUnique();
+        });
 
         modelBuilder.Entity<ConcursoOrigemExterna>(entity =>
         {

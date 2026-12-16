@@ -1,3 +1,4 @@
+using CadernoAtlas.Api.Models;
 using CadernoAtlas.Api.Services.ConcursosExternos;
 using CadernoAtlas.Api.Data;
 using CadernoAtlas.Api.Interfaces;
@@ -18,6 +19,38 @@ if (string.Equals(
 }
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Modo administrativo de provisionamento da conta proprietária:
+// monta só banco e Identity, sem as validações de planejamento/HMAC
+// e sem subir o servidor. Uso:
+//   dotnet run --project .\src\CadernoAtlas.Api -- --provisionar-proprietario=true
+if (builder.Configuration.GetValue<bool>("provisionar-proprietario"))
+{
+    var connectionStringProvisionamento =
+        builder.Configuration.GetConnectionString("DefaultConnection");
+
+    if (string.IsNullOrWhiteSpace(connectionStringProvisionamento))
+    {
+        throw new InvalidOperationException(
+            "A connection string 'DefaultConnection' não foi configurada.");
+    }
+
+    builder.Services.AddDbContext<AppDbContext>(options =>
+        options.UseNpgsql(connectionStringProvisionamento));
+    builder.Services.AddIdentityCore<Usuario>(options =>
+        {
+            options.User.RequireUniqueEmail = true;
+            options.SignIn.RequireConfirmedEmail = false;
+        })
+        .AddEntityFrameworkStores<AppDbContext>();
+
+    var appProvisionamento = builder.Build();
+
+    Environment.ExitCode =
+        await ProvisionamentoProprietario.ExecutarAsync(
+            appProvisionamento.Services);
+    return;
+}
 
 // Serviços da API.
 builder.Services.AddControllers();
@@ -78,6 +111,15 @@ if (string.IsNullOrWhiteSpace(connectionString))
 // Registra o contexto com o provedor PostgreSQL.
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseNpgsql(connectionString));
+
+// Identity sem endpoints nesta etapa: só o UserManager para o
+// provisionamento. Cadastro/login chegam no E2.
+builder.Services.AddIdentityCore<Usuario>(options =>
+    {
+        options.User.RequireUniqueEmail = true;
+        options.SignIn.RequireConfirmedEmail = false;
+    })
+    .AddEntityFrameworkStores<AppDbContext>();
 
 // Problem Details para padronização de respostas de erro (RFC 7807).
 builder.Services.AddProblemDetails();
