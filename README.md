@@ -108,7 +108,12 @@ resultado incerto na interface.
 - A **API** concentra as regras de negócio e é a fonte de verdade dos dados e
   do planejamento. Os controllers cuidam do HTTP, da validação de entrada e
   da coordenação; regras determinísticas (priorização, alocação semanal,
-  assinatura da proposta) vivem em serviços.
+  assinatura da proposta) vivem em serviços. O planejamento semanal e as
+  sessões de estudo têm serviços de aplicação próprios
+  (`PlanejamentoSemanalService` e `SessaoEstudoService`, com interfaces em
+  `Interfaces/`), extraídos dos controllers sem mudar os contratos HTTP
+  (PRs #50 e #51); a classificação de erros do PostgreSQL e o mapeamento de
+  resposta de sessão são compartilhados entre eles (PR #52).
 - A **Web** consome a API por caminhos relativos `/api/...`. Em
   desenvolvimento, o Vite faz proxy dessas chamadas para a API local, então o
   backend precisa estar iniciado para a interface funcionar.
