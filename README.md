@@ -308,12 +308,12 @@ indica a fonte oficial de cada assunto. Os principais são:
 - O login por cookie já é exigido pela API (sem cadastro público;
   nesta etapa, só a conta proprietária acessa), mas ainda não há isolamento
   de dados entre usuários nem tela de login ou integração de CSRF na Web.
-  As chamadas atuais da Web a endpoints protegidos recebem `401`. O esquema
-  prepara `UsuarioId` anulável nos registros principais e os dados
-  existentes já foram associados à conta proprietária pelo
-  backfill ([docs/backfill-usuarioid.sql](docs/backfill-usuarioid.sql));
-  registros novos ainda nascem sem proprietário até o fechamento
-  da propriedade e o isolamento.
+  As chamadas atuais da Web a endpoints protegidos recebem `401`. A
+  propriedade está fechada no banco: `UsuarioId` é obrigatório nas
+  entidades raiz, preenchido na criação a partir do usuário
+  autenticado, e as constraints de origem externa e de sobreposição
+  de sessões são por usuário; falta o isolamento das consultas para
+  liberar um segundo usuário.
 - A descoberta de concursos externos depende de um catálogo de terceiros e
   vem desabilitada por padrão; sem ativação, ela responde `503` de forma
   controlada, e o restante da plataforma continua funcionando.

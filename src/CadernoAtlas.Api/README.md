@@ -43,6 +43,7 @@ CadernoAtlas.Api/
 │   ├── TarefasDemanda/
 │   └── TopicosEdital/
 ├── Controllers/          # Endpoints HTTP, validação e coordenação
+├── Extensions/           # Extensões (ex.: Guid do usuário autenticado)
 ├── Interfaces/           # Interfaces dos serviços de aplicação
 ├── Data/
 │   ├── AppDbContext.cs   # Mapeamentos e restrições do EF Core
@@ -338,10 +339,13 @@ registrados a partir de uma execução verificável.
   `--provisionar-proprietario=true`, com e-mail e senha em variáveis
   de ambiente da sessão (`CADERNOATLAS_PROPRIETARIO_EMAIL`/`_SENHA`,
   nome opcional em `_NOME`). As entidades raiz têm `UsuarioId`
-  anulável com FK para `AspNetUsers` e os dados existentes já foram
-  associados à conta proprietária pelo backfill controlado
-  (`docs/backfill-usuarioid.sql`); registros novos ainda nascem sem
-  proprietário até o fechamento da propriedade e o isolamento.
+  obrigatório (`NOT NULL`) com FK para `AspNetUsers`, preenchido na
+  criação a partir da identidade autenticada
+  (`Extensions/ClaimsPrincipalExtensions.cs`), nunca pelo corpo da
+  requisição; a origem externa referencia o concurso por FK composta
+  `(ConcursoId, UsuarioId)`, sua unicidade é por usuário e a
+  não sobreposição de sessões ativas também. As consultas ainda não
+  isolam por proprietário: nenhum segundo usuário antes dessa etapa.
 - A descoberta de concursos externos depende de catálogo de terceiros e vem
   desabilitada por padrão.
 - Disponibilidades de estudo não têm edição nem exclusão; demandas não têm
