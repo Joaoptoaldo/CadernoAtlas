@@ -861,40 +861,73 @@ internal sealed class PostgreSqlWebApplicationFactory(
     // como na CustomWebApplicationFactory.
     public new HttpClient CreateClient()
     {
-        GarantirContaDeTeste();
+        UsuarioIdTeste = GarantirConta(
+            CustomWebApplicationFactory.EmailTeste,
+            CustomWebApplicationFactory.SenhaTeste,
+            "Proprietário de teste");
+        return CriarClienteAutenticado(
+            CustomWebApplicationFactory.EmailTeste,
+            CustomWebApplicationFactory.SenhaTeste);
+    }
+
+    // Cliente autenticado como outro usuário, simétrico à
+    // factory geral; a conta precisa existir no banco de teste.
+    public HttpClient CriarClienteAutenticado(
+        string email, string senha)
+    {
         return base.CreateDefaultClient(
             new CustomWebApplicationFactory.AutenticacaoTesteHandler(
-                CustomWebApplicationFactory.EmailTeste,
-                CustomWebApplicationFactory.SenhaTeste));
+                email, senha));
+    }
+
+    // Segundo usuário (B) opt-in para testes de acesso cruzado
+    // do E3, como na factory geral. O banco PostgreSQL de teste
+    // é compartilhado e persistente: B é conta fixa e registros
+    // dele persistem entre execuções, então testes cruzados
+    // usam títulos únicos e afirmam sobre os ids criados.
+    public HttpClient CriarClienteSegundoUsuario()
+    {
+        UsuarioIdSegundoTeste = GarantirConta(
+            CustomWebApplicationFactory.EmailSegundoTeste,
+            CustomWebApplicationFactory.SenhaSegundoTeste,
+            "Segundo usuário de teste");
+        return CriarClienteAutenticado(
+            CustomWebApplicationFactory.EmailSegundoTeste,
+            CustomWebApplicationFactory.SenhaSegundoTeste);
     }
 
     public Guid UsuarioIdTeste { get; private set; }
 
-    private void GarantirContaDeTeste()
+    // Guid do segundo usuário, preenchido por
+    // CriarClienteSegundoUsuario; Guid.Empty antes disso.
+    public Guid UsuarioIdSegundoTeste { get; private set; }
+
+    // Idempotente via UserManager: cria se não existir; se
+    // existir, devolve o Guid sem alterar a senha existente.
+    private Guid GarantirConta(string email, string senha, string nome)
     {
         using var scope = Services.CreateScope();
         var userManager = scope.ServiceProvider
             .GetRequiredService<UserManager<Usuario>>();
 
         var existente = userManager
-            .FindByEmailAsync(CustomWebApplicationFactory.EmailTeste)
+            .FindByEmailAsync(email)
             .GetAwaiter().GetResult();
 
         if (existente is not null)
         {
-            UsuarioIdTeste = existente.Id;
-            return;
+            return existente.Id;
         }
 
         var resultado = userManager.CreateAsync(
             new Usuario
             {
-                UserName = CustomWebApplicationFactory.EmailTeste,
-                Email = CustomWebApplicationFactory.EmailTeste,
+                UserName = email,
+                Email = email,
                 EmailConfirmed = true,
-                Nome = "Proprietário de teste"
+                Nome = nome
             },
-            CustomWebApplicationFactory.SenhaTeste)
+            senha)
             .GetAwaiter().GetResult();
 
         if (!resultado.Succeeded)
@@ -906,8 +939,8 @@ internal sealed class PostgreSqlWebApplicationFactory(
                     resultado.Errors.Select(e => e.Description)));
         }
 
-        UsuarioIdTeste = userManager
-            .FindByEmailAsync(CustomWebApplicationFactory.EmailTeste)
+        return userManager
+            .FindByEmailAsync(email)
             .GetAwaiter().GetResult()!.Id;
     }
 
