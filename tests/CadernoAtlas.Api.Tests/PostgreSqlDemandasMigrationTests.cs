@@ -59,29 +59,29 @@ public sealed class PostgreSqlDemandasMigrationTests(PostgreSqlSessoesEstudoFixt
                 Assert.Contains(MigrationAnteriorId, appliedAfterAnterior);
                 Assert.DoesNotContain(MigrationAlvoId, appliedAfterAnterior);
 
-                await using (var ctx = new AppDbContext(options))
+                // Semeadura via SQL bruto: o schema está numa migration
+                // antiga e o modelo atual já conhece colunas futuras
+                // (ex.: UsuarioId), que ainda não existem aqui.
+                var tituloUnico = $"Demanda Migration Teste {Guid.NewGuid():N}";
+                await using (var seedConn = new NpgsqlConnection(schemaConnectionString))
                 {
-                    var tituloUnico = $"Demanda Migration Teste {Guid.NewGuid():N}";
-                    var demanda = new DemandaAcademica
-                    {
-                        Titulo = tituloUnico,
-                        Descricao = "Teste migration zero para NULL",
-                        Tipo = TipoDemandaAcademica.Outro,
-                        Prazo = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(30)),
-                        Importancia = ImportanciaDemandaAcademica.Media,
-                        EsforcoEstimadoMinutos = 0,
-                        Situacao = SituacaoDemandaAcademica.Pendente,
-                        CriadoEm = DateTime.UtcNow
-                    };
-
-                    ctx.DemandasAcademicas.Add(demanda);
-                    await ctx.SaveChangesAsync();
-
-                    var inserida = await ctx.DemandasAcademicas
-                        .AsNoTracking()
-                        .FirstAsync(d => d.Titulo == tituloUnico);
-
-                    Assert.Equal(0, inserida.EsforcoEstimadoMinutos);
+                    await seedConn.OpenAsync();
+                    await using var seedCmd = seedConn.CreateCommand();
+                    seedCmd.CommandText = @"
+                        INSERT INTO ""DemandasAcademicas""
+                            (""Titulo"", ""Descricao"", ""Tipo"", ""Prazo"",
+                             ""Importancia"", ""EsforcoEstimadoMinutos"",
+                             ""Situacao"", ""CriadoEm"")
+                        VALUES (@titulo, 'Teste migration zero para NULL',
+                                'Outro', @prazo, 'Media', 0, 'Pendente',
+                                @criadoEm)
+                        RETURNING ""EsforcoEstimadoMinutos""";
+                    seedCmd.Parameters.AddWithValue("titulo", tituloUnico);
+                    seedCmd.Parameters.AddWithValue(
+                        "prazo", DateOnly.FromDateTime(DateTime.UtcNow.AddDays(30)));
+                    seedCmd.Parameters.AddWithValue("criadoEm", DateTime.UtcNow);
+                    var esforcoInserido = await seedCmd.ExecuteScalarAsync();
+                    Assert.Equal(0, Convert.ToInt32(esforcoInserido));
                 }
 
                 await using (var checkConn = new NpgsqlConnection(schemaConnectionString))
@@ -95,6 +95,10 @@ public sealed class PostgreSqlDemandasMigrationTests(PostgreSqlSessoesEstudoFixt
 
                 var appliedAfterAlvo = (await ctxMigrator.Database.GetAppliedMigrationsAsync()).ToList();
                 Assert.Contains(MigrationAlvoId, appliedAfterAlvo);
+
+                // Daqui em diante o teste usa o modelo atual via EF,
+                // então o schema avança até a migration mais recente.
+                await migrator.MigrateAsync();
 
                 await using (var ctxLeitura = new AppDbContext(options))
                 {

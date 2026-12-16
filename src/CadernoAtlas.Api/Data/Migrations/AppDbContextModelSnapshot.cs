@@ -76,7 +76,12 @@ namespace CadernoAtlas.Api.Data.Migrations
                         .HasMaxLength(150)
                         .HasColumnType("character varying(150)");
 
+                    b.Property<Guid?>("UsuarioId")
+                        .HasColumnType("uuid");
+
                     b.HasKey("Id");
+
+                    b.HasIndex("UsuarioId");
 
                     b.ToTable("Cadernos");
                 });
@@ -116,7 +121,15 @@ namespace CadernoAtlas.Api.Data.Migrations
                         .HasMaxLength(150)
                         .HasColumnType("character varying(150)");
 
+                    b.Property<Guid?>("UsuarioId")
+                        .HasColumnType("uuid");
+
                     b.HasKey("Id");
+
+                    b.HasIndex("UsuarioId");
+
+                    b.HasIndex("Id", "UsuarioId")
+                        .IsUnique();
 
                     b.ToTable("Concursos");
                 });
@@ -182,9 +195,14 @@ namespace CadernoAtlas.Api.Data.Migrations
                         .HasMaxLength(2048)
                         .HasColumnType("character varying(2048)");
 
+                    b.Property<Guid?>("UsuarioId")
+                        .HasColumnType("uuid");
+
                     b.HasKey("Id");
 
                     b.HasIndex("ConcursoId");
+
+                    b.HasIndex("UsuarioId");
 
                     b.HasIndex("CodigoFonte", "IdentificadorExterno")
                         .IsUnique()
@@ -234,7 +252,12 @@ namespace CadernoAtlas.Api.Data.Migrations
                         .HasMaxLength(150)
                         .HasColumnType("character varying(150)");
 
+                    b.Property<Guid?>("UsuarioId")
+                        .HasColumnType("uuid");
+
                     b.HasKey("Id");
+
+                    b.HasIndex("UsuarioId");
 
                     b.HasIndex("Situacao", "Prazo");
 
@@ -290,7 +313,12 @@ namespace CadernoAtlas.Api.Data.Migrations
                     b.Property<TimeOnly>("HoraInicio")
                         .HasColumnType("time without time zone");
 
+                    b.Property<Guid?>("UsuarioId")
+                        .HasColumnType("uuid");
+
                     b.HasKey("Id");
+
+                    b.HasIndex("UsuarioId");
 
                     b.HasIndex("Data", "HoraInicio");
 
@@ -381,11 +409,16 @@ namespace CadernoAtlas.Api.Data.Migrations
                         .HasMaxLength(150)
                         .HasColumnType("character varying(150)");
 
+                    b.Property<Guid?>("UsuarioId")
+                        .HasColumnType("uuid");
+
                     b.HasKey("Id");
 
                     b.HasIndex("DemandaAcademicaId");
 
                     b.HasIndex("TarefaDemandaId");
+
+                    b.HasIndex("UsuarioId");
 
                     b.HasIndex("DataPlanejada", "HoraInicioPlanejada");
 
@@ -623,6 +656,26 @@ namespace CadernoAtlas.Api.Data.Migrations
                     b.Navigation("SecaoCaderno");
                 });
 
+            modelBuilder.Entity("CadernoAtlas.Api.Models.Caderno", b =>
+                {
+                    b.HasOne("CadernoAtlas.Api.Models.Usuario", "Usuario")
+                        .WithMany()
+                        .HasForeignKey("UsuarioId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Usuario");
+                });
+
+            modelBuilder.Entity("CadernoAtlas.Api.Models.Concurso", b =>
+                {
+                    b.HasOne("CadernoAtlas.Api.Models.Usuario", "Usuario")
+                        .WithMany()
+                        .HasForeignKey("UsuarioId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Usuario");
+                });
+
             modelBuilder.Entity("CadernoAtlas.Api.Models.ConcursoOrigemExterna", b =>
                 {
                     b.HasOne("CadernoAtlas.Api.Models.Concurso", "Concurso")
@@ -631,7 +684,24 @@ namespace CadernoAtlas.Api.Data.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("CadernoAtlas.Api.Models.Usuario", "Usuario")
+                        .WithMany()
+                        .HasForeignKey("UsuarioId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("Concurso");
+
+                    b.Navigation("Usuario");
+                });
+
+            modelBuilder.Entity("CadernoAtlas.Api.Models.DemandaAcademica", b =>
+                {
+                    b.HasOne("CadernoAtlas.Api.Models.Usuario", "Usuario")
+                        .WithMany()
+                        .HasForeignKey("UsuarioId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Usuario");
                 });
 
             modelBuilder.Entity("CadernoAtlas.Api.Models.DisciplinaEdital", b =>
@@ -643,6 +713,16 @@ namespace CadernoAtlas.Api.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Concurso");
+                });
+
+            modelBuilder.Entity("CadernoAtlas.Api.Models.DisponibilidadeEstudo", b =>
+                {
+                    b.HasOne("CadernoAtlas.Api.Models.Usuario", "Usuario")
+                        .WithMany()
+                        .HasForeignKey("UsuarioId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Usuario");
                 });
 
             modelBuilder.Entity("CadernoAtlas.Api.Models.SecaoCaderno", b =>
@@ -668,9 +748,16 @@ namespace CadernoAtlas.Api.Data.Migrations
                         .HasForeignKey("TarefaDemandaId")
                         .OnDelete(DeleteBehavior.SetNull);
 
+                    b.HasOne("CadernoAtlas.Api.Models.Usuario", "Usuario")
+                        .WithMany()
+                        .HasForeignKey("UsuarioId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("DemandaAcademica");
 
                     b.Navigation("TarefaDemanda");
+
+                    b.Navigation("Usuario");
                 });
 
             modelBuilder.Entity("CadernoAtlas.Api.Models.TarefaDemanda", b =>

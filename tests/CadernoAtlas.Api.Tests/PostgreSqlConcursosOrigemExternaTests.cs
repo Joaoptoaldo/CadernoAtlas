@@ -80,17 +80,21 @@ public sealed class PostgreSqlConcursosOrigemExternaTests(
                 var identificadorExterno = $"concurso-teste-{Guid.NewGuid():N}";
 
                 // Este registro já existe no banco antes de aplicar a migration nova.
-                await using (var context = new AppDbContext(options))
+                // Semeadura via SQL bruto: o schema está numa migration
+                // antiga e o modelo atual já conhece colunas futuras
+                // (ex.: UsuarioId), que ainda não existem aqui.
+                await using (var seedConnection = new NpgsqlConnection(schemaConnectionString))
                 {
-                    var concurso = new Concurso
-                    {
-                        Nome = "Concurso de integração PostgreSQL",
-                        Orgao = "Órgão de teste"
-                    };
-
-                    context.Concursos.Add(concurso);
-                    await context.SaveChangesAsync();
-                    concursoId = concurso.Id;
+                    await seedConnection.OpenAsync();
+                    await using var seedCommand = seedConnection.CreateCommand();
+                    seedCommand.CommandText = @"
+                        INSERT INTO ""Concursos"" (""Nome"", ""Orgao"", ""CriadoEm"")
+                        VALUES ('Concurso de integração PostgreSQL',
+                                'Órgão de teste', @criadoEm)
+                        RETURNING ""Id""";
+                    seedCommand.Parameters.AddWithValue("criadoEm", DateTime.UtcNow);
+                    concursoId = Convert.ToInt32(
+                        await seedCommand.ExecuteScalarAsync());
                 }
 
                 // Aplica a migration sob teste no schema temporário.
@@ -100,6 +104,10 @@ public sealed class PostgreSqlConcursosOrigemExternaTests(
                     await migrationContext.Database.GetAppliedMigrationsAsync())
                     .ToList();
                 Assert.Contains(MigrationAlvoId, migrationsAplicadas);
+
+                // Daqui em diante o teste usa o modelo atual via EF,
+                // então o schema avança até a migration mais recente.
+                await migrator.MigrateAsync();
 
                 // A migration adiciona a tabela nova sem perder o concurso preexistente.
                 await using (var context = new AppDbContext(options))
