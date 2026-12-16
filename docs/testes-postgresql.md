@@ -35,6 +35,8 @@ O comando usa o trait `[Trait("Category", "PostgreSql")]`, definido nos arquivos
 
 Os testes usam transações por caso. A fixture não descarta nem recria o banco ao final; o banco dedicado deve ser provisionado e isolado pelo ambiente que executa a suíte.
 
+A factory PostgreSQL (`PostgreSqlWebApplicationFactory`) autentica pelo fluxo real de login e CSRF e oferece, além da conta proprietária de teste, um segundo usuário opt-in e logável (`CriarClienteSegundoUsuario`, idempotente, mesmas constantes da factory geral) para os testes de acesso cruzado do isolamento por proprietário (E3). Como o banco de teste é compartilhado e persistente entre execuções, o segundo usuário é uma conta fixa e registros criados por ele persistem: testes cruzados devem usar títulos/identificadores únicos e afirmar sobre os ids criados no próprio teste, nunca sobre contagens globais. O isolamento das consultas ainda não está implementado e o cadastro público segue desabilitado.
+
 ## Cenários cobertos
 
 Os testes verificam:
