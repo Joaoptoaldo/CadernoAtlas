@@ -104,6 +104,32 @@ public sealed class PostgreSqlSessoesEstudoFixture : IAsyncLifetime
                 Nome = "Proprietário de teste"
             };
             dbContext.Users.Add(usuario);
+        }
+
+        // A conta precisa ser utilizável pelo login real das
+        // factories HTTP: sem hash e security stamp, o
+        // SignInManager falha (banco novo no CI expôs isso; no
+        // banco local a conta já existia criada pelo Identity).
+        var reparado = false;
+        if (string.IsNullOrEmpty(usuario.PasswordHash))
+        {
+            usuario.PasswordHash = new PasswordHasher<Usuario>()
+                .HashPassword(
+                    usuario, CustomWebApplicationFactory.SenhaTeste);
+            reparado = true;
+        }
+        if (string.IsNullOrEmpty(usuario.SecurityStamp))
+        {
+            usuario.SecurityStamp = Guid.NewGuid().ToString();
+            reparado = true;
+        }
+        if (string.IsNullOrEmpty(usuario.ConcurrencyStamp))
+        {
+            usuario.ConcurrencyStamp = Guid.NewGuid().ToString();
+            reparado = true;
+        }
+        if (reparado)
+        {
             await dbContext.SaveChangesAsync();
         }
 
