@@ -5,6 +5,10 @@ public class Caderno
 {
     public int Id { get; set; }
 
+    public Guid? UsuarioId { get; set; }
+
+    public Usuario? Usuario { get; set; }
+
     public string Titulo { get; set; } = string.Empty;
 
     public string? Descricao { get; set; }

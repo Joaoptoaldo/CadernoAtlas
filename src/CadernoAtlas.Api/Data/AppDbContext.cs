@@ -329,5 +329,65 @@ public class AppDbContext : IdentityUserContext<Usuario, Guid>
                 x.Ordem
             });
         });
+        // Propriedade dos registros (E1.2): UsuarioId anulável até o
+        // fechamento do E1.3; exclusão de usuário não apaga dados.
+        modelBuilder.Entity<DemandaAcademica>(entity =>
+        {
+            entity.HasOne(x => x.Usuario)
+                .WithMany()
+                .HasForeignKey(x => x.UsuarioId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(x => x.UsuarioId);
+        });
+
+        modelBuilder.Entity<SessaoEstudo>(entity =>
+        {
+            entity.HasOne(x => x.Usuario)
+                .WithMany()
+                .HasForeignKey(x => x.UsuarioId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(x => x.UsuarioId);
+        });
+
+        modelBuilder.Entity<DisponibilidadeEstudo>(entity =>
+        {
+            entity.HasOne(x => x.Usuario)
+                .WithMany()
+                .HasForeignKey(x => x.UsuarioId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(x => x.UsuarioId);
+        });
+
+        modelBuilder.Entity<Caderno>(entity =>
+        {
+            entity.HasOne(x => x.Usuario)
+                .WithMany()
+                .HasForeignKey(x => x.UsuarioId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(x => x.UsuarioId);
+        });
+
+        modelBuilder.Entity<Concurso>(entity =>
+        {
+            entity.HasOne(x => x.Usuario)
+                .WithMany()
+                .HasForeignKey(x => x.UsuarioId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(x => x.UsuarioId);
+
+            // Preparação para a FK composta da origem externa no E1.3.
+            entity.HasIndex(x => new { x.Id, x.UsuarioId })
+                .IsUnique();
+        });
+
+        modelBuilder.Entity<ConcursoOrigemExterna>(entity =>
+        {
+            entity.HasOne(x => x.Usuario)
+                .WithMany()
+                .HasForeignKey(x => x.UsuarioId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(x => x.UsuarioId);
+        });
+
     }
 }

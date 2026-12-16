@@ -4,6 +4,10 @@ public class Concurso
 {
     public int Id { get; set; }
 
+    public Guid? UsuarioId { get; set; }
+
+    public Usuario? Usuario { get; set; }
+
     public string Nome { get; set; } = string.Empty;
 
     public string Orgao { get; set; } = string.Empty;
