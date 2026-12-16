@@ -30,6 +30,7 @@ As versões exatas das dependências estão em `CadernoAtlas.Api.csproj`.
 CadernoAtlas.Api/
 ├── Contracts/            # DTOs de requisição e resposta, por área
 │   ├── AnotacoesCaderno/
+│   ├── Auth/
 │   ├── Cadernos/
 │   ├── Concursos/
 │   ├── ConcursosExternos/
@@ -94,6 +95,9 @@ Resumo das áreas atendidas; o contrato detalhado de cada rota está em
 - **Concursos** (`/api/concursos`), com proveniência de origem externa nas
   respostas; o cadastro manual retorna a lista de origens vazia e a edição a
   preserva.
+- **Autenticação** (`AuthController`; `/api/auth/login`,
+  `/api/auth/logout`, `/api/auth/me` e `/api/auth/csrf`), com cookie do
+  Identity, antiforgery nas escritas e sem cadastro público.
 - **Descoberta e importação de concursos externos**
   (`/api/concursos/descobertas` e
   `/api/concursos/descobertas/{identificadorExterno}/importar`): consulta a
@@ -271,8 +275,9 @@ correspondente. Se a aplicação nem iniciar, o problema é de configuração
 (ver Configuração), não de health check.
 
 Observação: o projeto ainda expõe `GET /WeatherForecast`, resíduo do template
-inicial do ASP.NET Core. Ele não é uma funcionalidade do produto e não deve
-ser usado por clientes.
+inicial do ASP.NET Core, mantido por decisão registrada e protegido pela
+autenticação como os demais endpoints. Ele não é uma funcionalidade do
+produto e não deve ser usado por clientes.
 
 ## Testes
 
@@ -288,13 +293,18 @@ Como a suíte é organizada:
 - **Testes gerais** usam `CustomWebApplicationFactory`, que sobe a API em
   ambiente `Testing` substituindo o PostgreSQL por SQLite em memória. Eles
   cobrem controllers, validações e regras de negócio, mas não exercitam as
-  migrations nem as restrições específicas do PostgreSQL.
+  migrations nem as restrições específicas do PostgreSQL. Os clientes
+  autenticados usam o fluxo real de login e CSRF (`POST /api/auth/login` e
+  `GET /api/auth/csrf`), por meio do `AutenticacaoTesteHandler` interno e
+  compartilhado; os testes de acesso anônimo usam cliente sem autenticação.
 - **Categoria PostgreSQL** (`Category=PostgreSql`) roda contra um banco
   PostgreSQL real e descartável, cujo nome precisa terminar em `_test`
   (banco dedicado `cadernoatlas_test`), configurado pela variável
   `CADERNOATLAS_POSTGRES_TEST_CONNECTION_STRING`. A fixture aplica as
-  migrations nesse banco. Nunca aponte essa variável para o banco de
-  desenvolvimento.
+  migrations nesse banco. A factory cria a conta de teste via
+  `UserManager<Usuario>` se ela ainda não existir e autentica seus clientes
+  pelo mesmo handler real de login e CSRF. Nunca aponte essa variável para o
+  banco de desenvolvimento.
 
 Para executar somente a categoria PostgreSQL, depois de configurar a
 variável no processo atual:
@@ -316,22 +326,22 @@ registrados a partir de uma execução verificável.
 
 ## Limites atuais
 
-- Não há login nem autorização por usuário: nenhum endpoint exige
-  autenticação, e não há isolamento de dados entre usuários. A base do
-  ASP.NET Core Identity está integrada (`Usuario : IdentityUser<Guid>`,
-  `IdentityUserContext` sem papéis, unicidade de e-mail também no banco)
-  apenas para o provisionamento administrativo da conta proprietária:
-  `dotnet run --project .\src\CadernoAtlas.Api -- --provisionar-proprietario=true`,
-  com e-mail e senha em variáveis de ambiente da sessão
-  (`CADERNOATLAS_PROPRIETARIO_EMAIL`/`_SENHA`, nome opcional em `_NOME`).
-  Nenhum endpoint de cadastro ou login é exposto nesta etapa. As entidades
-  raiz (demandas, sessões, disponibilidades, cadernos, concursos e origens
-  externas) têm `UsuarioId` anulável com FK para `AspNetUsers`. Isso é só
-  a preparação do esquema: os registros existentes permanecem sem
-  proprietário até a execução separada do backfill controlado
-  (`docs/backfill-usuarioid.sql`, fora das migrations, com a API parada e
-  o destino confirmado), e registros novos ainda nascem sem proprietário
-  até o login e o isolamento serem implementados.
+- A API exige login por cookie do ASP.NET Core Identity
+  (`Usuario : IdentityUser<Guid>`, `IdentityUserContext` sem papéis,
+  unicidade de e-mail também no banco): `POST /api/auth/login`,
+  `POST /api/auth/logout`, `GET /api/auth/me` e `GET /api/auth/csrf`,
+  com antiforgery nas operações de escrita e política fallback
+  autenticada (exceções: login e health checks). Não há cadastro
+  público (`/register` responde 404), recuperação automática de
+  senha nem isolamento de dados entre usuários nesta etapa; a conta
+  proprietária é provisionada administrativamente com
+  `--provisionar-proprietario=true`, com e-mail e senha em variáveis
+  de ambiente da sessão (`CADERNOATLAS_PROPRIETARIO_EMAIL`/`_SENHA`,
+  nome opcional em `_NOME`). As entidades raiz têm `UsuarioId`
+  anulável com FK para `AspNetUsers` e os dados existentes já foram
+  associados à conta proprietária pelo backfill controlado
+  (`docs/backfill-usuarioid.sql`); registros novos ainda nascem sem
+  proprietário até o fechamento da propriedade e o isolamento.
 - A descoberta de concursos externos depende de catálogo de terceiros e vem
   desabilitada por padrão.
 - Disponibilidades de estudo não têm edição nem exclusão; demandas não têm

@@ -6,6 +6,9 @@ using CadernoAtlas.Api.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
 
 var environmentName = Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT")
     ?? Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT");
@@ -53,7 +56,14 @@ if (builder.Configuration.GetValue<bool>("provisionar-proprietario"))
 }
 
 // Serviços da API.
-builder.Services.AddControllers();
+// AddControllersWithViews registra o filtro de antiforgery, que
+// AddControllers sozinho não registra; nenhuma view é usada.
+builder.Services.AddControllersWithViews(options =>
+{
+    // Antiforgery em todos os métodos de escrita; o login é a
+    // única exceção explícita (IgnoreAntiforgeryToken).
+    options.Filters.Add(new AutoValidateAntiforgeryTokenAttribute());
+});
 builder.Services.AddOpenApi();
 builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
 
@@ -112,14 +122,71 @@ if (string.IsNullOrWhiteSpace(connectionString))
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseNpgsql(connectionString));
 
-// Identity sem endpoints nesta etapa: só o UserManager para o
-// provisionamento. Cadastro/login chegam no E2.
+// Identity com login por cookie (E2), sem UI, sem papéis e sem
+// endpoints automáticos: não há cadastro público nesta etapa.
 builder.Services.AddIdentityCore<Usuario>(options =>
     {
         options.User.RequireUniqueEmail = true;
         options.SignIn.RequireConfirmedEmail = false;
+        options.Lockout.AllowedForNewUsers = true;
+        options.Lockout.MaxFailedAccessAttempts = 5;
+        options.Lockout.DefaultLockoutTimeSpan =
+            TimeSpan.FromMinutes(5);
     })
-    .AddEntityFrameworkStores<AppDbContext>();
+    .AddEntityFrameworkStores<AppDbContext>()
+    .AddSignInManager();
+
+builder.Services
+    .AddAuthentication(IdentityConstants.ApplicationScheme)
+    .AddIdentityCookies();
+
+builder.Services.ConfigureApplicationCookie(options =>
+{
+    options.Cookie.Name = "CadernoAtlas.Auth";
+    options.Cookie.HttpOnly = true;
+    options.Cookie.SameSite = SameSiteMode.Lax;
+    // Secure sempre, exceto nos testes (HTTP em memória). Em
+    // Development o acesso deve ser por HTTPS; qualquer exceção
+    // para HTTP fica restrita a esse ambiente.
+    options.Cookie.SecurePolicy =
+        builder.Environment.IsEnvironment("Testing")
+            ? CookieSecurePolicy.SameAsRequest
+            : CookieSecurePolicy.Always;
+    options.ExpireTimeSpan = TimeSpan.FromDays(7);
+    options.SlidingExpiration = true;
+    // API: 401/403 em vez de redirecionamento para página de login.
+    options.Events.OnRedirectToLogin = context =>
+    {
+        context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+        return Task.CompletedTask;
+    };
+    options.Events.OnRedirectToAccessDenied = context =>
+    {
+        context.Response.StatusCode = StatusCodes.Status403Forbidden;
+        return Task.CompletedTask;
+    };
+});
+
+// Proteção por padrão: tudo exige autenticação, exceto o que for
+// explicitamente anônimo (login e health checks).
+builder.Services.AddAuthorization(options =>
+{
+    options.FallbackPolicy = new AuthorizationPolicyBuilder()
+        .RequireAuthenticatedUser()
+        .Build();
+});
+
+builder.Services.AddAntiforgery(options =>
+{
+    options.HeaderName = "X-CSRF-TOKEN";
+    options.Cookie.Name = "CadernoAtlas.Antiforgery";
+    options.Cookie.HttpOnly = true;
+    options.Cookie.SameSite = SameSiteMode.Lax;
+    options.Cookie.SecurePolicy =
+        builder.Environment.IsEnvironment("Testing")
+            ? CookieSecurePolicy.SameAsRequest
+            : CookieSecurePolicy.Always;
+});
 
 // Problem Details para padronização de respostas de erro (RFC 7807).
 builder.Services.AddProblemDetails();
@@ -181,6 +248,7 @@ if (!app.Environment.IsEnvironment("Testing"))
     app.UseHttpsRedirection();
 }
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 var healthCheckResponseWriter = async (
@@ -199,7 +267,7 @@ app.MapHealthChecks(
     {
         Predicate = check => check.Tags.Contains("liveness"),
         ResponseWriter = healthCheckResponseWriter
-    });
+    }).AllowAnonymous();
 
 app.MapHealthChecks(
     "/health/ready",
@@ -207,9 +275,13 @@ app.MapHealthChecks(
     {
         Predicate = check => check.Tags.Contains("ready"),
         ResponseWriter = healthCheckResponseWriter
-    });
+    }).AllowAnonymous();
 
 app.MapControllers();
+
+// Rotas inexistentes respondem 404, sem vazar para o login
+// (ex.: /register não existe nesta etapa).
+app.MapFallback(() => Results.NotFound()).AllowAnonymous();
 
 app.Run();
 

@@ -17,10 +17,20 @@ Este documento descreve detalhadamente todos os endpoints HTTP implementados na 
 9. [Cadernos de Estudo](#8-cadernos-de-estudo)
 10. [Planejamento Semanal](#9-planejamento-semanal)
 11. [Endpoints de Desenvolvimento e Suporte](#10-endpoints-de-desenvolvimento-e-suporte)
+12. [Autenticação](#11-autenticação)
 
 ---
 
 ## Convenções Gerais
+
+- **Autenticação:** todos os endpoints exigem login por cookie
+  (`CadernoAtlas.Auth`, HttpOnly, SameSite=Lax, 7 dias deslizante),
+  exceto `POST /api/auth/login` e os health checks. Sem sessão, a
+  resposta é `401`. Não há cadastro público: `/register` responde
+  `404`. Operações de escrita (POST/PUT/PATCH/DELETE) exigem o
+  token antiforgery de `GET /api/auth/csrf` no header
+  `X-CSRF-TOKEN`, com o cookie antiforgery correspondente; sem ele,
+  a resposta é `400`.
 
 - **Formato de Dados:** Todas as requisições e respostas utilizam `application/json`.
 - **Datas:**
@@ -28,9 +38,9 @@ Este documento descreve detalhadamente todos os endpoints HTTP implementados na 
   - Campos de carimbo temporal (`DateTime`) são retornados em formato ISO 8601 UTC (ex.: `"2026-10-16T15:00:00Z"`).
 - **Serialização de Enums:** O comportamento padrão do `System.Text.Json` é
   serializar enums como números. Como `Program.cs` registra
-  `AddControllers()` sem um conversor global, os campos de enum dos contratos
-  são numéricos no JSON quando nenhum conversor local se aplica. A exceção
-  confirmada está em `CriarTopicoEditalRequest.Status` e
+  `AddControllersWithViews()` sem um conversor global, os campos de enum dos
+  contratos são numéricos no JSON quando nenhum conversor local se aplica. A
+  exceção confirmada está em `CriarTopicoEditalRequest.Status` e
   `AtualizarTopicoEditalRequest.Status`, que usam
   `JsonStringEnumConverter` e aceitam valores textuais como `"Pendente"`.
   `TopicoEditalResponse.Status` também aparece como texto porque essa
@@ -1076,8 +1086,42 @@ Uma prévia não persiste sessões. A confirmação válida persiste todas as se
 
 Endpoints utilitários disponíveis no pipeline da aplicação:
 
+Todos os endpoints desta tabela exigem autenticação pela política fallback,
+exceto os health checks, que não estão listados aqui.
+
 | Método | Caminho | Ambiente | Finalidade |
 |---|---|---|---|
-| `GET` | `/_dev/database-check` | `Development` | Verifica a conectividade com o banco PostgreSQL. Retorna `200 OK` (`{"status":"ok","database":"connected"}`) ou `503 Service Unavailable`. |
-| `GET` | `/openapi/v1.json` | `Development` | Especificação OpenAPI 3.0 gerada dinamicamente pelo ASP.NET Core. |
-| `GET` | `/WeatherForecast` | Todos | Endpoint modelo gerado no scaffolding inicial do projeto. |
+| `GET` | `/_dev/database-check` | `Development` (autenticado) | Verifica a conectividade com o banco PostgreSQL. Retorna `200 OK` (`{"status":"ok","database":"connected"}`) ou `503 Service Unavailable`. |
+| `GET` | `/openapi/v1.json` | `Development` (autenticado) | Especificação OpenAPI 3.0 gerada dinamicamente pelo ASP.NET Core. |
+| `GET` | `/WeatherForecast` | Todos (autenticado) | Endpoint modelo do scaffolding inicial, mantido por decisão registrada e protegido pela autenticação. |
+
+
+---
+
+## 11. Autenticação
+
+O login e a sessão usam cookie; não há cadastro público. Estas são as quatro
+rotas de autenticação:
+
+### POST /api/auth/login
+
+Anônimo e sem token antiforgery. Corpo: `{ "email": "...", "senha": "..." }`.
+Sucesso: `200` com `{ id, email, nome }` e cookie de autenticação
+persistente. Falha — e-mail inexistente, senha incorreta ou conta
+bloqueada após 5 tentativas (bloqueio de 5 minutos) — retorna o
+mesmo `401` genérico, sem revelar se a conta existe.
+
+### POST /api/auth/logout
+
+Autenticado e com token antiforgery. Encerra a sessão: `204`.
+
+### GET /api/auth/me
+
+Autenticado. Retorna `{ id, email, nome }` da sessão atual;
+sem sessão, `401`.
+
+### GET /api/auth/csrf
+
+Autenticado. Emite o cookie antiforgery e retorna
+`{ "token": "..." }` para o cliente guardar em memória e enviar
+em `X-CSRF-TOKEN` nas operações de escrita.

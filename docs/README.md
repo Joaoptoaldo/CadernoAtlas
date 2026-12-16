@@ -54,6 +54,8 @@ organiza a evolução da interface que consome os contratos existentes.
 
 ## Decisões arquiteturais
 
+- [ADR 001 — Estratégia de CSS](adr/001-css-strategy.md) — decisão sobre a
+  organização e o escopo dos estilos da Web.
 - [ADR 001 — Planejamento semanal determinístico](adr/001-planejamento-semanal-mvp.md)
   — decisões, consequências e critérios do planejamento semanal do MVP. É a
   fonte oficial das decisões arquiteturais registradas nesse tema.
@@ -76,6 +78,10 @@ organiza a evolução da interface que consome os contratos existentes.
 - [Testes específicos do PostgreSQL](testes-postgresql.md) — pré-requisitos,
   execução, fixture e cenários da suíte que depende do PostgreSQL real. É a
   fonte oficial dessa categoria de testes e de suas limitações conhecidas.
+- [backfill-usuarioid.sql](backfill-usuarioid.sql) — script operacional
+  idempotente para associar registros existentes à conta proprietária. Deve
+  ser executado manualmente fora das migrations, com a API parada, conforme
+  os procedimentos de [ambiente-postgresql.md](ambiente-postgresql.md).
 
 ## Histórico e validações
 

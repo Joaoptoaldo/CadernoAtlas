@@ -12,6 +12,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Npgsql;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.AspNetCore.Identity;
 
 namespace CadernoAtlas.Api.Tests;
 
@@ -802,6 +803,51 @@ internal sealed class PostgreSqlWebApplicationFactory(
     string connectionString)
     : WebApplicationFactory<Program>
 {
+    // Clientes autenticados pelo fluxo real de login + CSRF,
+    // como na CustomWebApplicationFactory.
+    public new HttpClient CreateClient()
+    {
+        GarantirContaDeTeste();
+        return base.CreateDefaultClient(
+            new CustomWebApplicationFactory.AutenticacaoTesteHandler());
+    }
+
+    private void GarantirContaDeTeste()
+    {
+        using var scope = Services.CreateScope();
+        var userManager = scope.ServiceProvider
+            .GetRequiredService<UserManager<Usuario>>();
+
+        var existente = userManager
+            .FindByEmailAsync(CustomWebApplicationFactory.EmailTeste)
+            .GetAwaiter().GetResult();
+
+        if (existente is not null)
+        {
+            return;
+        }
+
+        var resultado = userManager.CreateAsync(
+            new Usuario
+            {
+                UserName = CustomWebApplicationFactory.EmailTeste,
+                Email = CustomWebApplicationFactory.EmailTeste,
+                EmailConfirmed = true,
+                Nome = "Proprietário de teste"
+            },
+            CustomWebApplicationFactory.SenhaTeste)
+            .GetAwaiter().GetResult();
+
+        if (!resultado.Succeeded)
+        {
+            throw new InvalidOperationException(
+                "Falha ao criar a conta de teste: " +
+                string.Join(
+                    "; ",
+                    resultado.Errors.Select(e => e.Description)));
+        }
+    }
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
