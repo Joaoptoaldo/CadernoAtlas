@@ -12,6 +12,10 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using CadernoAtlas.Api.Services.ConcursosExternos;
+using CadernoAtlas.Api.Models;
+using Microsoft.AspNetCore.Identity;
+using System.Net.Http.Json;
+using System.Text.Json;
 
 namespace CadernoAtlas.Api.Tests;
 
@@ -51,6 +55,9 @@ public sealed class CustomWebApplicationFactory
         return base.CreateHost(builder);
     }
 
+    public const string EmailTeste = "proprietario@cadernoatlas.local";
+    public const string SenhaTeste = "Senha-Teste-123!";
+
     public async Task InicializarBancoAsync()
     {
         using var scope = Services.CreateScope();
@@ -59,6 +66,162 @@ public sealed class CustomWebApplicationFactory
             .GetRequiredService<AppDbContext>();
 
         await dbContext.Database.EnsureCreatedAsync();
+
+        // Conta proprietária de teste, criada pelo Identity como
+        // no provisionamento real.
+        var userManager = scope.ServiceProvider
+            .GetRequiredService<UserManager<Usuario>>();
+
+        if (await userManager.FindByEmailAsync(EmailTeste) is null)
+        {
+            var resultado = await userManager.CreateAsync(
+                new Usuario
+                {
+                    UserName = EmailTeste,
+                    Email = EmailTeste,
+                    EmailConfirmed = true,
+                    Nome = "Proprietário de teste"
+                },
+                SenhaTeste);
+
+            if (!resultado.Succeeded)
+            {
+                throw new InvalidOperationException(
+                    "Falha ao criar a conta de teste: " +
+                    string.Join("; ", resultado.Errors.Select(e => e.Description)));
+            }
+        }
+    }
+
+    // Clientes autenticados pelo fluxo real: o handler faz login,
+    // obtém o token antiforgery e encaminha cookie e token nas
+    // requisições seguintes, como o navegador faria.
+    public new HttpClient CreateClient()
+    {
+        return base.CreateDefaultClient(new AutenticacaoTesteHandler());
+    }
+
+    // Cliente sem autenticação, para os testes de 401.
+    public HttpClient CriarClienteAnonimo()
+    {
+        // Sem o handler de autenticação e sem cookies automáticos:
+        // o teste controla exatamente o que envia.
+        var client = base.CreateDefaultClient();
+        client.DefaultRequestHeaders.Clear();
+        return client;
+    }
+
+    private sealed class AutenticacaoTesteHandler : DelegatingHandler
+    {
+        private readonly SemaphoreSlim _loginLock = new(1, 1);
+        private string? _cookieAutenticacao;
+        private string? _cookieAntiforgery;
+        private string? _tokenAntiforgery;
+
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            var caminho = request.RequestUri?.AbsolutePath ?? string.Empty;
+
+            if (!caminho.StartsWith("/api/auth/", StringComparison.Ordinal)
+                && !caminho.StartsWith("/health/", StringComparison.Ordinal)
+                && !caminho.StartsWith("/_test/", StringComparison.Ordinal))
+            {
+                await GarantirLoginAsync(request, cancellationToken);
+            }
+
+            if (_cookieAutenticacao is not null)
+            {
+                var cookies = _cookieAntiforgery is null
+                    ? _cookieAutenticacao
+                    : $"{_cookieAutenticacao}; {_cookieAntiforgery}";
+                request.Headers.TryAddWithoutValidation("Cookie", cookies);
+            }
+
+            if (_tokenAntiforgery is not null
+                && request.Method != HttpMethod.Get
+                && request.Method != HttpMethod.Head
+                && request.Method != HttpMethod.Options)
+            {
+                request.Headers.TryAddWithoutValidation(
+                    "X-CSRF-TOKEN", _tokenAntiforgery);
+            }
+
+            return await base.SendAsync(request, cancellationToken);
+        }
+
+        private async Task GarantirLoginAsync(
+            HttpRequestMessage requestOriginal,
+            CancellationToken cancellationToken)
+        {
+            if (_tokenAntiforgery is not null)
+            {
+                return;
+            }
+
+            await _loginLock.WaitAsync(cancellationToken);
+            try
+            {
+                if (_tokenAntiforgery is not null)
+                {
+                    return;
+                }
+
+                var baseUri = new Uri(
+                    requestOriginal.RequestUri!.GetLeftPart(UriPartial.Authority));
+
+                using var login = new HttpRequestMessage(
+                    HttpMethod.Post, new Uri(baseUri, "/api/auth/login"))
+                {
+                    Content = JsonContent.Create(new
+                    {
+                        email = EmailTeste,
+                        senha = SenhaTeste
+                    })
+                };
+                using var respostaLogin =
+                    await base.SendAsync(login, cancellationToken);
+                respostaLogin.EnsureSuccessStatusCode();
+                _cookieAutenticacao = ExtrairCookie(
+                    respostaLogin, "CadernoAtlas.Auth");
+
+                using var csrf = new HttpRequestMessage(
+                    HttpMethod.Get, new Uri(baseUri, "/api/auth/csrf"));
+                csrf.Headers.TryAddWithoutValidation(
+                    "Cookie", _cookieAutenticacao);
+                using var respostaCsrf =
+                    await base.SendAsync(csrf, cancellationToken);
+                respostaCsrf.EnsureSuccessStatusCode();
+                _cookieAntiforgery = ExtrairCookie(
+                    respostaCsrf, "CadernoAtlas.Antiforgery");
+
+                var corpo = await respostaCsrf.Content
+                    .ReadFromJsonAsync<JsonElement>(cancellationToken);
+                _tokenAntiforgery = corpo.GetProperty("token").GetString();
+            }
+            finally
+            {
+                _loginLock.Release();
+            }
+        }
+
+        private static string ExtrairCookie(
+            HttpResponseMessage resposta, string nome)
+        {
+            foreach (var valor in resposta.Headers
+                .GetValues("Set-Cookie"))
+            {
+                var par = valor.Split(';')[0];
+                if (par.StartsWith(nome + "=", StringComparison.Ordinal))
+                {
+                    return par;
+                }
+            }
+
+            throw new InvalidOperationException(
+                $"Cookie {nome} não emitido.");
+        }
     }
 
     protected override void ConfigureWebHost(

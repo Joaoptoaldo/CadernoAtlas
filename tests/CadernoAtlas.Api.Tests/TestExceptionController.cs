@@ -1,8 +1,10 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace CadernoAtlas.Api.Tests;
 
 [ApiController]
+[AllowAnonymous]
 [Route("_test/unexpected-exception")]
 public sealed class TestExceptionController : ControllerBase
 {
