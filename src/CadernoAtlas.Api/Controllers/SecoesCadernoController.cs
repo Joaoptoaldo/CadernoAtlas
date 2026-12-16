@@ -1,5 +1,6 @@
 using CadernoAtlas.Api.Contracts.SecoesCaderno;
 using CadernoAtlas.Api.Data;
+using CadernoAtlas.Api.Extensions;
 using CadernoAtlas.Api.Models;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -27,8 +28,11 @@ public sealed class SecoesCadernoController : ControllerBase
             int cadernoId,
             CancellationToken cancellationToken)
     {
+        var usuarioId = User.ObterUsuarioId();
+
         var cadernoExiste = await CadernoExisteAsync(
             cadernoId,
+            usuarioId,
             cancellationToken);
 
         if (!cadernoExiste)
@@ -36,9 +40,13 @@ public sealed class SecoesCadernoController : ControllerBase
             return NotFound();
         }
 
+        // Defesa em profundidade (D-E3-6): a consulta também
+        // predica o proprietário via navegação.
         var secoes = await _dbContext.SecoesCaderno
             .AsNoTracking()
-            .Where(secao => secao.CadernoId == cadernoId)
+            .Where(secao =>
+                secao.CadernoId == cadernoId
+                && secao.Caderno.UsuarioId == usuarioId)
             .OrderBy(secao => secao.Titulo)
             .ThenBy(secao => secao.Id)
             .Select(secao => new SecaoCadernoResponse(
@@ -59,11 +67,14 @@ public sealed class SecoesCadernoController : ControllerBase
         int secaoId,
         CancellationToken cancellationToken)
     {
+        var usuarioId = User.ObterUsuarioId();
+
         var secao = await _dbContext.SecoesCaderno
             .AsNoTracking()
             .Where(secao =>
                 secao.Id == secaoId &&
-                secao.CadernoId == cadernoId)
+                secao.CadernoId == cadernoId &&
+                secao.Caderno.UsuarioId == usuarioId)
             .Select(secao => new SecaoCadernoResponse(
                 secao.Id,
                 secao.CadernoId,
@@ -87,8 +98,11 @@ public sealed class SecoesCadernoController : ControllerBase
         [FromBody] CriarSecaoCadernoRequest request,
         CancellationToken cancellationToken)
     {
+        var usuarioId = User.ObterUsuarioId();
+
         var cadernoExiste = await CadernoExisteAsync(
             cadernoId,
+            usuarioId,
             cancellationToken);
 
         if (!cadernoExiste)
@@ -109,7 +123,7 @@ public sealed class SecoesCadernoController : ControllerBase
         _dbContext.SecoesCaderno.Add(secao);
 
         var salvou = await TentarSalvarAsync(
-            () => CadernoExisteAsync(cadernoId, cancellationToken),
+            () => CadernoExisteAsync(cadernoId, usuarioId, cancellationToken),
             cancellationToken);
 
         if (!salvou)
@@ -132,11 +146,14 @@ public sealed class SecoesCadernoController : ControllerBase
         [FromBody] AtualizarSecaoCadernoRequest request,
         CancellationToken cancellationToken)
     {
+        var usuarioId = User.ObterUsuarioId();
+
         var secao = await _dbContext.SecoesCaderno
             .FirstOrDefaultAsync(
                 secao =>
                     secao.Id == secaoId &&
-                    secao.CadernoId == cadernoId,
+                    secao.CadernoId == cadernoId &&
+                    secao.Caderno.UsuarioId == usuarioId,
                 cancellationToken);
 
         if (secao is null)
@@ -151,6 +168,7 @@ public sealed class SecoesCadernoController : ControllerBase
             () => SecaoPertenceAoCadernoAsync(
                 cadernoId,
                 secaoId,
+                usuarioId,
                 cancellationToken),
             cancellationToken);
 
@@ -161,7 +179,10 @@ public sealed class SecoesCadernoController : ControllerBase
 
         var quantidadeAnotacoes = await _dbContext.AnotacoesCaderno
             .CountAsync(
-                anotacao => anotacao.SecaoCadernoId == secaoId,
+                anotacao =>
+                    anotacao.SecaoCadernoId == secaoId
+                    && anotacao.SecaoCaderno.Caderno.UsuarioId
+                        == usuarioId,
                 cancellationToken);
 
         return Ok(MapearResposta(secao, quantidadeAnotacoes));
@@ -173,11 +194,14 @@ public sealed class SecoesCadernoController : ControllerBase
         int secaoId,
         CancellationToken cancellationToken)
     {
+        var usuarioId = User.ObterUsuarioId();
+
         var secao = await _dbContext.SecoesCaderno
             .FirstOrDefaultAsync(
                 secao =>
                     secao.Id == secaoId &&
-                    secao.CadernoId == cadernoId,
+                    secao.CadernoId == cadernoId &&
+                    secao.Caderno.UsuarioId == usuarioId,
                 cancellationToken);
 
         if (secao is null)
@@ -191,6 +215,7 @@ public sealed class SecoesCadernoController : ControllerBase
             () => SecaoPertenceAoCadernoAsync(
                 cadernoId,
                 secaoId,
+                usuarioId,
                 cancellationToken),
             cancellationToken);
 
@@ -234,6 +259,7 @@ public sealed class SecoesCadernoController : ControllerBase
     private async Task<bool> SecaoPertenceAoCadernoAsync(
         int cadernoId,
         int secaoId,
+        Guid usuarioId,
         CancellationToken cancellationToken)
     {
         return await _dbContext.SecoesCaderno
@@ -241,18 +267,23 @@ public sealed class SecoesCadernoController : ControllerBase
             .AnyAsync(
                 secao =>
                     secao.Id == secaoId &&
-                    secao.CadernoId == cadernoId,
+                    secao.CadernoId == cadernoId &&
+                    secao.Caderno.UsuarioId == usuarioId,
                 cancellationToken);
     }
 
+    // Caderno de outro dono não existe para este proprietário.
     private async Task<bool> CadernoExisteAsync(
         int cadernoId,
+        Guid usuarioId,
         CancellationToken cancellationToken)
     {
         return await _dbContext.Cadernos
             .AsNoTracking()
             .AnyAsync(
-                caderno => caderno.Id == cadernoId,
+                caderno =>
+                    caderno.Id == cadernoId
+                    && caderno.UsuarioId == usuarioId,
                 cancellationToken);
     }
 

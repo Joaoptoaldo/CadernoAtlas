@@ -3,6 +3,8 @@ using CadernoAtlas.Api.Contracts.SecoesCaderno;
 using CadernoAtlas.Api.Controllers;
 using CadernoAtlas.Api.Data;
 using CadernoAtlas.Api.Models;
+using System.Security.Claims;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -22,7 +24,8 @@ public class ConcorrenciaSecoesAnotacoesCadernoTests
         using var banco = await BancoDeTeste.CriarAsync();
         await using var contexto = banco.CriarContextoComInterceptor(
             () => banco.ExcluirCadernoAsync());
-        var controller = new SecoesCadernoController(contexto);
+        var controller = Autenticar(
+            new SecoesCadernoController(contexto), banco.UsuarioId);
 
         var resultado = await controller.Criar(
             banco.CadernoId,
@@ -38,7 +41,8 @@ public class ConcorrenciaSecoesAnotacoesCadernoTests
         using var banco = await BancoDeTeste.CriarAsync();
         await using var contexto = banco.CriarContextoComInterceptor(
             () => banco.ExcluirSecaoAsync());
-        var controller = new AnotacoesCadernoController(contexto);
+        var controller = Autenticar(
+            new AnotacoesCadernoController(contexto), banco.UsuarioId);
 
         var resultado = await controller.Criar(
             banco.CadernoId,
@@ -59,7 +63,8 @@ public class ConcorrenciaSecoesAnotacoesCadernoTests
         using var banco = await BancoDeTeste.CriarAsync();
         await using var contexto = banco.CriarContextoComInterceptor(
             () => banco.ExcluirAnotacaoAsync());
-        var controller = new AnotacoesCadernoController(contexto);
+        var controller = Autenticar(
+            new AnotacoesCadernoController(contexto), banco.UsuarioId);
 
         var resultado = await controller.Atualizar(
             banco.CadernoId,
@@ -81,7 +86,8 @@ public class ConcorrenciaSecoesAnotacoesCadernoTests
         using var banco = await BancoDeTeste.CriarAsync();
         await using var contexto = banco.CriarContextoComInterceptor(
             () => banco.ExcluirSecaoAsync());
-        var controller = new SecoesCadernoController(contexto);
+        var controller = Autenticar(
+            new SecoesCadernoController(contexto), banco.UsuarioId);
 
         var resultado = await controller.Excluir(
             banco.CadernoId,
@@ -97,7 +103,8 @@ public class ConcorrenciaSecoesAnotacoesCadernoTests
         using var banco = await BancoDeTeste.CriarAsync();
         await using var contexto = banco.CriarContextoComInterceptor(
             () => throw new DbUpdateException("Falha simulada."));
-        var controller = new SecoesCadernoController(contexto);
+        var controller = Autenticar(
+            new SecoesCadernoController(contexto), banco.UsuarioId);
 
         // A cadeia continua existindo: o erro real não pode virar 404.
         await Assert.ThrowsAsync<DbUpdateException>(
@@ -105,6 +112,28 @@ public class ConcorrenciaSecoesAnotacoesCadernoTests
                 banco.CadernoId,
                 new CriarSecaoCadernoRequest { Titulo = "Redes" },
                 CancellationToken.None));
+    }
+
+    // Os controllers extraem o proprietário da identidade
+    // (E3.4); a instanciação direta precisa do mesmo
+    // HttpContext.User do fluxo HTTP real.
+    private static TController Autenticar<TController>(
+        TController controller, Guid usuarioId)
+        where TController : ControllerBase
+    {
+        controller.ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext
+            {
+                User = new ClaimsPrincipal(
+                    new ClaimsIdentity(
+                        [new Claim(
+                            ClaimTypes.NameIdentifier,
+                            usuarioId.ToString())],
+                        "Teste"))
+            }
+        };
+        return controller;
     }
 
     private sealed class BancoDeTeste : IDisposable
@@ -115,6 +144,8 @@ public class ConcorrenciaSecoesAnotacoesCadernoTests
         {
             _conexao = conexao;
         }
+
+        public Guid UsuarioId { get; private set; }
 
         public int CadernoId { get; private set; }
 
@@ -161,6 +192,7 @@ public class ConcorrenciaSecoesAnotacoesCadernoTests
             contexto.Add(anotacao);
             await contexto.SaveChangesAsync();
 
+            banco.UsuarioId = usuario.Id;
             banco.CadernoId = caderno.Id;
             banco.SecaoId = secao.Id;
             banco.AnotacaoId = anotacao.Id;
