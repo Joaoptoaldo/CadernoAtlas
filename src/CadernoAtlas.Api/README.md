@@ -301,7 +301,7 @@ Como a suíte é organizada:
   Para os testes de acesso cruzado do isolamento por proprietário (E3), a
   factory oferece um segundo usuário opt-in e logável
   (`CriarSegundoUsuarioAsync`/`CriarClienteSegundoUsuarioAsync`, idempotente),
-  criado só quando o teste pede; demandas e tarefas já têm testes de
+  criado só quando o teste pede; demandas, tarefas e sessões já têm testes de
   acesso cruzado, os demais agregados ainda não, e o cadastro público
   segue desabilitado.
 - **Categoria PostgreSQL** (`Category=PostgreSql`) roda contra um banco
@@ -343,7 +343,7 @@ registrados a partir de uma execução verificável.
   autenticada (exceções: login e health checks). Não há cadastro
   público (`/register` responde 404) nem recuperação automática de
   senha nesta etapa; o isolamento de dados entre usuários está em
-  andamento (demandas e tarefas isoladas, demais agregados pendentes)
+  andamento (demandas, tarefas e sessões isoladas, demais agregados pendentes)
   e a conta
   proprietária é provisionada administrativamente com
   `--provisionar-proprietario=true`, com e-mail e senha em variáveis
@@ -354,9 +354,10 @@ registrados a partir de uma execução verificável.
   (`Extensions/ClaimsPrincipalExtensions.cs`), nunca pelo corpo da
   requisição; a origem externa referencia o concurso por FK composta
   `(ConcursoId, UsuarioId)`, sua unicidade é por usuário e a
-  não sobreposição de sessões ativas também. As consultas de demandas
-  e tarefas já isolam por proprietário (registro de outro dono responde
-  404 como inexistente); sessões, planejamento, disponibilidades,
+  não sobreposição de sessões ativas também. As consultas de demandas,
+  tarefas e sessões já isolam por proprietário (registro de outro dono
+  responde 404 como inexistente, e vínculo de outro dono responde o
+  mesmo 400 de inexistente); planejamento, disponibilidades,
   cadernos e concursos ainda não: nenhum segundo usuário antes de o
   isolamento estar concluído e testado.
 - A descoberta de concursos externos depende de catálogo de terceiros e vem

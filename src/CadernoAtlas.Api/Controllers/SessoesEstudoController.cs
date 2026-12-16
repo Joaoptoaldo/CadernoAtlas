@@ -32,6 +32,7 @@ public sealed class SessoesEstudoController : ControllerBase
         CancellationToken cancellationToken)
     {
         var sessoes = await _sessaoEstudoService.ListarAsync(
+            User.ObterUsuarioId(),
             dataDe,
             dataAte,
             situacao,
@@ -46,6 +47,7 @@ public sealed class SessoesEstudoController : ControllerBase
         CancellationToken cancellationToken)
     {
         var sessao = await _sessaoEstudoService.ObterPorIdAsync(
+            User.ObterUsuarioId(),
             id,
             cancellationToken);
 
@@ -81,6 +83,7 @@ public sealed class SessoesEstudoController : ControllerBase
         CancellationToken cancellationToken)
     {
         var resultado = await _sessaoEstudoService.AtualizarAsync(
+            User.ObterUsuarioId(),
             id,
             request,
             cancellationToken);
@@ -97,6 +100,7 @@ public sealed class SessoesEstudoController : ControllerBase
         CancellationToken cancellationToken)
     {
         var resultado = await _sessaoEstudoService.IniciarAsync(
+            User.ObterUsuarioId(),
             id,
             cancellationToken);
 
@@ -112,6 +116,7 @@ public sealed class SessoesEstudoController : ControllerBase
         CancellationToken cancellationToken)
     {
         var resultado = await _sessaoEstudoService.ConcluirAsync(
+            User.ObterUsuarioId(),
             id,
             cancellationToken);
 
@@ -127,6 +132,7 @@ public sealed class SessoesEstudoController : ControllerBase
         CancellationToken cancellationToken)
     {
         var resultado = await _sessaoEstudoService.CancelarAsync(
+            User.ObterUsuarioId(),
             id,
             cancellationToken);
 
@@ -142,6 +148,7 @@ public sealed class SessoesEstudoController : ControllerBase
         CancellationToken cancellationToken)
     {
         var resultado = await _sessaoEstudoService.ExcluirAsync(
+            User.ObterUsuarioId(),
             id,
             cancellationToken);
 
