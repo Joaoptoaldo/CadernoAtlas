@@ -296,6 +296,13 @@ As sessões de estudo possuem um ciclo de vida estrito com quatro estados possí
 - **Exclusividade e Opcionalidade de Vínculos:**
   - Uma sessão de estudo pode ser avulsa (sem vínculos), estar vinculada diretamente a uma **demanda acadêmica**, ou a uma **tarefa de demanda**.
   - Não é permitido informar simultaneamente `demandaAcademicaId` e `tarefaDemandaId`. A violação é rejeitada com `400 Bad Request` tanto na validação do payload (`IValidatableObject`) quanto no banco de dados (`CHECK constraint`: `CK_SessoesEstudo_VinculoUnico`).
+- **Isolamento por Proprietário:** sessões são visíveis e operáveis
+  apenas pelo dono; sessão de outro usuário responde o mesmo
+  `404 Not Found` de inexistente em leitura, edição, transições e
+  exclusão (nunca o `409` de transição), e a lista contém só as
+  próprias. Vínculo com demanda ou tarefa de outro usuário responde
+  o mesmo `400 Bad Request` de vínculo inexistente, com a mesma
+  mensagem.
 - **Validação de Existência dos Vínculos:**
   - Caso `demandaAcademicaId` seja informado, a API valida se a demanda existe no banco de dados. Caso não exista, retorna `400 Bad Request` (`"A demanda acadêmica informada não existe."`).
   - Caso `tarefaDemandaId` seja informado, a API valida se a tarefa existe no banco de dados. Caso não exista, retorna `400 Bad Request` (`"A tarefa informada não existe."`).
