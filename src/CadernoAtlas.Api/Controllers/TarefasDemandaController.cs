@@ -1,5 +1,6 @@
 using CadernoAtlas.Api.Contracts.TarefasDemanda;
 using CadernoAtlas.Api.Data;
+using CadernoAtlas.Api.Extensions;
 using CadernoAtlas.Api.Models;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -25,9 +26,16 @@ public sealed class TarefasDemandaController : ControllerBase
         int demandaId,
         CancellationToken cancellationToken)
     {
+        var usuarioId = User.ObterUsuarioId();
+
+        // Isolamento (E3.1): demanda de outro dono é 404, não
+        // lista vazia; a consulta das tarefas também predica o
+        // proprietário via navegação (defesa em profundidade).
         var demandaExiste = await _dbContext.DemandasAcademicas
             .AnyAsync(
-                demanda => demanda.Id == demandaId,
+                demanda =>
+                    demanda.Id == demandaId
+                    && demanda.UsuarioId == usuarioId,
                 cancellationToken);
 
         if (!demandaExiste)
@@ -37,7 +45,9 @@ public sealed class TarefasDemandaController : ControllerBase
 
         var tarefas = await _dbContext.TarefasDemanda
             .AsNoTracking()
-            .Where(tarefa => tarefa.DemandaAcademicaId == demandaId)
+            .Where(tarefa =>
+                tarefa.DemandaAcademicaId == demandaId
+                && tarefa.DemandaAcademica.UsuarioId == usuarioId)
             .OrderBy(tarefa => tarefa.Ordem)
             .ThenBy(tarefa => tarefa.Id)
             .Select(tarefa => new TarefaDemandaResponse(
@@ -59,11 +69,14 @@ public sealed class TarefasDemandaController : ControllerBase
         int tarefaId,
         CancellationToken cancellationToken)
     {
+        var usuarioId = User.ObterUsuarioId();
+
         var tarefa = await _dbContext.TarefasDemanda
             .AsNoTracking()
             .Where(tarefa =>
                 tarefa.Id == tarefaId
-                && tarefa.DemandaAcademicaId == demandaId)
+                && tarefa.DemandaAcademicaId == demandaId
+                && tarefa.DemandaAcademica.UsuarioId == usuarioId)
             .Select(tarefa => new TarefaDemandaResponse(
                 tarefa.Id,
                 tarefa.DemandaAcademicaId,
@@ -88,10 +101,10 @@ public sealed class TarefasDemandaController : ControllerBase
         [FromBody] CriarTarefaDemandaRequest request,
         CancellationToken cancellationToken)
     {
-        var situacaoDemanda = await _dbContext.DemandasAcademicas
-            .Where(demanda => demanda.Id == demandaId)
-            .Select(demanda => (SituacaoDemandaAcademica?)demanda.Situacao)
-            .FirstOrDefaultAsync(cancellationToken);
+        var usuarioId = User.ObterUsuarioId();
+
+        var situacaoDemanda = await ObterSituacaoDemandaAsync(
+            demandaId, usuarioId, cancellationToken);
 
         if (situacaoDemanda is null)
         {
@@ -110,7 +123,9 @@ public sealed class TarefasDemandaController : ControllerBase
         }
 
         var ultimaOrdem = await _dbContext.TarefasDemanda
-            .Where(tarefa => tarefa.DemandaAcademicaId == demandaId)
+            .Where(tarefa =>
+                tarefa.DemandaAcademicaId == demandaId
+                && tarefa.DemandaAcademica.UsuarioId == usuarioId)
             .Select(tarefa => (int?)tarefa.Ordem)
             .MaxAsync(cancellationToken);
 
@@ -142,8 +157,15 @@ public sealed class TarefasDemandaController : ControllerBase
         [FromBody] AtualizarTarefaDemandaRequest request,
         CancellationToken cancellationToken)
     {
+        var usuarioId = User.ObterUsuarioId();
+
+        // Propriedade na carga, antes da situação: demanda de
+        // outro dono carrega lista vazia e responde 404, nunca
+        // o 409 de demanda terminal alheia.
         var tarefas = await _dbContext.TarefasDemanda
-            .Where(tarefa => tarefa.DemandaAcademicaId == demandaId)
+            .Where(tarefa =>
+                tarefa.DemandaAcademicaId == demandaId
+                && tarefa.DemandaAcademica.UsuarioId == usuarioId)
             .OrderBy(tarefa => tarefa.Ordem)
             .ThenBy(tarefa => tarefa.Id)
             .ToListAsync(cancellationToken);
@@ -154,10 +176,8 @@ public sealed class TarefasDemandaController : ControllerBase
             return NotFound();
         }
 
-        var situacaoDemanda = await _dbContext.DemandasAcademicas
-            .Where(demanda => demanda.Id == demandaId)
-            .Select(demanda => (SituacaoDemandaAcademica?)demanda.Situacao)
-            .FirstOrDefaultAsync(cancellationToken);
+        var situacaoDemanda = await ObterSituacaoDemandaAsync(
+            demandaId, usuarioId, cancellationToken);
 
         if (situacaoDemanda is null)
         {
@@ -203,11 +223,16 @@ public sealed class TarefasDemandaController : ControllerBase
         int tarefaId,
         CancellationToken cancellationToken)
     {
+        var usuarioId = User.ObterUsuarioId();
+
+        // Propriedade na carga, antes da situação (404, nunca
+        // o 409 de demanda terminal de outro dono).
         var tarefa = await _dbContext.TarefasDemanda
             .FirstOrDefaultAsync(
                 tarefa =>
                     tarefa.Id == tarefaId
-                    && tarefa.DemandaAcademicaId == demandaId,
+                    && tarefa.DemandaAcademicaId == demandaId
+                    && tarefa.DemandaAcademica.UsuarioId == usuarioId,
                 cancellationToken);
 
         if (tarefa is null)
@@ -215,10 +240,8 @@ public sealed class TarefasDemandaController : ControllerBase
             return NotFound();
         }
 
-        var situacaoDemanda = await _dbContext.DemandasAcademicas
-            .Where(demanda => demanda.Id == demandaId)
-            .Select(demanda => (SituacaoDemandaAcademica?)demanda.Situacao)
-            .FirstOrDefaultAsync(cancellationToken);
+        var situacaoDemanda = await ObterSituacaoDemandaAsync(
+            demandaId, usuarioId, cancellationToken);
 
         if (situacaoDemanda is null)
         {
@@ -239,7 +262,10 @@ public sealed class TarefasDemandaController : ControllerBase
         await using var transacao = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
 
         var tarefasRestantes = await _dbContext.TarefasDemanda
-            .Where(t => t.DemandaAcademicaId == demandaId && t.Id != tarefaId)
+            .Where(t =>
+                t.DemandaAcademicaId == demandaId
+                && t.Id != tarefaId
+                && t.DemandaAcademica.UsuarioId == usuarioId)
             .OrderBy(t => t.Ordem)
             .ThenBy(t => t.Id)
             .ToListAsync(cancellationToken);
@@ -255,6 +281,22 @@ public sealed class TarefasDemandaController : ControllerBase
         await transacao.CommitAsync(cancellationToken);
 
         return NoContent();
+    }
+
+    // Situação da demanda somente se ela pertencer ao usuário:
+    // nulo significa inexistente para este proprietário (404);
+    // terminal própria vira 409 nos chamadores.
+    private async Task<SituacaoDemandaAcademica?> ObterSituacaoDemandaAsync(
+        int demandaId,
+        Guid usuarioId,
+        CancellationToken cancellationToken)
+    {
+        return await _dbContext.DemandasAcademicas
+            .Where(demanda =>
+                demanda.Id == demandaId
+                && demanda.UsuarioId == usuarioId)
+            .Select(demanda => (SituacaoDemandaAcademica?)demanda.Situacao)
+            .FirstOrDefaultAsync(cancellationToken);
     }
 
     private static TarefaDemandaResponse MapearResposta(
