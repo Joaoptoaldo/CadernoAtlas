@@ -306,14 +306,18 @@ indica a fonte oficial de cada assunto. Os principais são:
   [roadmap da Web](docs/roadmap-interface-web.md), que é a fonte oficial
   desse acompanhamento.
 - O login por cookie já é exigido pela API (sem cadastro público;
-  nesta etapa, só a conta proprietária acessa), mas ainda não há isolamento
-  de dados entre usuários nem tela de login ou integração de CSRF na Web.
+  nesta etapa, só a conta proprietária acessa), mas o isolamento de dados
+  entre usuários está apenas começando (demandas e tarefas isoladas; os
+  demais agregados seguem pendentes) e ainda não há tela de login ou
+  integração de CSRF na Web.
   As chamadas atuais da Web a endpoints protegidos recebem `401`. A
   propriedade está fechada no banco: `UsuarioId` é obrigatório nas
   entidades raiz, preenchido na criação a partir do usuário
   autenticado, e as constraints de origem externa e de sobreposição
-  de sessões são por usuário; falta o isolamento das consultas para
-  liberar um segundo usuário.
+  de sessões são por usuário. Demandas e tarefas já são isoladas por
+  proprietário nas consultas; sessões, planejamento, disponibilidades,
+  cadernos e concursos ainda não, então nenhum segundo usuário é liberado
+  antes de o isolamento estar concluído e testado.
 - A descoberta de concursos externos depende de um catálogo de terceiros e
   vem desabilitada por padrão; sem ativação, ela responde `503` de forma
   controlada, e o restante da plataforma continua funcionando.
