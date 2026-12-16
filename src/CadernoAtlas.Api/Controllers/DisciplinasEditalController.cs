@@ -1,5 +1,6 @@
 using CadernoAtlas.Api.Contracts.DisciplinasEdital;
 using CadernoAtlas.Api.Data;
+using CadernoAtlas.Api.Extensions;
 using CadernoAtlas.Api.Models;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -26,10 +27,13 @@ public sealed class DisciplinasEditalController : ControllerBase
             int concursoId,
             CancellationToken cancellationToken)
     {
-        var concursoExiste = await _dbContext.Concursos
-            .AnyAsync(
-                concurso => concurso.Id == concursoId,
-                cancellationToken);
+        var usuarioId = User.ObterUsuarioId();
+
+        // Isolamento (E3.5): concurso de outro dono é 404, não
+        // lista vazia; a consulta das disciplinas também
+        // predica o proprietário via navegação.
+        var concursoExiste = await ConcursoExisteAsync(
+            concursoId, usuarioId, cancellationToken);
 
         if (!concursoExiste)
         {
@@ -38,7 +42,9 @@ public sealed class DisciplinasEditalController : ControllerBase
 
         var disciplinas = await _dbContext.DisciplinasEdital
             .AsNoTracking()
-            .Where(disciplina => disciplina.ConcursoId == concursoId)
+            .Where(disciplina =>
+                disciplina.ConcursoId == concursoId
+                && disciplina.Concurso.UsuarioId == usuarioId)
             .OrderBy(disciplina => disciplina.Ordem)
             .ThenBy(disciplina => disciplina.Nome)
             .Select(disciplina => new DisciplinaEditalResponse(
@@ -57,11 +63,14 @@ public sealed class DisciplinasEditalController : ControllerBase
         int id,
         CancellationToken cancellationToken)
     {
+        var usuarioId = User.ObterUsuarioId();
+
         var disciplina = await _dbContext.DisciplinasEdital
             .AsNoTracking()
             .Where(disciplina =>
                 disciplina.Id == id &&
-                disciplina.ConcursoId == concursoId)
+                disciplina.ConcursoId == concursoId &&
+                disciplina.Concurso.UsuarioId == usuarioId)
             .Select(disciplina => new DisciplinaEditalResponse(
                 disciplina.Id,
                 disciplina.ConcursoId,
@@ -83,10 +92,10 @@ public sealed class DisciplinasEditalController : ControllerBase
         [FromBody] CriarDisciplinaEditalRequest request,
         CancellationToken cancellationToken)
     {
-        var concursoExiste = await _dbContext.Concursos
-            .AnyAsync(
-                concurso => concurso.Id == concursoId,
-                cancellationToken);
+        var usuarioId = User.ObterUsuarioId();
+
+        var concursoExiste = await ConcursoExisteAsync(
+            concursoId, usuarioId, cancellationToken);
 
         if (!concursoExiste)
         {
@@ -119,11 +128,14 @@ public sealed class DisciplinasEditalController : ControllerBase
         [FromBody] AtualizarDisciplinaEditalRequest request,
         CancellationToken cancellationToken)
     {
+        var usuarioId = User.ObterUsuarioId();
+
         var disciplina = await _dbContext.DisciplinasEdital
             .FirstOrDefaultAsync(
                 disciplina =>
                     disciplina.Id == id &&
-                    disciplina.ConcursoId == concursoId,
+                    disciplina.ConcursoId == concursoId &&
+                    disciplina.Concurso.UsuarioId == usuarioId,
                 cancellationToken);
 
         if (disciplina is null)
@@ -145,11 +157,14 @@ public sealed class DisciplinasEditalController : ControllerBase
         int id,
         CancellationToken cancellationToken)
     {
+        var usuarioId = User.ObterUsuarioId();
+
         var disciplina = await _dbContext.DisciplinasEdital
             .FirstOrDefaultAsync(
                 disciplina =>
                     disciplina.Id == id &&
-                    disciplina.ConcursoId == concursoId,
+                    disciplina.ConcursoId == concursoId &&
+                    disciplina.Concurso.UsuarioId == usuarioId,
                 cancellationToken);
 
         if (disciplina is null)
@@ -162,6 +177,21 @@ public sealed class DisciplinasEditalController : ControllerBase
         await _dbContext.SaveChangesAsync(cancellationToken);
 
         return NoContent();
+    }
+
+    // Existência somente para o proprietário: concurso de
+    // outro dono é inexistente para este usuário (404).
+    private async Task<bool> ConcursoExisteAsync(
+        int concursoId,
+        Guid usuarioId,
+        CancellationToken cancellationToken)
+    {
+        return await _dbContext.Concursos
+            .AnyAsync(
+                concurso =>
+                    concurso.Id == concursoId
+                    && concurso.UsuarioId == usuarioId,
+                cancellationToken);
     }
 
     private static DisciplinaEditalResponse MapearResposta(

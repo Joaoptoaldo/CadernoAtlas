@@ -1,5 +1,6 @@
 using CadernoAtlas.Api.Contracts.TopicosEdital;
 using CadernoAtlas.Api.Data;
+using CadernoAtlas.Api.Extensions;
 using CadernoAtlas.Api.Models;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -28,9 +29,12 @@ public sealed class TopicosEditalController : ControllerBase
             int disciplinaId,
             CancellationToken cancellationToken)
     {
+        var usuarioId = User.ObterUsuarioId();
+
         var disciplinaExiste = await DisciplinaPertenceAoConcursoAsync(
             concursoId,
             disciplinaId,
+            usuarioId,
             cancellationToken);
 
         if (!disciplinaExiste)
@@ -38,10 +42,13 @@ public sealed class TopicosEditalController : ControllerBase
             return NotFound();
         }
 
+        // Defesa em profundidade: predicado de dois saltos.
         var topicos = await _dbContext.TopicosEdital
             .AsNoTracking()
             .Where(topico =>
-                topico.DisciplinaEditalId == disciplinaId)
+                topico.DisciplinaEditalId == disciplinaId
+                && topico.DisciplinaEdital.Concurso.UsuarioId
+                    == usuarioId)
             .OrderBy(topico => topico.TopicoPaiId)
             .ThenBy(topico => topico.Ordem)
             .ThenBy(topico => topico.Descricao)
@@ -64,12 +71,16 @@ public sealed class TopicosEditalController : ControllerBase
         int id,
         CancellationToken cancellationToken)
     {
+        var usuarioId = User.ObterUsuarioId();
+
         var topico = await _dbContext.TopicosEdital
             .AsNoTracking()
             .Where(topico =>
                 topico.Id == id &&
                 topico.DisciplinaEditalId == disciplinaId &&
-                topico.DisciplinaEdital.ConcursoId == concursoId)
+                topico.DisciplinaEdital.ConcursoId == concursoId &&
+                topico.DisciplinaEdital.Concurso.UsuarioId
+                    == usuarioId)
             .Select(topico => new TopicoEditalResponse(
                 topico.Id,
                 topico.DisciplinaEditalId,
@@ -94,9 +105,12 @@ public sealed class TopicosEditalController : ControllerBase
         [FromBody] CriarTopicoEditalRequest request,
         CancellationToken cancellationToken)
     {
+        var usuarioId = User.ObterUsuarioId();
+
         var disciplinaExiste = await DisciplinaPertenceAoConcursoAsync(
             concursoId,
             disciplinaId,
+            usuarioId,
             cancellationToken);
 
         if (!disciplinaExiste)
@@ -108,6 +122,7 @@ public sealed class TopicosEditalController : ControllerBase
             disciplinaId,
             request.TopicoPaiId,
             null,
+            usuarioId,
             cancellationToken);
 
         if (!paiValido)
@@ -145,12 +160,16 @@ public sealed class TopicosEditalController : ControllerBase
         [FromBody] AtualizarTopicoEditalRequest request,
         CancellationToken cancellationToken)
     {
+        var usuarioId = User.ObterUsuarioId();
+
         var topico = await _dbContext.TopicosEdital
             .FirstOrDefaultAsync(
                 topico =>
                     topico.Id == id &&
                     topico.DisciplinaEditalId == disciplinaId &&
-                    topico.DisciplinaEdital.ConcursoId == concursoId,
+                    topico.DisciplinaEdital.ConcursoId == concursoId &&
+                    topico.DisciplinaEdital.Concurso.UsuarioId
+                        == usuarioId,
                 cancellationToken);
 
         if (topico is null)
@@ -162,6 +181,7 @@ public sealed class TopicosEditalController : ControllerBase
             disciplinaId,
             request.TopicoPaiId,
             topico.Id,
+            usuarioId,
             cancellationToken);
 
         if (!paiValido)
@@ -187,12 +207,16 @@ public sealed class TopicosEditalController : ControllerBase
         int id,
         CancellationToken cancellationToken)
     {
+        var usuarioId = User.ObterUsuarioId();
+
         var topico = await _dbContext.TopicosEdital
             .FirstOrDefaultAsync(
                 topico =>
                     topico.Id == id &&
                     topico.DisciplinaEditalId == disciplinaId &&
-                    topico.DisciplinaEdital.ConcursoId == concursoId,
+                    topico.DisciplinaEdital.ConcursoId == concursoId &&
+                    topico.DisciplinaEdital.Concurso.UsuarioId
+                        == usuarioId,
                 cancellationToken);
 
         if (topico is null)
@@ -210,13 +234,15 @@ public sealed class TopicosEditalController : ControllerBase
     private async Task<bool> DisciplinaPertenceAoConcursoAsync(
         int concursoId,
         int disciplinaId,
+        Guid usuarioId,
         CancellationToken cancellationToken)
     {
         return await _dbContext.DisciplinasEdital
             .AnyAsync(
                 disciplina =>
                     disciplina.Id == disciplinaId &&
-                    disciplina.ConcursoId == concursoId,
+                    disciplina.ConcursoId == concursoId &&
+                    disciplina.Concurso.UsuarioId == usuarioId,
                 cancellationToken);
     }
 
@@ -224,6 +250,7 @@ public sealed class TopicosEditalController : ControllerBase
         int disciplinaId,
         int? topicoPaiId,
         int? topicoAtualId,
+        Guid usuarioId,
         CancellationToken cancellationToken)
     {
         if (topicoPaiId is null)
@@ -244,9 +271,14 @@ public sealed class TopicosEditalController : ControllerBase
                 return false;
             }
 
+            // Ancestral predicado por proprietário (D-E3.5-3):
+            // pai de outro dono cai no mesmo 400 genérico.
             var ancestral = await _dbContext.TopicosEdital
                 .AsNoTracking()
-                .Where(topico => topico.Id == idAncestral)
+                .Where(topico =>
+                    topico.Id == idAncestral
+                    && topico.DisciplinaEdital.Concurso.UsuarioId
+                        == usuarioId)
                 .Select(topico => new
                 {
                     topico.Id,
