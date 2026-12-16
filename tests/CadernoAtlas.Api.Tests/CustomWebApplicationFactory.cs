@@ -111,7 +111,7 @@ public sealed class CustomWebApplicationFactory
         return client;
     }
 
-    private sealed class AutenticacaoTesteHandler : DelegatingHandler
+    internal sealed class AutenticacaoTesteHandler : DelegatingHandler
     {
         private readonly SemaphoreSlim _loginLock = new(1, 1);
         private string? _cookieAutenticacao;
@@ -176,8 +176,8 @@ public sealed class CustomWebApplicationFactory
                 {
                     Content = JsonContent.Create(new
                     {
-                        email = EmailTeste,
-                        senha = SenhaTeste
+                        email = CustomWebApplicationFactory.EmailTeste,
+                        senha = CustomWebApplicationFactory.SenhaTeste
                     })
                 };
                 using var respostaLogin =
