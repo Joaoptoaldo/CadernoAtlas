@@ -188,10 +188,14 @@ public sealed class DemandasAcademicasController : ControllerBase
 
         if (request.Situacao == SituacaoDemandaAcademica.Concluida)
         {
+            // Defesa em profundidade (E3.6): mesmo com a demanda
+            // já provada do dono, a consulta do filho predica o
+            // proprietário via navegação.
             var possuiTarefasNaoConcluidas =
                 await _dbContext.TarefasDemanda.AnyAsync(
                     tarefa =>
                         tarefa.DemandaAcademicaId == id
+                        && tarefa.DemandaAcademica.UsuarioId == usuarioId
                         && tarefa.Situacao != SituacaoTarefaDemanda.Concluida,
                     cancellationToken);
 
