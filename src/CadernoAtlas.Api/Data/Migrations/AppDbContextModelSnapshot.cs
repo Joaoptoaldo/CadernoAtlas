@@ -76,7 +76,7 @@ namespace CadernoAtlas.Api.Data.Migrations
                         .HasMaxLength(150)
                         .HasColumnType("character varying(150)");
 
-                    b.Property<Guid?>("UsuarioId")
+                    b.Property<Guid>("UsuarioId")
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
@@ -121,15 +121,12 @@ namespace CadernoAtlas.Api.Data.Migrations
                         .HasMaxLength(150)
                         .HasColumnType("character varying(150)");
 
-                    b.Property<Guid?>("UsuarioId")
+                    b.Property<Guid>("UsuarioId")
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
 
                     b.HasIndex("UsuarioId");
-
-                    b.HasIndex("Id", "UsuarioId")
-                        .IsUnique();
 
                     b.ToTable("Concursos");
                 });
@@ -195,18 +192,16 @@ namespace CadernoAtlas.Api.Data.Migrations
                         .HasMaxLength(2048)
                         .HasColumnType("character varying(2048)");
 
-                    b.Property<Guid?>("UsuarioId")
+                    b.Property<Guid>("UsuarioId")
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
 
-                    b.HasIndex("ConcursoId");
+                    b.HasIndex("ConcursoId", "UsuarioId");
 
-                    b.HasIndex("UsuarioId");
-
-                    b.HasIndex("CodigoFonte", "IdentificadorExterno")
+                    b.HasIndex("UsuarioId", "CodigoFonte", "IdentificadorExterno")
                         .IsUnique()
-                        .HasDatabaseName("IX_ConcursosOrigensExternas_CodigoFonte_IdentificadorExterno");
+                        .HasDatabaseName("IX_OrigensExternas_UsuarioId_CodigoFonte_Identificador");
 
                     b.ToTable("ConcursosOrigensExternas", (string)null);
                 });
@@ -252,7 +247,7 @@ namespace CadernoAtlas.Api.Data.Migrations
                         .HasMaxLength(150)
                         .HasColumnType("character varying(150)");
 
-                    b.Property<Guid?>("UsuarioId")
+                    b.Property<Guid>("UsuarioId")
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
@@ -313,7 +308,7 @@ namespace CadernoAtlas.Api.Data.Migrations
                     b.Property<TimeOnly>("HoraInicio")
                         .HasColumnType("time without time zone");
 
-                    b.Property<Guid?>("UsuarioId")
+                    b.Property<Guid>("UsuarioId")
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
@@ -409,7 +404,7 @@ namespace CadernoAtlas.Api.Data.Migrations
                         .HasMaxLength(150)
                         .HasColumnType("character varying(150)");
 
-                    b.Property<Guid?>("UsuarioId")
+                    b.Property<Guid>("UsuarioId")
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
@@ -661,7 +656,8 @@ namespace CadernoAtlas.Api.Data.Migrations
                     b.HasOne("CadernoAtlas.Api.Models.Usuario", "Usuario")
                         .WithMany()
                         .HasForeignKey("UsuarioId")
-                        .OnDelete(DeleteBehavior.Restrict);
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
 
                     b.Navigation("Usuario");
                 });
@@ -671,23 +667,26 @@ namespace CadernoAtlas.Api.Data.Migrations
                     b.HasOne("CadernoAtlas.Api.Models.Usuario", "Usuario")
                         .WithMany()
                         .HasForeignKey("UsuarioId")
-                        .OnDelete(DeleteBehavior.Restrict);
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
 
                     b.Navigation("Usuario");
                 });
 
             modelBuilder.Entity("CadernoAtlas.Api.Models.ConcursoOrigemExterna", b =>
                 {
-                    b.HasOne("CadernoAtlas.Api.Models.Concurso", "Concurso")
-                        .WithMany("OrigensExternas")
-                        .HasForeignKey("ConcursoId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
                     b.HasOne("CadernoAtlas.Api.Models.Usuario", "Usuario")
                         .WithMany()
                         .HasForeignKey("UsuarioId")
-                        .OnDelete(DeleteBehavior.Restrict);
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CadernoAtlas.Api.Models.Concurso", "Concurso")
+                        .WithMany("OrigensExternas")
+                        .HasForeignKey("ConcursoId", "UsuarioId")
+                        .HasPrincipalKey("Id", "UsuarioId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
 
                     b.Navigation("Concurso");
 
@@ -699,7 +698,8 @@ namespace CadernoAtlas.Api.Data.Migrations
                     b.HasOne("CadernoAtlas.Api.Models.Usuario", "Usuario")
                         .WithMany()
                         .HasForeignKey("UsuarioId")
-                        .OnDelete(DeleteBehavior.Restrict);
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
 
                     b.Navigation("Usuario");
                 });
@@ -720,7 +720,8 @@ namespace CadernoAtlas.Api.Data.Migrations
                     b.HasOne("CadernoAtlas.Api.Models.Usuario", "Usuario")
                         .WithMany()
                         .HasForeignKey("UsuarioId")
-                        .OnDelete(DeleteBehavior.Restrict);
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
 
                     b.Navigation("Usuario");
                 });
@@ -751,7 +752,8 @@ namespace CadernoAtlas.Api.Data.Migrations
                     b.HasOne("CadernoAtlas.Api.Models.Usuario", "Usuario")
                         .WithMany()
                         .HasForeignKey("UsuarioId")
-                        .OnDelete(DeleteBehavior.Restrict);
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
 
                     b.Navigation("DemandaAcademica");
 

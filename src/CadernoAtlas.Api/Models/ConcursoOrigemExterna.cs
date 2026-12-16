@@ -4,9 +4,9 @@ public sealed class ConcursoOrigemExterna
 {
     public int Id { get; set; }
 
-    public Guid? UsuarioId { get; set; }
+    public Guid UsuarioId { get; set; }
 
-    public Usuario? Usuario { get; set; }
+    public Usuario Usuario { get; set; } = null!;
 
     public int ConcursoId { get; set; }
 
