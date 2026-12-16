@@ -20,13 +20,17 @@ public sealed class SessaoEstudoService : ISessaoEstudoService
     }
 
     public async Task<IReadOnlyList<SessaoEstudoResponse>> ListarAsync(
+        Guid usuarioId,
         DateOnly? dataDe,
         DateOnly? dataAte,
         SituacaoSessaoEstudo? situacao,
         CancellationToken cancellationToken)
     {
+        // Isolamento (E3.2): só sessões do proprietário,
+        // antes dos filtros opcionais.
         var consulta = _context.SessoesEstudo
-            .AsNoTracking();
+            .AsNoTracking()
+            .Where(sessao => sessao.UsuarioId == usuarioId);
 
         if (dataDe.HasValue)
         {
@@ -56,12 +60,16 @@ public sealed class SessaoEstudoService : ISessaoEstudoService
     }
 
     public async Task<SessaoEstudoResponse?> ObterPorIdAsync(
+        Guid usuarioId,
         int id,
         CancellationToken cancellationToken)
     {
         var sessao = await _context.SessoesEstudo
             .AsNoTracking()
-            .FirstOrDefaultAsync(sessao => sessao.Id == id, cancellationToken);
+            .FirstOrDefaultAsync(
+                sessao => sessao.Id == id
+                    && sessao.UsuarioId == usuarioId,
+                cancellationToken);
 
         return sessao is null
             ? null
@@ -74,6 +82,7 @@ public sealed class SessaoEstudoService : ISessaoEstudoService
         CancellationToken cancellationToken)
     {
         var vinculoInvalido = await ValidarVinculosAsync(
+            usuarioId,
             request.DemandaAcademicaId,
             request.TarefaDemandaId,
             cancellationToken);
@@ -102,12 +111,16 @@ public sealed class SessaoEstudoService : ISessaoEstudoService
     }
 
     public async Task<SessaoEstudoResultado> AtualizarAsync(
+        Guid usuarioId,
         int id,
         AtualizarSessaoEstudoRequest request,
         CancellationToken cancellationToken)
     {
         var sessao = await _context.SessoesEstudo
-            .FirstOrDefaultAsync(sessao => sessao.Id == id, cancellationToken);
+            .FirstOrDefaultAsync(
+                sessao => sessao.Id == id
+                    && sessao.UsuarioId == usuarioId,
+                cancellationToken);
 
         if (sessao is null)
             return SessaoEstudoResultado.Falha(
@@ -120,6 +133,7 @@ public sealed class SessaoEstudoService : ISessaoEstudoService
         }
 
         var vinculoInvalido = await ValidarVinculosAsync(
+            usuarioId,
             request.DemandaAcademicaId,
             request.TarefaDemandaId,
             cancellationToken);
@@ -142,11 +156,15 @@ public sealed class SessaoEstudoService : ISessaoEstudoService
     }
 
     public async Task<SessaoEstudoResultado> IniciarAsync(
+        Guid usuarioId,
         int id,
         CancellationToken cancellationToken)
     {
         var sessao = await _context.SessoesEstudo
-            .FirstOrDefaultAsync(sessao => sessao.Id == id, cancellationToken);
+            .FirstOrDefaultAsync(
+                sessao => sessao.Id == id
+                    && sessao.UsuarioId == usuarioId,
+                cancellationToken);
 
         if (sessao is null)
             return SessaoEstudoResultado.Falha(
@@ -167,11 +185,15 @@ public sealed class SessaoEstudoService : ISessaoEstudoService
     }
 
     public async Task<SessaoEstudoResultado> ConcluirAsync(
+        Guid usuarioId,
         int id,
         CancellationToken cancellationToken)
     {
         var sessao = await _context.SessoesEstudo
-            .FirstOrDefaultAsync(sessao => sessao.Id == id, cancellationToken);
+            .FirstOrDefaultAsync(
+                sessao => sessao.Id == id
+                    && sessao.UsuarioId == usuarioId,
+                cancellationToken);
 
         if (sessao is null)
             return SessaoEstudoResultado.Falha(
@@ -198,11 +220,15 @@ public sealed class SessaoEstudoService : ISessaoEstudoService
     }
 
     public async Task<SessaoEstudoResultado> CancelarAsync(
+        Guid usuarioId,
         int id,
         CancellationToken cancellationToken)
     {
         var sessao = await _context.SessoesEstudo
-            .FirstOrDefaultAsync(sessao => sessao.Id == id, cancellationToken);
+            .FirstOrDefaultAsync(
+                sessao => sessao.Id == id
+                    && sessao.UsuarioId == usuarioId,
+                cancellationToken);
 
         if (sessao is null)
             return SessaoEstudoResultado.Falha(
@@ -232,11 +258,15 @@ public sealed class SessaoEstudoService : ISessaoEstudoService
     }
 
     public async Task<SessaoEstudoResultado> ExcluirAsync(
+        Guid usuarioId,
         int id,
         CancellationToken cancellationToken)
     {
         var sessao = await _context.SessoesEstudo
-            .FirstOrDefaultAsync(sessao => sessao.Id == id, cancellationToken);
+            .FirstOrDefaultAsync(
+                sessao => sessao.Id == id
+                    && sessao.UsuarioId == usuarioId,
+                cancellationToken);
 
         if (sessao is null)
             return SessaoEstudoResultado.Falha(
@@ -285,6 +315,7 @@ public sealed class SessaoEstudoService : ISessaoEstudoService
     }
 
     private async Task<SessaoEstudoResultado?> ValidarVinculosAsync(
+        Guid usuarioId,
         int? demandaAcademicaId,
         int? tarefaDemandaId,
         CancellationToken cancellationToken)
@@ -299,7 +330,8 @@ public sealed class SessaoEstudoService : ISessaoEstudoService
 
         if (demandaAcademicaId is int demandaId
             && !await _context.DemandasAcademicas.AnyAsync(
-                demanda => demanda.Id == demandaId,
+                demanda => demanda.Id == demandaId
+                    && demanda.UsuarioId == usuarioId,
                 cancellationToken))
         {
             return SessaoEstudoResultado.VinculoInvalido(
@@ -309,7 +341,8 @@ public sealed class SessaoEstudoService : ISessaoEstudoService
 
         if (tarefaDemandaId is int tarefaId
             && !await _context.TarefasDemanda.AnyAsync(
-                tarefa => tarefa.Id == tarefaId,
+                tarefa => tarefa.Id == tarefaId
+                    && tarefa.DemandaAcademica.UsuarioId == usuarioId,
                 cancellationToken))
         {
             return SessaoEstudoResultado.VinculoInvalido(

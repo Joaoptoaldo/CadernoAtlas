@@ -11,12 +11,14 @@ namespace CadernoAtlas.Api.Interfaces;
 public interface ISessaoEstudoService
 {
     Task<IReadOnlyList<SessaoEstudoResponse>> ListarAsync(
+        Guid usuarioId,
         DateOnly? dataDe,
         DateOnly? dataAte,
         SituacaoSessaoEstudo? situacao,
         CancellationToken cancellationToken);
 
     Task<SessaoEstudoResponse?> ObterPorIdAsync(
+        Guid usuarioId,
         int id,
         CancellationToken cancellationToken);
 
@@ -26,23 +28,28 @@ public interface ISessaoEstudoService
         CancellationToken cancellationToken);
 
     Task<SessaoEstudoResultado> AtualizarAsync(
+        Guid usuarioId,
         int id,
         AtualizarSessaoEstudoRequest request,
         CancellationToken cancellationToken);
 
     Task<SessaoEstudoResultado> IniciarAsync(
+        Guid usuarioId,
         int id,
         CancellationToken cancellationToken);
 
     Task<SessaoEstudoResultado> ConcluirAsync(
+        Guid usuarioId,
         int id,
         CancellationToken cancellationToken);
 
     Task<SessaoEstudoResultado> CancelarAsync(
+        Guid usuarioId,
         int id,
         CancellationToken cancellationToken);
 
     Task<SessaoEstudoResultado> ExcluirAsync(
+        Guid usuarioId,
         int id,
         CancellationToken cancellationToken);
 }
