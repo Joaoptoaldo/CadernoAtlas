@@ -1,6 +1,7 @@
 using CadernoAtlas.Api.Contracts.DemandasAcademicas;
 using CadernoAtlas.Api.Services;
 using CadernoAtlas.Api.Data;
+using CadernoAtlas.Api.Extensions;
 using CadernoAtlas.Api.Models;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -205,6 +206,7 @@ public sealed class DemandasAcademicasController : ControllerBase
     {
         var demanda = new DemandaAcademica
         {
+            UsuarioId = User.ObterUsuarioId(),
             Titulo = request.Titulo.Trim(),
             Descricao = NormalizarOpcional(request.Descricao),
             Tipo = request.Tipo,

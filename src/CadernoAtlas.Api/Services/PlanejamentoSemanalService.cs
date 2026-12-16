@@ -66,6 +66,7 @@ public sealed class PlanejamentoSemanalService
     }
 
     public async Task<ConfirmarPlanejamentoSemanalResultado> ConfirmarAsync(
+        Guid usuarioId,
         DateOnly inicioSemana,
         DateTimeOffset agoraOriginal,
         string? propostaId,
@@ -119,6 +120,7 @@ public sealed class PlanejamentoSemanalService
             var sessoes = planejamento.Alocacoes
                 .Select(alocacao => new SessaoEstudo
                 {
+                    UsuarioId = usuarioId,
                     Titulo = alocacao.Titulo,
                     DataPlanejada = alocacao.DataPlanejada,
                     HoraInicioPlanejada = alocacao.HoraInicio,

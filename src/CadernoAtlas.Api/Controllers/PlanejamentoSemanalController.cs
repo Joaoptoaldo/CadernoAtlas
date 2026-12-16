@@ -1,4 +1,5 @@
 using CadernoAtlas.Api.Contracts.PlanejamentoSemanal;
+using CadernoAtlas.Api.Extensions;
 using CadernoAtlas.Api.Interfaces;
 using CadernoAtlas.Api.Services;
 using Microsoft.AspNetCore.Mvc;
@@ -81,6 +82,7 @@ public sealed class PlanejamentoSemanalController : ControllerBase
 
         var resultado =
             await _planejamentoSemanalService.ConfirmarAsync(
+                User.ObterUsuarioId(),
                 inicioSemana,
                 agoraRecebido,
                 request.PropostaId,

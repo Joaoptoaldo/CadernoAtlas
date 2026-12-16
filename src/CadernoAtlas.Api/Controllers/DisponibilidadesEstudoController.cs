@@ -1,5 +1,6 @@
 using CadernoAtlas.Api.Contracts.DisponibilidadesEstudo;
 using CadernoAtlas.Api.Data;
+using CadernoAtlas.Api.Extensions;
 using CadernoAtlas.Api.Models;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -100,6 +101,7 @@ public sealed class DisponibilidadesEstudoController : ControllerBase
 
         var disponibilidade = new DisponibilidadeEstudo
         {
+            UsuarioId = User.ObterUsuarioId(),
             Data = data,
             HoraInicio = horaInicio,
             HoraFim = horaFim

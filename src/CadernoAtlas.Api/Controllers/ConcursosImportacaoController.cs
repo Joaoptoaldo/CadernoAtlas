@@ -1,6 +1,7 @@
 using CadernoAtlas.Api.Contracts.Concursos;
 using CadernoAtlas.Api.Contracts.ConcursosExternos;
 using CadernoAtlas.Api.Data;
+using CadernoAtlas.Api.Extensions;
 using CadernoAtlas.Api.Models;
 using CadernoAtlas.Api.Services.ConcursosExternos;
 using Microsoft.AspNetCore.Mvc;
@@ -17,7 +18,7 @@ namespace CadernoAtlas.Api.Controllers;
 public sealed class ConcursosImportacaoController : ControllerBase
 {
     private const string IndiceUnicoOrigemExterna =
-        "IX_ConcursosOrigensExternas_CodigoFonte_IdentificadorExterno";
+        "IX_OrigensExternas_UsuarioId_CodigoFonte_Identificador";
 
     private readonly AppDbContext _dbContext;
     private readonly IConcursoProvider _concursoProvider;
@@ -104,6 +105,7 @@ public sealed class ConcursosImportacaoController : ControllerBase
 
         var concurso = new Concurso
         {
+            UsuarioId = User.ObterUsuarioId(),
             Nome = request.Nome.Trim(),
             Orgao = request.Orgao.Trim(),
             Banca = NormalizarOpcional(request.Banca),
@@ -114,6 +116,7 @@ public sealed class ConcursosImportacaoController : ControllerBase
 
         var origemExterna = new ConcursoOrigemExterna
         {
+            UsuarioId = concurso.UsuarioId,
             Concurso = concurso,
             CodigoFonte = _concursoProvider.CodigoFonte,
             IdentificadorExterno = identificador,

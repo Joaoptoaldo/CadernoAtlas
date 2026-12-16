@@ -1,5 +1,6 @@
 using CadernoAtlas.Api.Contracts.Cadernos;
 using CadernoAtlas.Api.Data;
+using CadernoAtlas.Api.Extensions;
 using CadernoAtlas.Api.Models;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -64,6 +65,7 @@ public sealed class CadernosController : ControllerBase
     {
         var caderno = new Caderno
         {
+            UsuarioId = User.ObterUsuarioId(),
             Titulo = request.Titulo.Trim(),
             Descricao = NormalizarOpcional(request.Descricao)
         };
