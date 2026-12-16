@@ -28,11 +28,12 @@ instaladas):
 - **Vitest** com **Testing Library** (React, user-event e jest-dom) e
   **jsdom** para os testes
 
-Não há biblioteca de roteamento, gerenciamento global de estado nem
-autenticação: a navegação entre seções é estado React, e as chamadas à API
-são feitas com `fetch` por um cliente próprio. O `package.json` não declara
-faixa de versões do Node.js (`engines`); o CI usa Node.js 24.x, que é a
-referência para reproduzir o ambiente de validação.
+Não há biblioteca de roteamento nem gerenciamento global de estado: a
+navegação entre seções é estado React, e as chamadas à API são feitas com
+`fetch` por um cliente próprio. A API exige autenticação por cookie, mas a Web
+ainda não tem tela de login nem integração com o token antiforgery. O
+`package.json` não declara faixa de versões do Node.js (`engines`); o CI usa
+Node.js 24.x, que é a referência para reproduzir o ambiente de validação.
 
 ## Funcionalidades disponíveis
 
@@ -174,7 +175,10 @@ sessões planejadas da semana e da distribuição por demanda.
 ### O que ainda não existe na Web
 
 - Edição e exclusão de disponibilidades e exclusão de demandas.
-- Login e contas de usuário: a interface funciona sem autenticação.
+- Login e contas de usuário: a API exige login por cookie e token antiforgery
+  nas escritas, mas a Web ainda não oferece tela de login nem obtém/envia o
+  token. As chamadas atuais aos endpoints protegidos recebem `401`, até a
+  integração ser implementada.
 - URLs por seção: sem roteador, não há endereços próprios nem links diretos
   para cada seção; recarregar a página volta à seção inicial.
 
@@ -238,8 +242,11 @@ fixa por configuração do Vite.
   `src/apiClient.ts` (`apiGet`, `apiPost`, `apiPut` e `apiDelete`, sobre
   `fetch`). Erros da API em Problem Details são convertidos em mensagens
   legíveis, preservando o código HTTP para os tratamentos específicos (por
-  exemplo, o estado de indisponibilidade da descoberta). Nenhum cabeçalho de
-  autenticação é enviado.
+  exemplo, o estado de indisponibilidade da descoberta). O cliente não
+  implementa login nem obtém ou envia o token antiforgery. Em chamadas
+  same-origin, o navegador pode enviar cookies existentes automaticamente,
+  mas sem uma sessão válida a API responde `401`; as operações de escrita
+  também exigem `X-CSRF-TOKEN`.
 - Em desenvolvimento, `vite.config.js` configura o proxy do servidor do
   Vite: chamadas para `/api` são encaminhadas para
   `http://localhost:5233`, que é o endereço do perfil `http` da API.

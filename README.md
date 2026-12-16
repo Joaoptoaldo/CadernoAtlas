@@ -116,7 +116,13 @@ resultado incerto na interface.
   resposta de sessão são compartilhados entre eles (PR #52).
 - A **Web** consome a API por caminhos relativos `/api/...`. Em
   desenvolvimento, o Vite faz proxy dessas chamadas para a API local, então o
-  backend precisa estar iniciado para a interface funcionar.
+  backend precisa estar iniciado para a interface funcionar. A API exige
+  sessão por cookie e token antiforgery nas escritas; a Web ainda não tem tela
+  de login nem integração com o token, então as chamadas protegidas recebem
+  `401` até essa integração ser implementada.
+- A **autenticação** da API usa cookie do ASP.NET Core Identity. O login é
+  explícito (`POST /api/auth/login`), não há cadastro público, e as operações
+  de escrita também exigem o token antiforgery de `GET /api/auth/csrf`.
 - O **PostgreSQL** é o banco principal, acessado via Entity Framework Core e
   provedor Npgsql. Parte das garantias de integridade (como a não
   sobreposição de sessões ativas) é imposta também no banco.
@@ -300,9 +306,10 @@ indica a fonte oficial de cada assunto. Os principais são:
   [roadmap da Web](docs/roadmap-interface-web.md), que é a fonte oficial
   desse acompanhamento.
 - O login por cookie já é exigido pela API (sem cadastro público;
-  só a conta proprietária acessa), mas ainda não há isolamento de
-  dados entre usuários nem tela de login na Web. O esquema prepara
-  `UsuarioId` anulável nos registros principais e os dados
+  nesta etapa, só a conta proprietária acessa), mas ainda não há isolamento
+  de dados entre usuários nem tela de login ou integração de CSRF na Web.
+  As chamadas atuais da Web a endpoints protegidos recebem `401`. O esquema
+  prepara `UsuarioId` anulável nos registros principais e os dados
   existentes já foram associados à conta proprietária pelo
   backfill ([docs/backfill-usuarioid.sql](docs/backfill-usuarioid.sql));
   registros novos ainda nascem sem proprietário até o fechamento
