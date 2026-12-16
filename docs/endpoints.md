@@ -441,7 +441,7 @@ As sessões de estudo possuem um ciclo de vida estrito com quatro estados possí
 
 ## 4. Disponibilidades de Estudo
 
-Representa janelas de tempo livre disponíveis para dedicação aos estudos em datas específicas. Permite registrar a data e o intervalo de horários (início e término) em que o estudante pode estudar, servindo de base para o planejamento da rotina acadêmica.
+Representa janelas de tempo livre disponíveis para dedicação aos estudos em datas específicas. Permite registrar a data e o intervalo de horários (início e término) em que o estudante pode estudar, servindo de base para o planejamento da rotina acadêmica. A listagem só retorna disponibilidades do usuário autenticado, e a prevenção de sobreposição também é por usuário: intervalo igual ao de outro proprietário não bloqueia o cadastro.
 
 ### Rotas
 
@@ -963,7 +963,7 @@ atualizado a cada edição confirmada. As datas são UTC.
 
 ## 9. Planejamento Semanal
 
-A prévia semanal calcula uma proposta com as demandas e tarefas ativas, as disponibilidades cadastradas e as sessões que já reservam horário. A operação é somente de leitura: nenhuma sessão ou outra entidade é criada, atualizada ou excluída.
+A prévia semanal calcula uma proposta com as demandas e tarefas ativas, as disponibilidades cadastradas e as sessões que já reservam horário, sempre apenas os dados do usuário autenticado: atividade, disponibilidade ou sessão de outro proprietário não influencia alocações, motivos nem a validade da proposta. A operação é somente de leitura: nenhuma sessão ou outra entidade é criada, atualizada ou excluída.
 
 ### Rota
 
@@ -1054,7 +1054,7 @@ O corpo da requisição usa os campos de `ConfirmarPlanejamentoSemanalRequest`:
 }
 ```
 
-O servidor recarrega os dados de origem, recalcula o fingerprint e valida a assinatura HMAC-SHA256 da proposta. Também compara todos os campos das alocações recebidas com as alocações recalculadas. Alocações nulas, adulteradas ou cujo início já não esteja no futuro são rejeitadas. A confirmação persiste exclusivamente as alocações recalculadas e validadas, criando uma `SessaoEstudo` em situação `Planejada` para cada item.
+O servidor recarrega os dados de origem do usuário autenticado, recalcula o fingerprint e valida a assinatura HMAC-SHA256 da proposta, que é vinculada ao usuário que recebeu a prévia: confirmar proposta de outro usuário (mesmo vazia) responde o mesmo `409` de proposta desatualizada, sem criar sessões. Uma prévia emitida antes de uma atualização do formato da assinatura também deixa de validar e exige nova prévia. Também compara todos os campos das alocações recebidas com as alocações recalculadas. Alocações nulas, adulteradas ou cujo início já não esteja no futuro são rejeitadas. A confirmação persiste exclusivamente as alocações recalculadas e validadas, criando uma `SessaoEstudo` em situação `Planejada` para cada item.
 
 Uma prévia não persiste sessões. A confirmação válida persiste todas as sessões em uma transação serializável. A resposta retorna as sessões efetivamente criadas:
 

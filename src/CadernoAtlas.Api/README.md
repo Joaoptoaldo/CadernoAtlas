@@ -301,9 +301,9 @@ Como a suíte é organizada:
   Para os testes de acesso cruzado do isolamento por proprietário (E3), a
   factory oferece um segundo usuário opt-in e logável
   (`CriarSegundoUsuarioAsync`/`CriarClienteSegundoUsuarioAsync`, idempotente),
-  criado só quando o teste pede; demandas, tarefas e sessões já têm testes de
-  acesso cruzado, os demais agregados ainda não, e o cadastro público
-  segue desabilitado.
+  criado só quando o teste pede; demandas, tarefas, sessões, planejamento e
+  disponibilidades já têm testes de acesso cruzado, cadernos e concursos
+  ainda não, e o cadastro público segue desabilitado.
 - **Categoria PostgreSQL** (`Category=PostgreSql`) roda contra um banco
   PostgreSQL real e descartável, cujo nome precisa terminar em `_test`
   (banco dedicado `cadernoatlas_test`), configurado pela variável
@@ -343,7 +343,8 @@ registrados a partir de uma execução verificável.
   autenticada (exceções: login e health checks). Não há cadastro
   público (`/register` responde 404) nem recuperação automática de
   senha nesta etapa; o isolamento de dados entre usuários está em
-  andamento (demandas, tarefas e sessões isoladas, demais agregados pendentes)
+  andamento (demandas, tarefas, sessões, planejamento e disponibilidades
+  isolados; cadernos e concursos pendentes)
   e a conta
   proprietária é provisionada administrativamente com
   `--provisionar-proprietario=true`, com e-mail e senha em variáveis
@@ -357,9 +358,13 @@ registrados a partir de uma execução verificável.
   não sobreposição de sessões ativas também. As consultas de demandas,
   tarefas e sessões já isolam por proprietário (registro de outro dono
   responde 404 como inexistente, e vínculo de outro dono responde o
-  mesmo 400 de inexistente); planejamento, disponibilidades,
-  cadernos e concursos ainda não: nenhum segundo usuário antes de o
-  isolamento estar concluído e testado.
+  mesmo 400 de inexistente); o planejamento semanal e a listagem de
+  disponibilidades também só enxergam dados do usuário autenticado, e a
+  proposta do planejamento é vinculada ao usuário pela assinatura HMAC
+  (proposta de outro usuário responde o mesmo 409 de proposta
+  desatualizada; prévia emitida antes de uma atualização pode exigir nova
+  prévia). Cadernos e concursos ainda não isolam: nenhum segundo usuário
+  antes de o isolamento estar concluído e testado.
 - A descoberta de concursos externos depende de catálogo de terceiros e vem
   desabilitada por padrão.
 - Disponibilidades de estudo não têm edição nem exclusão; demandas não têm

@@ -40,6 +40,7 @@ public sealed class PlanejamentoSemanalController : ControllerBase
 
         var planejamento =
             await _planejamentoSemanalService.ObterPreviaAsync(
+                User.ObterUsuarioId(),
                 inicioSemana,
                 cancellationToken);
 

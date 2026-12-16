@@ -41,8 +41,13 @@ public sealed class DisponibilidadesEstudoController : ControllerBase
             });
         }
 
+        // Isolamento (E3.3): a lista só contém
+        // disponibilidades do proprietário autenticado, antes
+        // dos filtros opcionais de período.
+        var usuarioId = User.ObterUsuarioId();
         var consulta = _context.DisponibilidadesEstudo
-            .AsNoTracking();
+            .AsNoTracking()
+            .Where(item => item.UsuarioId == usuarioId);
 
         if (dataDe.HasValue)
         {

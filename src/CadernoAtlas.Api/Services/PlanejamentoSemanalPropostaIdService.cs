@@ -47,6 +47,7 @@ public sealed class PlanejamentoSemanalPropostaIdService
     }
 
     public string GerarPropostaId(
+        Guid usuarioId,
         DateOnly inicioSemana,
         DateTimeOffset agora,
         string fingerprintDados,
@@ -75,7 +76,13 @@ public sealed class PlanejamentoSemanalPropostaIdService
             .ThenBy(a => a.DuracaoPlanejadaMinutos)
             .ToArray();
 
+        // A proposta é vinculada ao proprietário (E3.3): o
+        // usuário entra como primeiro campo do payload assinado,
+        // sem compatibilidade com o formato anterior.
         var payload = new PayloadCanonico(
+            usuarioId.ToString(
+                "D",
+                CultureInfo.InvariantCulture),
             inicioSemana.ToString(
                 "yyyy-MM-dd",
                 CultureInfo.InvariantCulture),
@@ -95,6 +102,7 @@ public sealed class PlanejamentoSemanalPropostaIdService
     }
 
     public bool ValidarPropostaId(
+        Guid usuarioId,
         string? propostaId,
         DateOnly inicioSemana,
         DateTimeOffset agora,
@@ -126,6 +134,7 @@ public sealed class PlanejamentoSemanalPropostaIdService
 
         var assinaturaEsperada = Convert.FromHexString(
             GerarPropostaId(
+                usuarioId,
                 inicioSemana,
                 agora,
                 fingerprintDados,
@@ -137,6 +146,7 @@ public sealed class PlanejamentoSemanalPropostaIdService
     }
 
     private sealed record PayloadCanonico(
+        string UsuarioId,
         string InicioSemana,
         string AgoraUtc,
         string FingerprintDados,
