@@ -306,12 +306,12 @@ indica a fonte oficial de cada assunto. Os principais são:
   [roadmap da Web](docs/roadmap-interface-web.md), que é a fonte oficial
   desse acompanhamento.
 - O login por cookie já é exigido pela API (sem cadastro público;
-  nesta etapa, só a conta proprietária acessa), mas o isolamento de dados
-  entre usuários avançou por agregado (demandas, tarefas, sessões,
-  planejamento, disponibilidades, cadernos e concursos isolados; varredura
-  final e rate limiting seguem pendentes) e ainda
+  nesta etapa, só a conta proprietária acessa). O isolamento de dados
+  entre usuários está concluído e testado em todos os agregados
+  (E3, com varredura final de fechamento), mas o segundo usuário
+  continua bloqueado até o rate limiting no login, e ainda
   não há tela de login ou
-  integração de CSRF na Web.
+  integração de CSRF na Web (E4 pendente).
   As chamadas atuais da Web a endpoints protegidos recebem `401`. A
   propriedade está fechada no banco: `UsuarioId` é obrigatório nas
   entidades raiz, preenchido na criação a partir do usuário
@@ -321,8 +321,10 @@ indica a fonte oficial de cada assunto. Os principais são:
   do planejamento é vinculada ao usuário pela assinatura; uma prévia emitida
   antes de uma atualização pode exigir nova prévia), e cadernos, seções e
   anotações também isolam por proprietário, e concursos, disciplinas e
-  tópicos também; mesmo assim, nenhum segundo usuário é liberado antes da
-  varredura final do isolamento (E3.6) e do rate limiting no login.
+  tópicos também. Com a varredura final (E3.6), o isolamento por
+  proprietário está concluído; mesmo assim, nenhum segundo usuário é
+  liberado antes do rate limiting no login, e o cadastro público segue
+  desabilitado no servidor (`/register` responde `404`).
 - A descoberta de concursos externos depende de um catálogo de terceiros e
   vem desabilitada por padrão; sem ativação, ela responde `503` de forma
   controlada, e o restante da plataforma continua funcionando.

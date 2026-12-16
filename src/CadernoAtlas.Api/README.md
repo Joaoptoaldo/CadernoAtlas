@@ -301,9 +301,11 @@ Como a suíte é organizada:
   Para os testes de acesso cruzado do isolamento por proprietário (E3), a
   factory oferece um segundo usuário opt-in e logável
   (`CriarSegundoUsuarioAsync`/`CriarClienteSegundoUsuarioAsync`, idempotente),
-  criado só quando o teste pede; demandas, tarefas, sessões, planejamento e
-  disponibilidades, cadernos e concursos já têm testes de acesso cruzado,
-  e o cadastro público segue desabilitado.
+  criado só quando o teste pede; todos os agregados têm testes de acesso
+  cruzado e o fechamento do E3 tem arquivo próprio
+  (`IsolamentoFechamentoTests.cs`: matriz anônima, `/register` em 404,
+  propriedade imutável por PUT e criação pelas claims), e o cadastro
+  público segue desabilitado.
 - **Categoria PostgreSQL** (`Category=PostgreSql`) roda contra um banco
   PostgreSQL real e descartável, cujo nome precisa terminar em `_test`
   (banco dedicado `cadernoatlas_test`), configurado pela variável
@@ -342,11 +344,10 @@ registrados a partir de uma execução verificável.
   com antiforgery nas operações de escrita e política fallback
   autenticada (exceções: login e health checks). Não há cadastro
   público (`/register` responde 404) nem recuperação automática de
-  senha nesta etapa; o isolamento de dados entre usuários está em
-  andamento por agregado (demandas, tarefas, sessões, planejamento,
-  disponibilidades, cadernos e concursos isolados; varredura final e
-  rate limiting pendentes)
-  e a conta
+  senha nesta etapa; o isolamento de dados entre usuários está
+  concluído e testado em todos os agregados (E3, com varredura final
+  de fechamento), mas o segundo usuário continua bloqueado até o
+  rate limiting no login, e a conta
   proprietária é provisionada administrativamente com
   `--provisionar-proprietario=true`, com e-mail e senha em variáveis
   de ambiente da sessão (`CADERNOATLAS_PROPRIETARIO_EMAIL`/`_SENHA`,
@@ -368,8 +369,11 @@ registrados a partir de uma execução verificável.
   (registro de outro dono responde 404 como inexistente nos três níveis);
   concursos, disciplinas e tópicos também isolam por proprietário nos três
   níveis (pai de outro dono responde o mesmo 400 genérico de pai inválido).
-  Mesmo com todos os agregados isolados, nenhum segundo usuário é liberado
-  antes da varredura final (E3.6) e do rate limiting no login.
+  Com a varredura final (E3.6), o isolamento por proprietário está
+  concluído; mesmo assim, nenhum segundo usuário é liberado antes do
+  rate limiting no login, o cadastro público segue desabilitado no
+  servidor e a integração de autenticação/CSRF na Web (E4) segue
+  pendente.
 - A descoberta de concursos externos depende de catálogo de terceiros e vem
   desabilitada por padrão.
 - Disponibilidades de estudo não têm edição nem exclusão; demandas não têm

@@ -27,7 +27,10 @@ Este documento descreve detalhadamente todos os endpoints HTTP implementados na 
   (`CadernoAtlas.Auth`, HttpOnly, SameSite=Lax, 7 dias deslizante),
   exceto `POST /api/auth/login` e os health checks. Sem sessão, a
   resposta é `401`. Não há cadastro público: `/register` responde
-  `404`. Operações de escrita (POST/PUT/PATCH/DELETE) exigem o
+  `404`, anônimo ou autenticado. O isolamento por proprietário está
+  concluído e testado em todos os agregados (registro de outro dono
+  responde o mesmo `404` de inexistente); o segundo usuário continua
+  bloqueado até o rate limiting no login. Operações de escrita (POST/PUT/PATCH/DELETE) exigem o
   token antiforgery de `GET /api/auth/csrf` no header
   `X-CSRF-TOKEN`, com o cookie antiforgery correspondente; sem ele,
   a resposta é `400`.
