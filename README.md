@@ -302,10 +302,12 @@ indica a fonte oficial de cada assunto. Os principais são:
 - Ainda não há login nem isolamento de dados entre usuários: a API e a Web
   funcionam sem autenticação. A base do ASP.NET Core Identity já está
   integrada (tabelas de usuário e comando administrativo de provisionamento
-  da conta proprietária) e os registros principais já têm `UsuarioId`
-  anulável com backfill para a conta proprietária, mas nenhum endpoint de
-  cadastro ou login é exposto nesta etapa e registros novos ainda nascem
-  sem proprietário.
+  da conta proprietária) e o esquema já prepara `UsuarioId` anulável nos
+  registros principais; os registros existentes permanecem sem proprietário
+  até a execução separada do backfill
+  ([docs/backfill-usuarioid.sql](docs/backfill-usuarioid.sql)), com a API
+  parada e o destino confirmado. Nenhum endpoint de cadastro ou login é
+  exposto nesta etapa e registros novos ainda nascem sem proprietário.
 - A descoberta de concursos externos depende de um catálogo de terceiros e
   vem desabilitada por padrão; sem ativação, ela responde `503` de forma
   controlada, e o restante da plataforma continua funcionando.

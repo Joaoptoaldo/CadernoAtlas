@@ -326,10 +326,12 @@ registrados a partir de uma execução verificável.
   (`CADERNOATLAS_PROPRIETARIO_EMAIL`/`_SENHA`, nome opcional em `_NOME`).
   Nenhum endpoint de cadastro ou login é exposto nesta etapa. As entidades
   raiz (demandas, sessões, disponibilidades, cadernos, concursos e origens
-  externas) têm `UsuarioId` anulável com FK para `AspNetUsers`; os dados
-  existentes são associados à conta proprietária por backfill controlado
-  fora das migrations, e registros novos ainda nascem sem proprietário até
-  o login e o isolamento serem implementados.
+  externas) têm `UsuarioId` anulável com FK para `AspNetUsers`. Isso é só
+  a preparação do esquema: os registros existentes permanecem sem
+  proprietário até a execução separada do backfill controlado
+  (`docs/backfill-usuarioid.sql`, fora das migrations, com a API parada e
+  o destino confirmado), e registros novos ainda nascem sem proprietário
+  até o login e o isolamento serem implementados.
 - A descoberta de concursos externos depende de catálogo de terceiros e vem
   desabilitada por padrão.
 - Disponibilidades de estudo não têm edição nem exclusão; demandas não têm
