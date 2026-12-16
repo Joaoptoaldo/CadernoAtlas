@@ -837,7 +837,9 @@ internal sealed class PostgreSqlWebApplicationFactory(
     {
         GarantirContaDeTeste();
         return base.CreateDefaultClient(
-            new CustomWebApplicationFactory.AutenticacaoTesteHandler());
+            new CustomWebApplicationFactory.AutenticacaoTesteHandler(
+                CustomWebApplicationFactory.EmailTeste,
+                CustomWebApplicationFactory.SenhaTeste));
     }
 
     public Guid UsuarioIdTeste { get; private set; }

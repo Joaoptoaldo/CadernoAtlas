@@ -5,6 +5,7 @@ using CadernoAtlas.Api.Data;
 using CadernoAtlas.Api.Models;
 using CadernoAtlas.Api.Services.ConcursosExternos;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace CadernoAtlas.Api.Tests;
@@ -161,6 +162,105 @@ public sealed class PropriedadeCriacaoTests
             .GetRequiredService<AppDbContext>();
         var sessao = await dbConsulta.SessoesEstudo.SingleAsync();
         Assert.Equal(factory.UsuarioIdTeste, sessao.UsuarioId);
+    }
+
+
+    [Fact]
+    public async Task Importacao_MesmaOrigemPorDoisUsuarios_AmbosImportam()
+    {
+        using var factory = new CustomWebApplicationFactory(
+            concursoProvider: new FakeConcursoProvider());
+        await factory.InicializarBancoAsync();
+        var segundoId = await CriarSegundoUsuarioAsync(factory);
+        using var clientA = factory.CreateClient();
+        using var clientB = factory.CriarClienteAutenticado(
+            SegundoEmail, SegundaSenha);
+
+        var request = new
+        {
+            nome = "Concurso Importado Dois Donos",
+            orgao = "Órgão de Teste",
+            banca = "FGV",
+            numeroEdital = "001/2026"
+        };
+
+        using var importacaoA = await clientA.PostAsJsonAsync(
+            "/api/concursos/descobertas/concurso-importar-teste/importar",
+            request);
+        Assert.Equal(HttpStatusCode.Created, importacaoA.StatusCode);
+
+        // A origem importada por A não bloqueia B: a unicidade é
+        // por usuário, na validação antecipada e no índice.
+        using var importacaoB = await clientB.PostAsJsonAsync(
+            "/api/concursos/descobertas/concurso-importar-teste/importar",
+            request);
+        Assert.Equal(HttpStatusCode.Created, importacaoB.StatusCode);
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var origens = await db.ConcursosOrigensExternas
+            .OrderBy(origem => origem.UsuarioId)
+            .ToListAsync();
+        Assert.Equal(2, origens.Count);
+        Assert.Contains(origens, o => o.UsuarioId == factory.UsuarioIdTeste);
+        Assert.Contains(origens, o => o.UsuarioId == segundoId);
+    }
+
+    [Fact]
+    public async Task Disponibilidade_SobrepostaEntreUsuarios_AmbosCadastram()
+    {
+        using var factory = new CustomWebApplicationFactory();
+        await factory.InicializarBancoAsync();
+        await CriarSegundoUsuarioAsync(factory);
+        using var clientA = factory.CreateClient();
+        using var clientB = factory.CriarClienteAutenticado(
+            SegundoEmail, SegundaSenha);
+
+        var request = new
+        {
+            data = "2026-11-10",
+            horaInicio = "09:00:00",
+            horaFim = "11:00:00"
+        };
+
+        using var cadastroA = await clientA.PostAsJsonAsync(
+            "/api/disponibilidades-estudo", request);
+        Assert.Equal(HttpStatusCode.Created, cadastroA.StatusCode);
+
+        // Mesmo intervalo, outro proprietário: não é sobreposição.
+        using var cadastroB = await clientB.PostAsJsonAsync(
+            "/api/disponibilidades-estudo", request);
+        Assert.Equal(HttpStatusCode.Created, cadastroB.StatusCode);
+
+        // Para o mesmo usuário, a sobreposição continua rejeitada.
+        using var duplicadaA = await clientA.PostAsJsonAsync(
+            "/api/disponibilidades-estudo", request);
+        Assert.Equal(HttpStatusCode.Conflict, duplicadaA.StatusCode);
+    }
+
+    private const string SegundoEmail = "segundo@cadernoatlas.local";
+    private const string SegundaSenha = "Senha-Segundo-123!";
+
+    private static async Task<Guid> CriarSegundoUsuarioAsync(
+        CustomWebApplicationFactory factory)
+    {
+        using var scope = factory.Services.CreateScope();
+        var userManager = scope.ServiceProvider
+            .GetRequiredService<UserManager<Usuario>>();
+        var resultado = await userManager.CreateAsync(
+            new Usuario
+            {
+                UserName = SegundoEmail,
+                Email = SegundoEmail,
+                EmailConfirmed = true,
+                Nome = "Segundo usuário de teste"
+            },
+            SegundaSenha);
+        Assert.True(
+            resultado.Succeeded,
+            string.Join(
+                "; ", resultado.Errors.Select(e => e.Description)));
+        return (await userManager.FindByEmailAsync(SegundoEmail))!.Id;
     }
 
     private sealed class FixedTimeProvider(DateTimeOffset instant)

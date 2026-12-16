@@ -53,11 +53,15 @@ public sealed class ConcursosImportacaoController : ControllerBase
             });
         }
 
-        // A consulta local evita uma chamada externa desnecessária para uma origem já importada.
+        var usuarioId = User.ObterUsuarioId();
+
+        // A consulta local evita uma chamada externa desnecessária para uma origem já importada
+        // por este usuário; outro usuário pode importar a mesma origem.
         // O índice único continua sendo a proteção definitiva contra requisições concorrentes.
         var origemJaImportada = await _dbContext.ConcursosOrigensExternas
             .AsNoTracking()
             .AnyAsync(origem =>
+                origem.UsuarioId == usuarioId &&
                 origem.CodigoFonte == _concursoProvider.CodigoFonte &&
                 origem.IdentificadorExterno == identificador,
                 cancellationToken);
@@ -105,7 +109,7 @@ public sealed class ConcursosImportacaoController : ControllerBase
 
         var concurso = new Concurso
         {
-            UsuarioId = User.ObterUsuarioId(),
+            UsuarioId = usuarioId,
             Nome = request.Nome.Trim(),
             Orgao = request.Orgao.Trim(),
             Banca = NormalizarOpcional(request.Banca),

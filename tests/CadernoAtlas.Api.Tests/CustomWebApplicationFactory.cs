@@ -111,7 +111,15 @@ public sealed class CustomWebApplicationFactory
     // requisições seguintes, como o navegador faria.
     public new HttpClient CreateClient()
     {
-        return base.CreateDefaultClient(new AutenticacaoTesteHandler());
+        return CriarClienteAutenticado(EmailTeste, SenhaTeste);
+    }
+
+    // Cliente autenticado como outro usuário, para cenários de
+    // acesso cruzado; a conta precisa existir no banco de teste.
+    public HttpClient CriarClienteAutenticado(string email, string senha)
+    {
+        return base.CreateDefaultClient(
+            new AutenticacaoTesteHandler(email, senha));
     }
 
     // Cliente sem autenticação, para os testes de 401.
@@ -124,7 +132,9 @@ public sealed class CustomWebApplicationFactory
         return client;
     }
 
-    internal sealed class AutenticacaoTesteHandler : DelegatingHandler
+    internal sealed class AutenticacaoTesteHandler(
+        string email,
+        string senha) : DelegatingHandler
     {
         private readonly SemaphoreSlim _loginLock = new(1, 1);
         private string? _cookieAutenticacao;
@@ -189,8 +199,8 @@ public sealed class CustomWebApplicationFactory
                 {
                     Content = JsonContent.Create(new
                     {
-                        email = CustomWebApplicationFactory.EmailTeste,
-                        senha = CustomWebApplicationFactory.SenhaTeste
+                        email,
+                        senha
                     })
                 };
                 using var respostaLogin =

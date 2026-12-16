@@ -208,9 +208,13 @@ namespace CadernoAtlas.Api.Data.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
-            // Volta à constraint global de sobreposição. Se houver
-            // sessões ativas sobrepostas de usuários diferentes, a
-            // criação falha e o Down não prossegue.
+            // Volta às regras globais antigas (constraint de
+            // sobreposição e índice único de origem). O downgrade
+            // não é garantido depois que dados multiusuário forem
+            // criados: se houver sessões ativas sobrepostas de
+            // usuários diferentes ou a mesma origem importada por
+            // dois usuários, a recriação falha e o Down não
+            // prossegue, sem apagar dados.
             migrationBuilder.Sql(
                 "LOCK TABLE \"SessoesEstudo\" IN SHARE ROW EXCLUSIVE MODE;");
 
