@@ -1122,7 +1122,7 @@ exceto os health checks, que não estão listados aqui.
 
 ## 11. Autenticação
 
-O login e a sessão usam cookie; não há cadastro público. Estas são as quatro
+O login e a sessão usam cookie; não há cadastro público. Estas são as cinco
 rotas de autenticação:
 
 ### POST /api/auth/login
@@ -1140,6 +1140,19 @@ Nenhum outro endpoint é limitado. Atrás de proxy reverso, os
 forwarded headers só são aceitos de proxies/redes confiáveis
 declarados na configuração (`Proxy`, desligado por padrão).
 
+### POST /api/auth/trocar-senha
+
+Autenticado e com token antiforgery. Troca a senha do usuário da
+sessão — o usuário vem das claims, nunca do corpo. Corpo:
+`{ "senhaAtual": "...", "senhaNova": "..." }`. Sucesso: `204`, com o
+cookie de autenticação renovado para a sessão atual continuar ativa
+após a mudança do security stamp. Senha atual incorreta, nova senha
+igual à atual ou fora da política do Identity: `400` ProblemDetails
+com a mensagem para corrigir a tentativa, sem alterar nada; sem
+sessão, `401`; sem token antiforgery, o `400` genérico das demais
+escritas. Não é recuperação: quem não conhece a senha atual não usa
+esta rota.
+
 ### POST /api/auth/logout
 
 Autenticado e com token antiforgery. Encerra a sessão: `204`.
@@ -1155,8 +1168,8 @@ Autenticado. Emite o cookie antiforgery e retorna
 `{ "token": "..." }` para o cliente guardar em memória e enviar
 em `X-CSRF-TOKEN` nas operações de escrita.
 
-Não há rota de troca ou recuperação de senha nem de cadastro. A
-troca da senha da conta proprietária é administrativa, por linha de
+Não há rota de recuperação de senha nem de cadastro. A
+troca administrativa da senha da conta proprietária continua por linha de
 comando (`--trocar-senha-proprietario=true`, validando a senha
 atual, com e-mail e senhas em variáveis de ambiente da sessão), e o
 provisionamento de um usuário autorizado também

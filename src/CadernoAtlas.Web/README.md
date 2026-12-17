@@ -48,10 +48,16 @@ A navegação tem sete seções. A seção inicial é o planejamento semanal.
   revelar se a conta existe; excesso de tentativas (`429`) exibe a espera
   aproximada do `Retry-After` quando a API a informa.
 - Com a sessão confirmada e o token antiforgery obtido, a área autenticada
-  monta e a topbar exibe nome/e-mail e o botão **Sair**. Recarregar a
-  página restaura a sessão sem novo login; um `401` em operação protegida
-  volta ao login com o aviso “Sua sessão expirou. Entre novamente.”.
-- Não há cadastro público nem recuperação de senha na Web.
+  monta e a topbar exibe nome/e-mail e os botões **Trocar senha** e
+  **Sair**. Recarregar a página restaura a sessão sem novo login; um
+  `401` em operação protegida volta ao login com o aviso “Sua sessão
+  expirou. Entre novamente.”.
+- **Trocar senha** abre um diálogo com **Senha atual**, **Nova senha** e
+  **Confirmar nova senha** (botões **Cancelar** e **Alterar senha**):
+  a confirmação é conferida na interface, as senhas são limpas após
+  falha e após sucesso, e a sessão continua ativa depois da troca.
+- Não há cadastro público nem recuperação de senha na Web: a troca
+  exige conhecer a senha atual.
 
 ### Planejamento semanal
 
@@ -193,7 +199,8 @@ sessões planejadas da semana e da distribuição por demanda.
 
 - Edição e exclusão de disponibilidades e exclusão de demandas.
 - Cadastro público, recuperação de senha e gestão de contas: o acesso é
-  só com a conta existente, pelo formulário de login.
+  só com a conta existente, pelo formulário de login, e a troca da
+  própria senha fica no botão **Trocar senha** da topbar.
 - URLs por seção: sem roteador, não há endereços próprios nem links diretos
   para cada seção; recarregar a página volta à seção inicial.
 
@@ -227,7 +234,7 @@ CadernoAtlas.Web/
     │   └── useAppController.ts
     ├── pages/            # Uma página por seção da navegação
     ├── features/         # Funcionalidades por domínio
-    │   ├── auth/           # Sessão: tipos, guarda, login e logout
+    │   ├── auth/           # Sessão: tipos, guarda, login, logout e troca de senha
     │   ├── availability/
     │   ├── contest-disciplines/
     │   ├── contest-discovery/
@@ -269,7 +276,10 @@ fixa por configuração do Vite.
   repete a escrita uma única vez; `400` de validação ou de domínio não é
   repetido. Um `401` em operação protegida avisa o callback registrado
   com `setUnauthorizedHandler` (uma vez, mesmo com requisições
-  simultâneas); `401` nas rotas de autenticação e `403` não avisam.
+  simultâneas); `401` nas rotas de autenticação e `403` não avisam,
+  exceto na troca da própria senha (`POST /api/auth/trocar-senha`),
+  que é operação da área autenticada: `401` nela avisa como sessão
+  expirada, e a senha atual incorreta responde `400`.
   A camada de sessão (`src/features/auth/useAuthSession.ts`) chama
   `fetchCsrfToken` e registra o callback na abertura: ela consulta
   `GET /api/auth/me` e só libera a área autenticada depois do token;
@@ -279,7 +289,9 @@ fixa por configuração do Vite.
   aviso de sessão expirada. O login (`POST /api/auth/login`) busca o
   `/csrf` antes de montar a área; o logout (`POST /api/auth/logout`)
   limpa sessão e token em `204` ou `401` e preserva a sessão, com aviso,
-  em falha de rede.
+  em falha de rede. A troca da própria senha
+  (`POST /api/auth/trocar-senha`) valida a senha atual no servidor,
+  renova a sessão no sucesso e não exige novo login.
 - Em desenvolvimento, `vite.config.js` configura o proxy do servidor do
   Vite: chamadas para `/api` são encaminhadas para
   `https://localhost:7130`, que é o endereço do perfil `https` da API. Os
@@ -336,9 +348,15 @@ conferido pela interface, como usuário real:
 4. Recarregue a página: a sessão é restaurada sem novo login. Faça uma
    escrita qualquer (por exemplo, cadastrar uma disponibilidade) para
    confirmar o token antiforgery.
-5. Clique em **Sair**: a Web volta à tela de login, sem aviso de sessão
-   expirada e sem montar as páginas de dados.
-6. Se o passo 3 mostrar erro de rede ou o cookie não for gravado, o
+5. Clique em **Trocar senha**, informe a senha atual incorreta e uma
+   nova senha: o diálogo mostra “A senha atual está incorreta.” e limpa
+   as senhas. Repita com a senha atual correta: “Senha alterada.”,
+   feche o diálogo e continue usando o sistema sem novo login;
+   recarregue a página e a sessão continua ativa.
+6. Clique em **Sair**: a Web volta à tela de login, sem aviso de sessão
+   expirada e sem montar as páginas de dados. Entre com a senha antiga:
+   “E-mail ou senha inválidos.”; com a nova, o acesso funciona.
+7. Se o passo 3 mostrar erro de rede ou o cookie não for gravado, o
    navegador pode não aceitar cookie `Secure` na origem HTTP de
    `localhost`; nesse caso, servir também a Web em HTTPS é a alternativa
    a avaliar, em vez de enfraquecer o cookie.
