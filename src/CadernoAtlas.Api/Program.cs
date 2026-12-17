@@ -25,29 +25,36 @@ if (string.Equals(
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Modos administrativos da conta proprietária: montam só banco e
-// Identity, sem as validações de planejamento/HMAC e sem subir o
-// servidor. Uso:
+// Modos administrativos: montam só banco e Identity, sem as
+// validações de planejamento/HMAC e sem subir o servidor. Uso:
 //   dotnet run --project .\src\CadernoAtlas.Api -- --provisionar-proprietario=true
 //   dotnet run --project .\src\CadernoAtlas.Api -- --trocar-senha-proprietario=true
+//   dotnet run --project .\src\CadernoAtlas.Api -- --provisionar-usuario=true
 var provisionarProprietario =
     builder.Configuration.GetValue<bool>("provisionar-proprietario");
 var trocarSenhaProprietario =
     builder.Configuration.GetValue<bool>("trocar-senha-proprietario");
+var provisionarUsuario =
+    builder.Configuration.GetValue<bool>("provisionar-usuario");
 
-// Mutuamente exclusivos: com ambos ativos, falha antes de acessar
-// o banco.
-if (TrocaSenhaProprietario.ModosConflitam(
-        provisionarProprietario, trocarSenhaProprietario))
+// Mutuamente exclusivos: com mais de um ativo, falha antes de
+// acessar o banco.
+if (ProvisionamentoUsuario.ModosConflitam(
+        provisionarProprietario,
+        trocarSenhaProprietario,
+        provisionarUsuario))
 {
     Console.Error.WriteLine(
         "Use apenas um modo administrativo por vez: "
-        + "--provisionar-proprietario ou --trocar-senha-proprietario.");
+        + "--provisionar-proprietario, "
+        + "--trocar-senha-proprietario ou --provisionar-usuario.");
     Environment.ExitCode = 1;
     return;
 }
 
-if (provisionarProprietario || trocarSenhaProprietario)
+if (provisionarProprietario
+    || trocarSenhaProprietario
+    || provisionarUsuario)
 {
     var connectionStringAdministrativo =
         builder.Configuration.GetConnectionString("DefaultConnection");
@@ -72,8 +79,11 @@ if (provisionarProprietario || trocarSenhaProprietario)
     Environment.ExitCode = provisionarProprietario
         ? await ProvisionamentoProprietario.ExecutarAsync(
             appAdministrativo.Services)
-        : await TrocaSenhaProprietario.ExecutarAsync(
-            appAdministrativo.Services);
+        : trocarSenhaProprietario
+            ? await TrocaSenhaProprietario.ExecutarAsync(
+                appAdministrativo.Services)
+            : await ProvisionamentoUsuario.ExecutarAsync(
+                appAdministrativo.Services);
     return;
 }
 
