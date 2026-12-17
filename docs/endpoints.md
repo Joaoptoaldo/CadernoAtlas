@@ -30,7 +30,8 @@ Este documento descreve detalhadamente todos os endpoints HTTP implementados na 
   `404`, anônimo ou autenticado. O isolamento por proprietário está
   concluído e testado em todos os agregados (registro de outro dono
   responde o mesmo `404` de inexistente); o segundo usuário continua
-  bloqueado até o rate limiting no login. Operações de escrita (POST/PUT/PATCH/DELETE) exigem o
+  bloqueado até a rotação da credencial comprometida e a conclusão
+  do E4, mesmo com o rate limiting no login entregue. Operações de escrita (POST/PUT/PATCH/DELETE) exigem o
   token antiforgery de `GET /api/auth/csrf` no header
   `X-CSRF-TOKEN`, com o cookie antiforgery correspondente; sem ele,
   a resposta é `400`.
@@ -1127,7 +1128,14 @@ Anônimo e sem token antiforgery. Corpo: `{ "email": "...", "senha": "..." }`.
 Sucesso: `200` com `{ id, email, nome }` e cookie de autenticação
 persistente. Falha — e-mail inexistente, senha incorreta ou conta
 bloqueada após 5 tentativas (bloqueio de 5 minutos) — retorna o
-mesmo `401` genérico, sem revelar se a conta existe.
+mesmo `401` genérico, sem revelar se a conta existe. O login é
+limitado por IP de origem: 10 tentativas a cada 5 minutos (janela
+deslizante, sem fila); acima disso, `429` ProblemDetails
+(`application/problem+json`) com header `Retry-After` em segundos,
+sem mencionar conta alguma e sem alimentar o bloqueio por conta.
+Nenhum outro endpoint é limitado. Atrás de proxy reverso, os
+forwarded headers só são aceitos de proxies/redes confiáveis
+declarados na configuração (`Proxy`, desligado por padrão).
 
 ### POST /api/auth/logout
 

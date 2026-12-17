@@ -24,15 +24,32 @@ public sealed class CustomWebApplicationFactory
 {
     private readonly TimeProvider? _timeProvider;
     private readonly IConcursoProvider? _concursoProvider;
+    private readonly int? _limiteLogin;
+    private readonly bool _forwardedHeaders;
+    private readonly string? _proxyConhecido;
+    private readonly string? _caminhoBanco;
 
+    // limiteLogin alto por padrão para o login real das
+    // factories não estourar a cota; null usa o valor de
+    // produção do appsettings, e os testes do limitador pedem
+    // um limite pequeno explicitamente. caminhoBanco permite
+    // dois hosts sobre o mesmo SQLite em arquivo.
     public CustomWebApplicationFactory(
         TimeProvider? timeProvider = null,
         bool bancoDisponivel = true,
-        IConcursoProvider? concursoProvider = null)
+        IConcursoProvider? concursoProvider = null,
+        int? limiteLogin = 1000,
+        bool forwardedHeaders = false,
+        string? proxyConhecido = null,
+        string? caminhoBanco = null)
     {
         _timeProvider = timeProvider;
         BancoDisponivel = bancoDisponivel;
         _concursoProvider = concursoProvider;
+        _limiteLogin = limiteLogin;
+        _forwardedHeaders = forwardedHeaders;
+        _proxyConhecido = proxyConhecido;
+        _caminhoBanco = caminhoBanco;
     }
 
     private bool BancoDisponivel { get; }
@@ -320,6 +337,24 @@ public sealed class CustomWebApplicationFactory
         builder.UseSetting("Database:Password", "test");
         builder.UseSetting("FusoHorario", "America/Sao_Paulo");
 
+        if (_limiteLogin is not null)
+        {
+            builder.UseSetting(
+                "RateLimiting:Login:PermitLimit",
+                _limiteLogin.Value.ToString());
+        }
+
+        if (_forwardedHeaders)
+        {
+            builder.UseSetting(
+                "Proxy:ForwardedHeadersEnabled", "true");
+            if (_proxyConhecido is not null)
+            {
+                builder.UseSetting(
+                    "Proxy:KnownProxies:0", _proxyConhecido);
+            }
+        }
+
 
         builder.ConfigureServices(services =>
         {
@@ -346,7 +381,9 @@ public sealed class CustomWebApplicationFactory
                 }
 
                 var connection = new SqliteConnection(
-                    "Data Source=:memory:");
+                    _caminhoBanco is null
+                        ? "Data Source=:memory:"
+                        : $"Data Source={_caminhoBanco}");
 
                 connection.Open();
 
