@@ -162,6 +162,22 @@ public sealed class AuthTests
             "Cookie", $"{cookieAuth}; {cookieCsrf}");
         using var respostaSem = await client.SendAsync(semToken);
         Assert.Equal(HttpStatusCode.BadRequest, respostaSem.StatusCode);
+        
+        // O 400 do antiforgery é o ProblemDetails genérico do
+        // framework: título "Bad Request", sem detail e sem
+        // errors. É essa forma exata — e não apenas a ausência de
+        // errors — que permite ao cliente Web renovar o token e
+        // repetir a escrita uma vez, sem confundir com um 400 de
+        // validação ou de domínio, que sempre trazem errors ou
+        // detail próprios.
+        var corpoSem = await respostaSem.Content
+            .ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(
+            "Bad Request",
+            corpoSem.GetProperty("title").GetString());
+        Assert.Equal(400, corpoSem.GetProperty("status").GetInt32());
+        Assert.False(corpoSem.TryGetProperty("detail", out var detalhe));
+        Assert.False(corpoSem.TryGetProperty("errors", out var erros));
 
         using var comToken = new HttpRequestMessage(
             HttpMethod.Post, "/api/cadernos")

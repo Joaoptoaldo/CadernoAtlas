@@ -21,7 +21,7 @@ it('apiClient: Accept/signal, validação, fallback sem JSON', async () => {
   vi.stubGlobal('fetch', fetchMock)
   const { signal } = new AbortController()
   await clientGet('/api/teste', signal)
-  cw(fetchMock, '/api/teste', { method: 'GET', headers: { Accept: 'application/json' }, signal })
+  cw(fetchMock, '/api/teste', { method: 'GET', headers: { Accept: 'application/json' }, credentials: 'same-origin', signal })
   await expect(clientPost('/api/teste', { titulo: '' })).rejects
     .toMatchObject({ name: 'HttpError', status: 400, message: 'O título é obrigatório.' })
   expect(fetchMock.mock.calls[1][1]).toMatchObject({ method: 'POST', body: JSON.stringify({ titulo: '' }) })
