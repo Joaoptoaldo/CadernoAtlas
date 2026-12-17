@@ -44,7 +44,7 @@ describe('Demandas', () => {
   })
   it('PUT 400 preserva campos, sem reconciliação', async () => {
     const detail = 'Conclua ou resolva todas as tarefas antes de concluir a demanda.'
-    const f = mountApp({ updateResponse: { status: 400, data: { detail } } })
+    const f = await mountApp({ updateResponse: { status: 400, data: { detail } } })
     await editTitleAndSave('Título preservado', '2'); await expectAlert(detail)
     expect(label('Título')).toHaveValue('Título preservado'); expect(label('Situação da demanda')).toHaveValue('2')
     noReconcile(); expect(f.getDemandPutRequests()).toBe(1)

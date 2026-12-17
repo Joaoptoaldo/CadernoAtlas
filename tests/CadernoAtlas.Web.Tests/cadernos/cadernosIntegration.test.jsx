@@ -27,7 +27,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks() }); fun
     }; return json({ title: 'Rota não configurada.' }, 404)
   }); vi.stubGlobal('fetch', fetchMock); return { counts }
 } async function openCadernos() {
-  renderApp(); click('Cadernos de estudo'); await screen.findByRole('heading', { name: 'Cadernos cadastrados' })
+  renderApp(); await screen.findByRole('button', { name: 'Cadernos de estudo' }); click('Cadernos de estudo'); await screen.findByRole('heading', { name: 'Cadernos cadastrados' })
 }
 // Intercepta a 1ª chamada do método com falha de rede (resultado incerto).
 const failFirst = (method, applyFirst) => {

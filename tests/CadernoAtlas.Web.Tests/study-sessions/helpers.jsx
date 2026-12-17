@@ -21,7 +21,8 @@ export function setup(options = {}, seed) {
 }
 const scoped = (scope) => (scope ? within(scope) : screen)
 export const btn = (name, scope) => scoped(scope).getByRole('button', { name })
-export const clickBtn = (user, name, scope) => user.click(btn(name, scope))
+export const clickBtn = async (user, name, scope) =>
+  user.click(await scoped(scope).findByRole('button', { name }))
 export const queryBtn = (name, scope) => scoped(scope).queryByRole('button', { name })
 export const card = (title) => screen.getByText(title).closest('article')
 export const stored = (key) => JSON.parse(sessionStorage.getItem(key) ?? '[]')

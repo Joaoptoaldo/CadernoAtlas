@@ -63,6 +63,8 @@ export function setupFetch({
   studySessionReconciliationDetails: reconcileDetails = {},
   studySessionDetailsQueues: detailsQueues = {}, studySessionListQueue: sessListQueue = [],
   studySessionTransitionGate: transitionGate,
+  authMeResponse = { status: 200, data: { id: 'usuario-teste', email: 'teste@exemplo.com', nome: 'Usuário Teste' } },
+  authCsrfResponse = { status: 200, data: { token: 'token-teste' } },
 } = {}) {
   const server = { prioritized: [demandFixture], availability, sessions: studySessions,
     allDemands: [demand(1, 'Demanda gerenciada ativa',
@@ -87,6 +89,8 @@ export function setupFetch({
   const nextSessionId = () => Math.max(0, ...server.sessions.map((s) => s.id)) + 1; const fetchMock = vi.fn(async (input, init = {}) => {
     const path = String(input); const method = init.method ?? 'GET'; const body = () => JSON.parse(init.body)
     const rota = (m, p) => method === m && path === p
+    if (rota('GET', '/api/auth/me')) return respond(authMeResponse)
+    if (rota('GET', '/api/auth/csrf')) return respond(authCsrfResponse)
     const prefixo = (p, m) => path.startsWith(p) && (!m || method === m)
     if (rota('GET', '/api/demandas-academicas')) {
       counts.allDemand++
