@@ -216,13 +216,16 @@ Na raiz do repositório:
 
 ```powershell
 dotnet build .\CadernoAtlas.slnx
-dotnet run --project .\src\CadernoAtlas.Api
+dotnet run --project .\src\CadernoAtlas.Api --launch-profile https
 ```
 
-Sem `--launch-profile`, o comando usa o perfil `http`, e a API responde em
-`http://localhost:5233`. Existe também o perfil `https`
-(`https://localhost:7130`); ele é opcional para o desenvolvimento da Web,
-cujo proxy aponta para a porta 5233.
+O perfil `https` responde em `https://localhost:7130` (e também em
+`http://localhost:5233`) e é o perfil do desenvolvimento da Web: os cookies
+de sessão e antiforgery são `Secure` e a API redireciona HTTP para HTTPS,
+então o proxy do Vite aponta para a porta 7130. Sem `--launch-profile`, o
+comando usa o perfil `http` (`http://localhost:5233`), que não fecha o login
+pela Web. Se o certificado de desenvolvimento ainda não for confiável na
+máquina, execute uma vez `dotnet dev-certs https --trust`.
 
 Verificações rápidas, com a API em execução:
 
@@ -243,7 +246,8 @@ npm run dev
 
 Abra o endereço exibido pelo Vite no terminal. As chamadas da interface usam
 caminhos relativos `/api/...`, e o servidor de desenvolvimento do Vite faz
-proxy para `http://localhost:5233`; se a API não estiver iniciada, as telas
+proxy para `https://localhost:7130`; se a API não estiver iniciada no perfil
+`https`, as telas
 não conseguem carregar nem salvar dados. Detalhes de comandos, organização e
 testes do frontend estão no [guia da Web](src/CadernoAtlas.Web/README.md).
 
