@@ -259,8 +259,15 @@ fixa por configuração do Vite.
   próximas entregas do E4. Sem sessão válida, a API responde `401`.
 - Em desenvolvimento, `vite.config.js` configura o proxy do servidor do
   Vite: chamadas para `/api` são encaminhadas para
-  `http://localhost:5233`, que é o endereço do perfil `http` da API.
-- Por isso, **o backend precisa estar iniciado** (perfil `http`, porta 5233)
+  `https://localhost:7130`, que é o endereço do perfil `https` da API. Os
+  cookies de sessão e antiforgery são `Secure` e a API redireciona HTTP
+  para HTTPS, então o perfil `http` não fecha o login pela Web. A opção
+  `secure: false` do proxy aceita o certificado de desenvolvimento do
+  ASP.NET Core, que o Node não reconhece como confiável; ela existe
+  somente no bloco `server` do `vite.config.js`, ou seja, só no servidor
+  de desenvolvimento — não entra no build de produção nem no
+  `npm run preview`.
+- Por isso, **o backend precisa estar iniciado** (perfil `https`, porta 7130)
   antes de usar a interface em desenvolvimento; sem ele, as telas não
   carregam nem salvam dados. A configuração e a execução da API estão no
   [guia da API](../CadernoAtlas.Api/README.md).
@@ -272,8 +279,11 @@ fixa por configuração do Vite.
 
 ## Como executar
 
-Pré-requisitos: Node.js e npm (o CI usa Node.js 24.x) e a API em execução em
-`http://localhost:5233`.
+Pré-requisitos: Node.js e npm (o CI usa Node.js 24.x) e a API em execução no
+perfil `https`, em `https://localhost:7130`
+(`dotnet run --project .\src\CadernoAtlas.Api --launch-profile https`, na
+raiz do repositório). Se o certificado de desenvolvimento ainda não for
+confiável na máquina, execute uma vez `dotnet dev-certs https --trust`.
 
 Em `src/CadernoAtlas.Web`:
 
@@ -284,6 +294,38 @@ npm run dev
 
 Abra o endereço exibido pelo Vite no terminal. `npm ci` faz a instalação
 limpa a partir do `package-lock.json`, da mesma forma que o CI.
+
+### Validação manual do proxy HTTPS (navegador real)
+
+Enquanto a tela de login não existe (E4.2/E4.3), o cookie `Secure` pelo
+proxy é conferido assim, com a API no perfil `https` e a Web em
+`npm run dev`:
+
+1. Abra o endereço do Vite no navegador e abra as ferramentas de
+   desenvolvedor (aba Rede). As chamadas `/api/...` devem responder `401`
+   (sem sessão), não erro de rede nem redirecionamento para HTTPS.
+2. No console do navegador, na origem da Web, execute o login com as suas
+   credenciais (não cole a senha em nenhum outro lugar):
+
+   ```js
+   await fetch('/api/auth/login', {
+     method: 'POST',
+     credentials: 'same-origin',
+     headers: { 'Content-Type': 'application/json' },
+     body: JSON.stringify({ email: 'seu-email', senha: 'sua-senha' }),
+   })
+   ```
+
+   A resposta esperada é `200`.
+3. Em Aplicativo > Cookies, confira os cookies `CadernoAtlas.Auth` e
+   `CadernoAtlas.Antiforgery` na origem da Web, marcados `Secure` e
+   `HttpOnly`.
+4. Recarregue a página: as chamadas `/api/...` passam a responder `200` e
+   os dados carregam, sem novo login.
+5. Se o passo 1 mostrar erro de rede ou o cookie não for gravado, o
+   navegador pode não aceitar cookie `Secure` na origem HTTP de
+   `localhost`; nesse caso, servir também a Web em HTTPS é a alternativa
+   a avaliar, em vez de enfraquecer o cookie.
 
 ## Comandos
 

@@ -257,9 +257,12 @@ Para usar o perfil HTTPS:
 dotnet run --project .\src\CadernoAtlas.Api --launch-profile https
 ```
 
-O desenvolvimento da Web usa o perfil `http`: o proxy do Vite aponta para
-`http://localhost:5233`. Fora do ambiente `Testing`, a API redireciona HTTP
-para HTTPS quando um endereço HTTPS está configurado.
+O desenvolvimento da Web usa o perfil `https`: o proxy do Vite aponta para
+`https://localhost:7130`, porque os cookies de sessão e antiforgery são
+`Secure`. Fora do ambiente `Testing`, a API redireciona HTTP para HTTPS
+quando um endereço HTTPS está configurado; pelo perfil `http`, o login pela
+Web não fecha. Se o certificado de desenvolvimento ainda não for confiável
+na máquina, execute uma vez `dotnet dev-certs https --trust`.
 
 ## Health checks e diagnóstico
 
