@@ -26,17 +26,19 @@ public sealed class CustomWebApplicationFactory
     private readonly TimeProvider? _timeProvider;
     private readonly IConcursoProvider? _concursoProvider;
     private readonly int? _limiteLogin;
+    private readonly int? _limiteTrocarSenha;
     private readonly bool _forwardedHeaders;
     private readonly string? _proxyConhecido;
     private readonly string? _caminhoBanco;
     private readonly PasswordHasherContador? _contadorHash;
     private readonly bool _exigirEmailConfirmado;
 
-    // limiteLogin alto por padrão para o login real das
-    // factories não estourar a cota; null usa o valor de
-    // produção do appsettings, e os testes do limitador pedem
-    // um limite pequeno explicitamente. caminhoBanco permite
-    // dois hosts sobre o mesmo SQLite em arquivo.
+    // Limites altos por padrão para o login e a troca de senha
+    // reais das factories não estourarem as cotas; null usa o
+    // valor de produção do appsettings, e os testes dos
+    // limitadores pedem limites pequenos explicitamente.
+    // caminhoBanco permite dois hosts sobre o mesmo SQLite em
+    // arquivo.
     public CustomWebApplicationFactory(
         TimeProvider? timeProvider = null,
         bool bancoDisponivel = true,
@@ -46,12 +48,14 @@ public sealed class CustomWebApplicationFactory
         string? proxyConhecido = null,
         string? caminhoBanco = null,
         PasswordHasherContador? contadorHash = null,
-        bool exigirEmailConfirmado = false)
+        bool exigirEmailConfirmado = false,
+        int? limiteTrocarSenha = 1000)
     {
         _timeProvider = timeProvider;
         BancoDisponivel = bancoDisponivel;
         _concursoProvider = concursoProvider;
         _limiteLogin = limiteLogin;
+        _limiteTrocarSenha = limiteTrocarSenha;
         _forwardedHeaders = forwardedHeaders;
         _proxyConhecido = proxyConhecido;
         _caminhoBanco = caminhoBanco;
@@ -349,6 +353,13 @@ public sealed class CustomWebApplicationFactory
             builder.UseSetting(
                 "RateLimiting:Login:PermitLimit",
                 _limiteLogin.Value.ToString());
+        }
+
+        if (_limiteTrocarSenha is not null)
+        {
+            builder.UseSetting(
+                "RateLimiting:TrocarSenha:PermitLimit",
+                _limiteTrocarSenha.Value.ToString());
         }
 
         if (_forwardedHeaders)
