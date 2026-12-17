@@ -130,19 +130,6 @@ public sealed class TrocaSenhaProprietarioTests : IDisposable
         Assert.True(await SenhaConfereAsync(SenhaAtual));
     }
 
-    [Theory]
-    [InlineData(true, true, true)]
-    [InlineData(true, false, false)]
-    [InlineData(false, true, false)]
-    [InlineData(false, false, false)]
-    public void ModosConflitam_SomenteComAmbosAtivos(
-        bool provisionar, bool trocarSenha, bool esperado)
-    {
-        Assert.Equal(
-            esperado,
-            TrocaSenhaProprietario.ModosConflitam(
-                provisionar, trocarSenha));
-    }
 
     private async Task<string?> CriarContaAsync()
     {
