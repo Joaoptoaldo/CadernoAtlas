@@ -309,8 +309,10 @@ indica a fonte oficial de cada assunto. Os principais são:
   nesta etapa, só a conta proprietária acessa). O isolamento de dados
   entre usuários está concluído e testado em todos os agregados
   (E3, com varredura final de fechamento), mas o segundo usuário
-  continua bloqueado até o rate limiting no login, e ainda
-  não há tela de login ou
+  continua bloqueado até a rotação da credencial comprometida e a
+  conclusão do E4; o rate limiting no login já está entregue
+  (10 tentativas por IP a cada 5 minutos, `429` com `Retry-After`),
+  e ainda não há tela de login ou
   integração de CSRF na Web (E4 pendente).
   As chamadas atuais da Web a endpoints protegidos recebem `401`. A
   propriedade está fechada no banco: `UsuarioId` é obrigatório nas
@@ -323,8 +325,10 @@ indica a fonte oficial de cada assunto. Os principais são:
   anotações também isolam por proprietário, e concursos, disciplinas e
   tópicos também. Com a varredura final (E3.6), o isolamento por
   proprietário está concluído; mesmo assim, nenhum segundo usuário é
-  liberado antes do rate limiting no login, e o cadastro público segue
-  desabilitado no servidor (`/register` responde `404`).
+  liberado antes da rotação da credencial comprometida e da
+  conclusão do E4, mesmo com o rate limiting no login entregue, e o
+  cadastro público segue desabilitado no servidor (`/register`
+  responde `404`).
 - A descoberta de concursos externos depende de um catálogo de terceiros e
   vem desabilitada por padrão; sem ativação, ela responde `503` de forma
   controlada, e o restante da plataforma continua funcionando.

@@ -43,7 +43,7 @@ CadernoAtlas.Api/
 │   ├── TarefasDemanda/
 │   └── TopicosEdital/
 ├── Controllers/          # Endpoints HTTP, validação e coordenação
-├── Extensions/           # Extensões (ex.: Guid do usuário autenticado)
+├── Extensions/           # Extensões (Guid do usuário, rate limiting do login)
 ├── Interfaces/           # Interfaces dos serviços de aplicação
 ├── Data/
 │   ├── AppDbContext.cs   # Mapeamentos e restrições do EF Core
@@ -346,8 +346,12 @@ registrados a partir de uma execução verificável.
   público (`/register` responde 404) nem recuperação automática de
   senha nesta etapa; o isolamento de dados entre usuários está
   concluído e testado em todos os agregados (E3, com varredura final
-  de fechamento), mas o segundo usuário continua bloqueado até o
-  rate limiting no login, e a conta
+  de fechamento) e o login tem rate limiting por IP (10 tentativas
+  a cada 5 minutos, janela deslizante, `429` ProblemDetails com
+  `Retry-After`; contadores em memória por instância e cota
+  compartilhada atrás do mesmo NAT são limitações conhecidas), mas
+  o segundo usuário continua bloqueado até a rotação da credencial
+  comprometida e a conclusão do E4, e a conta
   proprietária é provisionada administrativamente com
   `--provisionar-proprietario=true`, com e-mail e senha em variáveis
   de ambiente da sessão (`CADERNOATLAS_PROPRIETARIO_EMAIL`/`_SENHA`,
@@ -370,10 +374,16 @@ registrados a partir de uma execução verificável.
   concursos, disciplinas e tópicos também isolam por proprietário nos três
   níveis (pai de outro dono responde o mesmo 400 genérico de pai inválido).
   Com a varredura final (E3.6), o isolamento por proprietário está
-  concluído; mesmo assim, nenhum segundo usuário é liberado antes do
-  rate limiting no login, o cadastro público segue desabilitado no
-  servidor e a integração de autenticação/CSRF na Web (E4) segue
-  pendente.
+  concluído e o login é limitado por IP; mesmo assim, nenhum
+  segundo usuário é liberado antes da rotação da credencial
+  comprometida e da conclusão do E4, o cadastro público segue
+  desabilitado no servidor e a integração de autenticação/CSRF na
+  Web (E4) segue pendente. Forwarded headers são desligados por
+  padrão (`Proxy:ForwardedHeadersEnabled`); atrás de proxy reverso,
+  o ambiente declara os proxies/redes confiáveis
+  (`Proxy:KnownProxies`/`KnownNetworks`) — ligado sem declaração, a
+  API não sobe, e `X-Forwarded-For` de origem não confiável é
+  ignorado.
 - A descoberta de concursos externos depende de catálogo de terceiros e vem
   desabilitada por padrão.
 - Disponibilidades de estudo não têm edição nem exclusão; demandas não têm
