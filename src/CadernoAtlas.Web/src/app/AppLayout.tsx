@@ -2,10 +2,16 @@ import './AppLayout.css'
 import { useEffect, useRef, type ReactNode } from 'react'
 import Navigation from './navigation/Navigation'
 import { navigationItems, type NavigationSection } from './navigation/navigationItems'
+import type { Usuario } from '../features/auth/authTypes'
+import StatusMessage from '../components/ui/StatusMessage'
 
 interface AppLayoutProps {
   activeSection: NavigationSection
   onNavigate: (section: NavigationSection) => void
+  usuario: Usuario
+  onSair: () => void
+  saindo: boolean
+  erroSair: boolean
   children: ReactNode
 }
 
@@ -19,7 +25,7 @@ const breadcrumbBySection: Record<NavigationSection, ReactNode> = {
   'study-notebooks': <>Cadernos de estudo <span aria-hidden="true">/</span> Gestão</>,
 }
 
-export default function AppLayout({ activeSection, onNavigate, children }: AppLayoutProps) {
+export default function AppLayout({ activeSection, onNavigate, usuario, onSair, saindo, erroSair, children }: AppLayoutProps) {
   const mainRef = useRef<HTMLElement>(null)
   const firstRender = useRef(true)
 
@@ -35,5 +41,42 @@ export default function AppLayout({ activeSection, onNavigate, children }: AppLa
     mainRef.current?.focus()
   }, [activeSection])
 
-  return <div className="app-shell"><a className="skip-link" href="#planejamento">Pular para o conteúdo</a><Navigation activeSection={activeSection} onNavigate={onNavigate} /><main ref={mainRef} className="main-area" id="planejamento" tabIndex={-1}><header className="topbar"><span className="app-breadcrumb">{breadcrumbBySection[activeSection]}</span><div className="topbar-status"><span className="status-dot" aria-hidden="true" /> Dados da API</div></header><div className="page-content">{children}</div></main></div>
+  const identificacao = usuario.nome?.trim()
+    ? `${usuario.nome} · ${usuario.email}`
+    : usuario.email
+
+  return (
+    <div className="app-shell">
+      <a className="skip-link" href="#planejamento">Pular para o conteúdo</a>
+      <Navigation activeSection={activeSection} onNavigate={onNavigate} />
+      <main ref={mainRef} className="main-area" id="planejamento" tabIndex={-1}>
+        <header className="topbar">
+          <span className="app-breadcrumb">{breadcrumbBySection[activeSection]}</span>
+          <div className="topbar-actions">
+            <div className="topbar-status">
+              <span className="status-dot" aria-hidden="true" /> Dados da API
+            </div>
+            <span className="topbar-usuario">{identificacao}</span>
+            <button
+              type="button"
+              className="button button-secondary topbar-sair"
+              onClick={onSair}
+              disabled={saindo}
+            >
+              {saindo ? 'Saindo...' : 'Sair'}
+            </button>
+          </div>
+        </header>
+        <div className="page-content">
+          {erroSair && (
+            <StatusMessage
+              title="Não foi possível sair."
+              description="A sua sessão foi mantida. Confira a conexão com a API e tente novamente."
+            />
+          )}
+          {children}
+        </div>
+      </main>
+    </div>
+  )
 }

@@ -1,0 +1,59 @@
+/* Tela de login (E4.3): cartão centrado na moldura de sessão. */
+
+.main-area:has(.login-card) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: 0;
+}
+
+.main-area:has(.login-card) .page-content {
+  width: min(448px, 100%);
+  padding: 24px 14px;
+}
+
+.main-area:has(.login-card) .page-content h1 {
+  text-align: center;
+}
+
+.login-card {
+  width: min(420px, 100%);
+  margin: 24px auto 0;
+  padding: 28px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  box-shadow: 0 8px 24px rgba(24, 59, 58, .08);
+}
+
+.login-card h2 {
+  margin: 0 0 6px;
+  color: var(--green-deep);
+  font-size: 22px;
+}
+
+.login-intro {
+  margin: 0 0 18px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.login-card .status-message {
+  margin-bottom: 16px;
+}
+
+.login-form {
+  display: grid;
+  gap: 14px;
+}
+
+.login-submit {
+  width: 100%;
+  margin-top: 4px;
+}
+
+@media (max-width: 620px) {
+  .login-card {
+    padding: 20px;
+  }
+}
