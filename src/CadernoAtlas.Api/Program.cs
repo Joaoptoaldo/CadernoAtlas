@@ -262,9 +262,10 @@ builder.Services.AddAntiforgery(options =>
 // Problem Details para padronização de respostas de erro (RFC 7807).
 builder.Services.AddProblemDetails();
 
-// Rate limiting por IP no login (D-E3-3): política única,
-// recurso nativo, configuração validada com falha rápida.
-// Forwarded headers são opt-in com proxies declarados.
+// Rate limiting nativo: login por IP (D-E3-3) e troca da
+// própria senha por usuário autenticado e IP, com configuração
+// validada e falha rápida. Forwarded headers são opt-in com
+// proxies declarados.
 builder.Services.AdicionarRateLimitingLogin(builder.Configuration);
 builder.Services.ConfigurarForwardedHeaders(builder.Configuration);
 
@@ -322,8 +323,11 @@ if (app.Environment.IsDevelopment())
 
 // Ordem explícita: forwarded headers (se ligados) corrigem IP
 // e esquema antes de tudo; roteamento antes do limitador para
-// a política de endpoint ser enxergada; limite antes da
-// autenticação, protegendo a verificação de credencial.
+// a política de endpoint ser enxergada; autenticação antes do
+// limitador para a partição da troca de senha enxergar as
+// claims. O limitador continua antes da autorização e dos
+// controllers, portanto antes de qualquer verificação de
+// credencial no login ou na troca de senha.
 if (RateLimitingLoginExtensions.ForwardedHeadersHabilitado(
         app.Configuration))
 {
@@ -336,8 +340,8 @@ if (!app.Environment.IsEnvironment("Testing"))
 }
 
 app.UseRouting();
-app.UseRateLimiter();
 app.UseAuthentication();
+app.UseRateLimiter();
 app.UseAuthorization();
 
 var healthCheckResponseWriter = async (
