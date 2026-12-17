@@ -951,6 +951,8 @@ internal sealed class PostgreSqlWebApplicationFactory(
             "ConnectionStrings:DefaultConnection",
             connectionString);
         builder.UseSetting("FusoHorario", "America/Sao_Paulo");
+        // Login real da factory não pode estourar a cota.
+        builder.UseSetting("RateLimiting:Login:PermitLimit", "1000");
 
         builder.ConfigureServices(services =>
         {

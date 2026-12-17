@@ -4,6 +4,8 @@ using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using CadernoAtlas.Api.Extensions;
 
 namespace CadernoAtlas.Api.Controllers;
 
@@ -33,6 +35,10 @@ public sealed class AuthController : ControllerBase
     // ainda não existe sessão nem cookie para proteger.
     [AllowAnonymous]
     [IgnoreAntiforgeryToken]
+    [EnableRateLimiting(RateLimitingLoginExtensions.PoliticaLogin)]
+    [ProducesResponseType(typeof(UsuarioResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     [HttpPost("login")]
     public async Task<ActionResult<UsuarioResponse>> Login(
         LoginRequest request,

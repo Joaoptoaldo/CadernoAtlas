@@ -1,3 +1,4 @@
+using CadernoAtlas.Api.Extensions;
 using CadernoAtlas.Api.Models;
 using CadernoAtlas.Api.Services.ConcursosExternos;
 using CadernoAtlas.Api.Data;
@@ -191,6 +192,12 @@ builder.Services.AddAntiforgery(options =>
 // Problem Details para padronização de respostas de erro (RFC 7807).
 builder.Services.AddProblemDetails();
 
+// Rate limiting por IP no login (D-E3-3): política única,
+// recurso nativo, configuração validada com falha rápida.
+// Forwarded headers são opt-in com proxies declarados.
+builder.Services.AdicionarRateLimitingLogin(builder.Configuration);
+builder.Services.ConfigurarForwardedHeaders(builder.Configuration);
+
 // Health Checks.
 // - Liveness: verifica se o processo responde (sem dependências externas).
 // - Readiness: verifica se a aplicação está pronta, incluindo a disponibilidade
@@ -243,11 +250,23 @@ if (app.Environment.IsDevelopment())
 }
 
 
+// Ordem explícita: forwarded headers (se ligados) corrigem IP
+// e esquema antes de tudo; roteamento antes do limitador para
+// a política de endpoint ser enxergada; limite antes da
+// autenticação, protegendo a verificação de credencial.
+if (RateLimitingLoginExtensions.ForwardedHeadersHabilitado(
+        app.Configuration))
+{
+    app.UseForwardedHeaders();
+}
+
 if (!app.Environment.IsEnvironment("Testing"))
 {
     app.UseHttpsRedirection();
 }
 
+app.UseRouting();
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
