@@ -362,7 +362,15 @@ registrados a partir de uma execução verificável.
   proprietária é provisionada administrativamente com
   `--provisionar-proprietario=true`, com e-mail e senha em variáveis
   de ambiente da sessão (`CADERNOATLAS_PROPRIETARIO_EMAIL`/`_SENHA`,
-  nome opcional em `_NOME`). As entidades raiz têm `UsuarioId`
+  nome opcional em `_NOME`), e a senha dela pode ser trocada pelo
+  modo administrativo `--trocar-senha-proprietario=true` (mutuamente
+  exclusivo com o provisionamento), validando a senha atual e
+  lendo e-mail, senha atual e senha nova de variáveis da sessão
+  (`_EMAIL`, `_SENHA_ATUAL`, `_SENHA_NOVA`), nunca de argumentos ou
+  logs. A troca atualiza o security stamp; cookies emitidos antes
+  podem sobreviver até a próxima revalidação (intervalo padrão de
+  30 minutos), e apagar a cópia local do cookie não revoga cópias
+  existentes em outros lugares. As entidades raiz têm `UsuarioId`
   obrigatório (`NOT NULL`) com FK para `AspNetUsers`, preenchido na
   criação a partir da identidade autenticada
   (`Extensions/ClaimsPrincipalExtensions.cs`), nunca pelo corpo da
