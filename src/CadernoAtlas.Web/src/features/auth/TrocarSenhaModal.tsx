@@ -29,6 +29,22 @@ function mensagemDoResultado(
         titulo: 'Não foi possível trocar a senha.',
         descricao: resultado.mensagem,
       }
+    case 'limite': {
+      const segundos = resultado.retryAfterSeconds
+      if (segundos !== undefined && segundos > 0) {
+        const minutos = Math.max(1, Math.ceil(segundos / 60))
+        return {
+          titulo: 'Muitas tentativas de troca de senha.',
+          descricao:
+            `Aguarde aproximadamente ${minutos} ` +
+            `${minutos === 1 ? 'minuto' : 'minutos'} e tente novamente.`,
+        }
+      }
+      return {
+        titulo: 'Muitas tentativas de troca de senha.',
+        descricao: 'Aguarde alguns minutos e tente novamente.',
+      }
+    }
     case 'rede':
       return {
         titulo: 'Não foi possível conectar à API.',
