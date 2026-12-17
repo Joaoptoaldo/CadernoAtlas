@@ -348,3 +348,47 @@ describe('apiClient — 401 não vira resultado incerto', () => {
     expect(invalidatePreview).not.toHaveBeenCalled()
   })
 })
+
+describe('apiClient — Retry-After do 429 (D-E4-3)', () => {
+  it('429 com Retry-After em segundos expõe retryAfterSeconds', async () => {
+    queueResponses(
+      new Response(
+        JSON.stringify({ title: 'Too Many Requests', status: 429 }),
+        {
+          status: 429,
+          headers: {
+            'Content-Type': 'application/problem+json',
+            'Retry-After': '125',
+          },
+        },
+      ),
+    )
+
+    await expect(
+      apiPost('/api/auth/login', { email: 'a@b.c', senha: 'x' }),
+    ).rejects.toMatchObject({ status: 429, retryAfterSeconds: 125 })
+  })
+
+  it('Retry-After inválido ou ausente fica undefined', async () => {
+    queueResponses(
+      new Response(JSON.stringify({ title: 'Too Many Requests' }), {
+        status: 429,
+        headers: { 'Retry-After': 'em breve' },
+      }),
+      problem(429, { title: 'Too Many Requests' }),
+    )
+
+    const primeiro = await apiPost('/api/auth/login', {
+      email: 'a@b.c',
+      senha: 'x',
+    }).catch((error) => error)
+    expect(primeiro).toBeInstanceOf(HttpError)
+    expect(primeiro.retryAfterSeconds).toBeUndefined()
+
+    const segundo = await apiPost('/api/auth/login', {
+      email: 'a@b.c',
+      senha: 'x',
+    }).catch((error) => error)
+    expect(segundo.retryAfterSeconds).toBeUndefined()
+  })
+})
