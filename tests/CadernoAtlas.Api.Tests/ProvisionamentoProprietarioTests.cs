@@ -8,6 +8,10 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace CadernoAtlas.Api.Tests;
 
+// Compartilha a coleção com TrocaSenhaProprietarioTests: os dois
+// usam variáveis de ambiente do processo e não podem rodar em
+// paralelo.
+[Collection("VariaveisProprietario")]
 public sealed class ProvisionamentoProprietarioTests : IDisposable
 {
     private readonly SqliteConnection _conexao;
