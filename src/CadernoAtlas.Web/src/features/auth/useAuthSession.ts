@@ -10,6 +10,7 @@ import {
 import type {
   AuthSessionState,
   LoginResultado,
+  TrocarSenhaResultado,
   Usuario,
 } from './authTypes'
 
@@ -21,6 +22,10 @@ export interface AuthSession {
   // do logout); falso em falha de rede/5xx, com a sessão
   // preservada para a interface avisar e permitir repetir.
   sair: () => Promise<boolean>
+  trocarSenha: (
+    senhaAtual: string,
+    senhaNova: string,
+  ) => Promise<TrocarSenhaResultado>
 }
 
 // Restauração de sessão na abertura (E4.2): GET /api/auth/me
@@ -184,5 +189,42 @@ export function useAuthSession(): AuthSession {
     return true
   }, [])
 
-  return { estado, tentarNovamente, entrar, sair }
+  // Troca da própria senha (A2): POST autenticado com o token
+  // antiforgery que o apiClient já envia nas escritas. No
+  // sucesso o servidor renova o cookie da sessão
+  // (RefreshSignInAsync), então o estado autenticado continua
+  // sem novo login e sem buscar outro token: o antiforgery é
+  // vinculado ao nome do usuário, que não muda. O 400 carrega
+  // a mensagem da API para corrigir a tentativa; o 401 já
+  // disparou o callback central de sessão expirada.
+  const trocarSenha = useCallback(
+    async (
+      senhaAtual: string,
+      senhaNova: string,
+    ): Promise<TrocarSenhaResultado> => {
+      try {
+        await apiPost<
+          void,
+          { senhaAtual: string; senhaNova: string }
+        >('/api/auth/trocar-senha', { senhaAtual, senhaNova })
+        return { ok: true }
+      } catch (error: unknown) {
+        if (isHttpError(error)) {
+          if (error.status === 400) {
+            return {
+              ok: false,
+              tipo: 'validacao',
+              mensagem: error.message,
+            }
+          }
+          if (error.status === 401) return { ok: false, tipo: 'sessao' }
+          return { ok: false, tipo: 'indisponivel' }
+        }
+        return { ok: false, tipo: 'rede' }
+      }
+    },
+    [],
+  )
+
+  return { estado, tentarNovamente, entrar, sair, trocarSenha }
 }

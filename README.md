@@ -325,8 +325,10 @@ indica a fonte oficial de cada assunto. Os principais são:
   e-mail inexistente ao de senha incorreta, contra enumeração
   temporal de contas; a Web completa o ciclo de autenticação na
   interface (E4): cliente HTTP com token antiforgery e `401` central,
-  guarda de sessão na abertura, tela de login e logout na topbar, sem
-  cadastro público nem recuperação de senha. A
+  guarda de sessão na abertura, tela de login, logout e troca da
+  própria senha na topbar (validando a senha atual, com a sessão
+  renovada no sucesso), sem cadastro público nem recuperação de
+  senha. A
   propriedade está fechada no banco: `UsuarioId` é obrigatório nas
   entidades raiz, preenchido na criação a partir do usuário
   autenticado, e as constraints de origem externa e de sobreposição
@@ -348,7 +350,8 @@ indica a fonte oficial de cada assunto. Os principais são:
   opcional em variáveis da sessão, e-mail não confirmado e
   idempotência); os modos administrativos são mutuamente
   exclusivos. Nenhuma conta de segundo usuário foi criada por esse
-  comando nesta etapa, e não há recuperação automática de senha.
+  comando nesta etapa, e não há recuperação automática de senha: a
+  troca pela própria pessoa exige conhecer a senha atual.
 - A descoberta de concursos externos depende de um catálogo de terceiros e
   vem desabilitada por padrão; sem ativação, ela responde `503` de forma
   controlada, e o restante da plataforma continua funcionando.

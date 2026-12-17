@@ -343,7 +343,8 @@ registrados a partir de uma execução verificável.
 - A API exige login por cookie do ASP.NET Core Identity
   (`Usuario : IdentityUser<Guid>`, `IdentityUserContext` sem papéis,
   unicidade de e-mail também no banco): `POST /api/auth/login`,
-  `POST /api/auth/logout`, `GET /api/auth/me` e `GET /api/auth/csrf`,
+  `POST /api/auth/trocar-senha`, `POST /api/auth/logout`,
+  `GET /api/auth/me` e `GET /api/auth/csrf`,
   com antiforgery nas operações de escrita e política fallback
   autenticada (exceções: login e health checks). Não há cadastro
   público (`/register` responde 404) nem recuperação automática de
@@ -378,7 +379,11 @@ registrados a partir de uma execução verificável.
   alterada), o e-mail nasce não confirmado, pois o provisionamento
   não prova posse do endereço, e a senha temporária deve ser
   trocada pela pessoa no primeiro acesso, como etapa do
-  procedimento de liberação. Nenhuma conta de segundo usuário foi
+  procedimento de liberação, pela rota autenticada
+  `POST /api/auth/trocar-senha` (usuário das claims, token
+  antiforgery, validação da senha atual e da política da nova,
+  sessão renovada no sucesso; sem recuperação para quem não conhece
+  a atual). Nenhuma conta de segundo usuário foi
   criada nesta etapa. A troca atualiza o security stamp; cookies emitidos antes
   podem sobreviver até a próxima revalidação (intervalo padrão de
   30 minutos), e apagar a cópia local do cookie não revoga cópias
@@ -405,7 +410,8 @@ registrados a partir de uma execução verificável.
   segundo usuário foi liberado: a liberação segue pendente de decisão
   explícita e da preparação operacional, o cadastro público segue
   desabilitado no servidor e a integração de autenticação/CSRF na
-  Web (E4) está concluída, com tela de login e logout. A separação
+  Web (E4) está concluída, com tela de login, logout e troca da
+  própria senha. A separação
   acontece na API, pela identidade autenticada; não há interface de
   gestão de usuários. Forwarded headers são desligados por
   padrão (`Proxy:ForwardedHeadersEnabled`); atrás de proxy reverso,

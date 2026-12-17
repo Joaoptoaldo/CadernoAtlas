@@ -1,0 +1,17 @@
+/* Troca da própria senha (A2): formulário no diálogo modal. */
+
+.trocar-senha-intro {
+  margin: 0 0 16px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.trocar-senha-form {
+  display: grid;
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.trocar-senha-sucesso {
+  margin: 4px 0 0;
+}

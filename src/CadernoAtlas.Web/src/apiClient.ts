@@ -187,9 +187,12 @@ export async function fetchCsrfToken(): Promise<void> {
 // Dispara somente em 401 de operação protegida: as rotas de
 // autenticação ficam de fora (login com credencial incorreta,
 // /me anônimo na abertura e logout já sem sessão não são
-// expiração no meio do uso). Notificações repetidas de
-// requisições simultâneas são suprimidas até uma resposta
-// protegida bem-sucedida ou um novo token rearmar o aviso.
+// expiração no meio do uso), exceto a troca da própria senha
+// (A2), que é operação da área autenticada — 401 nela é sessão
+// expirada, e a senha atual incorreta responde 400, não 401.
+// Notificações repetidas de requisições simultâneas são
+// suprimidas até uma resposta protegida bem-sucedida ou um
+// novo token rearmar o aviso.
 type UnauthorizedHandler = () => void
 
 let unauthorizedHandler: UnauthorizedHandler | null = null
@@ -203,7 +206,10 @@ export function setUnauthorizedHandler(
 }
 
 function isProtectedPath(path: string): boolean {
-  return !path.startsWith('/api/auth/')
+  return (
+    path === '/api/auth/trocar-senha' ||
+    !path.startsWith('/api/auth/')
+  )
 }
 
 // O login é a única escrita sem token antiforgery no servidor;
