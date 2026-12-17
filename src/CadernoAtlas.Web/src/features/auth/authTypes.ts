@@ -15,3 +15,16 @@ export type AuthSessionState =
   | { status: 'anonimo'; avisoSessaoExpirada: boolean }
   | { status: 'autenticado'; usuario: Usuario }
   | { status: 'erro'; mensagem: string }
+
+// Resultado de uma tentativa de login (E4.3), já mapeado por
+// status para a tela apresentar sem exibir o corpo do servidor:
+// 401 é genérico (não revela se a conta existe ou está
+// bloqueada) e 429 carrega a espera do Retry-After quando a API
+// a informa de forma válida.
+export type LoginResultado =
+  | { ok: true }
+  | { ok: false; tipo: 'credenciais' }
+  | { ok: false; tipo: 'limite'; retryAfterSeconds?: number }
+  | { ok: false; tipo: 'formato' }
+  | { ok: false; tipo: 'rede' }
+  | { ok: false; tipo: 'indisponivel' }

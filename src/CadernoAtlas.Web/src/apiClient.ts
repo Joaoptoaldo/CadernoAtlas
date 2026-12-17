@@ -1,5 +1,13 @@
 export class HttpError extends Error {
-  constructor(message: string, readonly status: number) {
+  constructor(
+    message: string,
+    readonly status: number,
+    // Segundos do cabeçalho Retry-After, quando a API o envia
+    // de forma válida (429 do rate limiting do login). Ausente
+    // ou inválido fica undefined: quem apresenta usa a
+    // mensagem genérica, sem inventar tempo de espera.
+    readonly retryAfterSeconds?: number,
+  ) {
     super(message)
     this.name = 'HttpError'
   }
@@ -42,6 +50,7 @@ function getValidationMessage(problem: unknown): string | undefined {
 
 interface ErrorResponseInfo {
   message: string
+  retryAfterSeconds?: number
   // Verdadeiro somente para a forma exata do 400 do antiforgery:
   // ProblemDetails genérico do framework, título "Bad Request",
   // status 400, sem detail e sem errors. Um 400 de validação traz
@@ -50,18 +59,45 @@ interface ErrorResponseInfo {
   isAntiforgeryFailure: boolean
 }
 
+// Retry-After válido: segundos inteiros positivos (forma que a
+// API envia no 429) ou data HTTP futura. Qualquer outra coisa é
+// ignorada, para a interface não exibir espera inventada.
+function parseRetryAfterSeconds(response: Response): number | undefined {
+  const header = response.headers?.get?.('Retry-After')
+  if (!header) return undefined
+
+  const trimmed = header.trim()
+  if (/^\d+$/.test(trimmed)) {
+    const seconds = Number(trimmed)
+    return seconds > 0 ? seconds : undefined
+  }
+
+  const date = Date.parse(trimmed)
+  if (!Number.isNaN(date)) {
+    const seconds = Math.ceil((date - Date.now()) / 1000)
+    return seconds > 0 ? seconds : undefined
+  }
+
+  return undefined
+}
+
 async function readErrorInfo(
   response: Response,
   includeValidationErrors: boolean,
 ): Promise<ErrorResponseInfo> {
   const fallback = `A API respondeu com o status ${response.status}.`
+  const retryAfterSeconds = parseRetryAfterSeconds(response)
   let problem: unknown
 
   try {
     if (typeof response.text === 'function') {
       const text = await response.text()
       if (!text.trim()) {
-        return { message: fallback, isAntiforgeryFailure: false }
+        return {
+          message: fallback,
+          retryAfterSeconds,
+          isAntiforgeryFailure: false,
+        }
       }
       problem = JSON.parse(text) as unknown
     } else {
@@ -69,7 +105,11 @@ async function readErrorInfo(
     }
   } catch {
     // Algumas respostas de erro não possuem corpo JSON.
-    return { message: fallback, isAntiforgeryFailure: false }
+    return {
+      message: fallback,
+      retryAfterSeconds,
+      isAntiforgeryFailure: false,
+    }
   }
 
   const isAntiforgeryFailure =
@@ -86,6 +126,7 @@ async function readErrorInfo(
     message: includeValidationErrors
       ? getValidationMessage(problem) ?? message
       : message,
+    retryAfterSeconds,
     isAntiforgeryFailure,
   }
 }
@@ -127,7 +168,11 @@ export async function fetchCsrfToken(): Promise<void> {
 
   if (!response.ok) {
     const info = await readErrorInfo(response, false)
-    throw new HttpError(info.message, response.status)
+    throw new HttpError(
+      info.message,
+      response.status,
+      info.retryAfterSeconds,
+    )
   }
 
   const data = (await response.json()) as { token?: unknown }
@@ -260,7 +305,7 @@ async function request(
     notifyUnauthorized(path)
   }
 
-  throw new HttpError(info.message, response.status)
+  throw new HttpError(info.message, response.status, info.retryAfterSeconds)
 }
 
 

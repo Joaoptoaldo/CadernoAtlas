@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import AppLayout from './AppLayout'
 import ContestDiscoveryPage from '../pages/ContestDiscoveryPage'
 import DashboardPage from '../pages/DashboardPage'
@@ -9,17 +9,48 @@ import { useAppController } from './useAppController'
 import ContestManagementPage from '../pages/ContestManagementPage'
 import CadernosPage from '../pages/CadernosPage'
 import { useAuthSession } from '../features/auth/useAuthSession'
+import LoginPage from '../features/auth/LoginPage'
+import type { Usuario } from '../features/auth/authTypes'
 import ProcessingState from '../components/ui/ProcessingState'
 import StatusMessage from '../components/ui/StatusMessage'
 
 // Área protegida: só monta com a sessão confirmada (E4.2), para
 // os hooks de dados não dispararem consultas antes da
 // autenticação. O controlador vive aqui dentro pelo mesmo motivo.
-function AreaAutenticada() {
+function AreaAutenticada({
+  usuario,
+  onSair,
+}: {
+  usuario: Usuario
+  onSair: () => Promise<boolean>
+}) {
   const controller = useAppController()
+  const [saindo, setSaindo] = useState(false)
+  const [erroSair, setErroSair] = useState(false)
+  const saidaEmAndamentoRef = useRef(false)
+
+  async function handleSair(): Promise<void> {
+    if (saidaEmAndamentoRef.current) return
+    saidaEmAndamentoRef.current = true
+    setSaindo(true)
+    setErroSair(false)
+    try {
+      const encerrou = await onSair()
+      if (!encerrou) setErroSair(true)
+    } finally {
+      saidaEmAndamentoRef.current = false
+      setSaindo(false)
+    }
+  }
 
   return (
-    <AppLayout {...controller.navigation}>
+    <AppLayout
+      {...controller.navigation}
+      usuario={usuario}
+      onSair={() => void handleSair()}
+      saindo={saindo}
+      erroSair={erroSair}
+    >
       <PlanningPage {...controller.planningPage} />
       <DemandsPage {...controller.demandsPage} />
       <ContestDiscoveryPage active={controller.navigation.activeSection === 'contest-discovery'} />
@@ -32,21 +63,25 @@ function AreaAutenticada() {
 }
 
 // Moldura das telas fora da área autenticada (carregando,
-// anônimo e erro de abertura): título do documento próprio e
-// foco no conteúdo ao entrar, nos padrões da Fase 4.
+// login e erro de abertura): título do documento próprio e
+// foco no conteúdo ao entrar, nos padrões da Fase 4. No login
+// o foco inicial é o campo de e-mail, então a moldura não
+// disputa o foco.
 function TelaSessao({
   tituloDocumento,
+  focarConteudo = true,
   children,
 }: {
   tituloDocumento: string
+  focarConteudo?: boolean
   children: ReactNode
 }) {
   const mainRef = useRef<HTMLElement>(null)
 
   useEffect(() => {
     document.title = tituloDocumento
-    mainRef.current?.focus()
-  }, [tituloDocumento])
+    if (focarConteudo) mainRef.current?.focus()
+  }, [tituloDocumento, focarConteudo])
 
   return (
     <main ref={mainRef} className="main-area" tabIndex={-1}>
@@ -59,13 +94,12 @@ function TelaSessao({
 }
 
 // Guarda por estado, sem roteador (D-E4-1): carregando e erro
-// não montam páginas de dados; anônimo vê só a tela provisória
-// até a tela de login da E4.3.
+// não montam páginas de dados; anônimo vê só a tela de login.
 function App() {
-  const { estado, tentarNovamente } = useAuthSession()
+  const { estado, tentarNovamente, entrar, sair } = useAuthSession()
 
   if (estado.status === 'autenticado') {
-    return <AreaAutenticada />
+    return <AreaAutenticada usuario={estado.usuario} onSair={sair} />
   }
 
   if (estado.status === 'carregando') {
@@ -92,19 +126,11 @@ function App() {
   }
 
   return (
-    <TelaSessao tituloDocumento="Entrar · CadernoAtlas">
-      {estado.avisoSessaoExpirada && (
-        <StatusMessage
-          title="Sua sessão expirou. Entre novamente."
-          description="A sessão anterior não é mais válida."
-          variant="warning"
-        />
-      )}
-      <p>
-        Você não está autenticado. A tela de login chega na
-        próxima entrega; por enquanto, nenhuma página de dados é
-        exibida sem sessão.
-      </p>
+    <TelaSessao tituloDocumento="Entrar · CadernoAtlas" focarConteudo={false}>
+      <LoginPage
+        avisoSessaoExpirada={estado.avisoSessaoExpirada}
+        onEntrar={entrar}
+      />
     </TelaSessao>
   )
 }

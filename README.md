@@ -121,9 +121,10 @@ resultado incerto na interface.
   já guarda o token em memória, envia `X-CSRF-TOKEN`, renova e repete uma
   vez diante do `400` do antiforgery e avisa `401` de operação protegida.
   A guarda de sessão restaura a sessão na abertura (`GET /api/auth/me` +
-  `/api/auth/csrf`) e só monta as páginas de dados autenticado; ainda não
-  há tela de login, então sem sessão válida a Web mostra apenas a tela
-  provisória de não autenticado.
+  `/api/auth/csrf`) e só monta as páginas de dados autenticado; sem sessão
+  válida, a Web mostra a tela de login (erro genérico no `401`, espera
+  aproximada no `429`), e a área autenticada exibe nome/e-mail e o botão
+  Sair na topbar.
 - A **autenticação** da API usa cookie do ASP.NET Core Identity. O login é
   explícito (`POST /api/auth/login`), não há cadastro público, e as operações
   de escrita também exigem o token antiforgery de `GET /api/auth/csrf`.
@@ -317,15 +318,15 @@ indica a fonte oficial de cada assunto. Os principais são:
   nesta etapa, só a conta proprietária acessa). O isolamento de dados
   entre usuários está concluído e testado em todos os agregados
   (E3, com varredura final de fechamento), mas o segundo usuário
-  continua bloqueado até a rotação da credencial comprometida e a
-  conclusão do E4; o rate limiting no login já está entregue
+  continua bloqueado até decisão explícita de liberação; o rate
+  limiting no login já está entregue
   (10 tentativas por IP a cada 5 minutos, `429` com `Retry-After`)
   e a verificação fictícia de hash iguala o custo de login de
   e-mail inexistente ao de senha incorreta, contra enumeração
-  temporal de contas; o cliente HTTP da Web já trata o token
-  antiforgery e o `401` central (E4.1), mas ainda não há tela de
-  login nem guarda de sessão (restante do E4 pendente).
-  As chamadas atuais da Web a endpoints protegidos recebem `401`. A
+  temporal de contas; a Web completa o ciclo de autenticação na
+  interface (E4): cliente HTTP com token antiforgery e `401` central,
+  guarda de sessão na abertura, tela de login e logout na topbar, sem
+  cadastro público nem recuperação de senha. A
   propriedade está fechada no banco: `UsuarioId` é obrigatório nas
   entidades raiz, preenchido na criação a partir do usuário
   autenticado, e as constraints de origem externa e de sobreposição
@@ -336,8 +337,7 @@ indica a fonte oficial de cada assunto. Os principais são:
   anotações também isolam por proprietário, e concursos, disciplinas e
   tópicos também. Com a varredura final (E3.6), o isolamento por
   proprietário está concluído; mesmo assim, nenhum segundo usuário é
-  liberado antes da rotação da credencial comprometida e da
-  conclusão do E4, mesmo com o rate limiting no login entregue, e o
+  liberado sem decisão explícita, e o
   cadastro público segue desabilitado no servidor (`/register`
   responde `404`). A troca administrativa da senha da conta
   proprietária existe como comando de linha de comando

@@ -52,7 +52,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe('guarda de sessão (E4.2)', () => {
+describe('guarda de sessão (E4.2/E4.3)', () => {
   it('carregando: não monta páginas nem dispara consultas protegidas', async () => {
     let release
     const meGate = new Promise((resolve) => { release = resolve })
@@ -70,14 +70,15 @@ describe('guarda de sessão (E4.2)', () => {
       .toBeInTheDocument()
   })
 
-  it('anônimo (401 no /me): só a tela provisória, sem /csrf e sem dados', async () => {
+  it('anônimo (401 no /me): só a tela de login, sem /csrf e sem dados', async () => {
     const { calls } = setupAuthFetch({
       me: [json({ title: 'Unauthorized' }, 401)],
     })
     renderApp()
 
-    expect(await screen.findByText(/Você não está autenticado/))
-      .toBeInTheDocument()
+    expect(await screen.findByLabelText('E-mail')).toBeInTheDocument()
+    expect(screen.getByLabelText('Senha')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Entrar' })).toBeInTheDocument()
     expect(screen.queryByText(/Sua sessão expirou/)).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Planejamento semanal' }))
       .not.toBeInTheDocument()
@@ -105,8 +106,7 @@ describe('guarda de sessão (E4.2)', () => {
     expect(await screen.findByRole('alert'))
       .toHaveTextContent('Não foi possível abrir o CadernoAtlas')
     expect(screen.getByText(/sessão foi confirmada/)).toBeInTheDocument()
-    expect(screen.queryByText(/Você não está autenticado/))
-      .not.toBeInTheDocument()
+    expect(screen.queryByLabelText('E-mail')).not.toBeInTheDocument()
     expect(protectedCalls(calls)).toEqual([])
 
     await user.click(screen.getByRole('button', { name: 'Tentar novamente' }))
@@ -121,8 +121,7 @@ describe('guarda de sessão (E4.2)', () => {
 
     expect(await screen.findByRole('alert'))
       .toHaveTextContent('Não foi possível verificar a sua sessão')
-    expect(screen.queryByText(/Você não está autenticado/))
-      .not.toBeInTheDocument()
+    expect(screen.queryByLabelText('E-mail')).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Tentar novamente' }))
     expect(await screen.findByRole('button', { name: 'Planejamento semanal' }))

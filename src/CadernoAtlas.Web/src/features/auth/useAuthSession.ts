@@ -1,16 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   apiGet,
+  apiPost,
   clearCsrfToken,
   fetchCsrfToken,
   isHttpError,
   setUnauthorizedHandler,
 } from '../../apiClient'
-import type { AuthSessionState, Usuario } from './authTypes'
+import type {
+  AuthSessionState,
+  LoginResultado,
+  Usuario,
+} from './authTypes'
 
 export interface AuthSession {
   estado: AuthSessionState
   tentarNovamente: () => void
+  entrar: (email: string, senha: string) => Promise<LoginResultado>
+  // Verdadeiro quando a sessão local foi encerrada (204 ou 401
+  // do logout); falso em falha de rede/5xx, com a sessão
+  // preservada para a interface avisar e permitir repetir.
+  sair: () => Promise<boolean>
 }
 
 // Restauração de sessão na abertura (E4.2): GET /api/auth/me
@@ -107,5 +117,72 @@ export function useAuthSession(): AuthSession {
     inicializar()
   }, [inicializar])
 
-  return { estado, tentarNovamente }
+  // Login (E4.3): POST /api/auth/login e, com a sessão
+  // estabelecida no servidor, GET /api/auth/csrf antes de
+  // liberar a área — a mesma ordem da restauração. Falha do
+  // /csrf depois do login não volta ao formulário: a sessão já
+  // existe, então vira o erro recuperável da abertura, cuja
+  // nova tentativa refaz /me + /csrf. As falhas do próprio
+  // login são mapeadas por status, sem exibir o corpo do
+  // servidor (401 genérico, espelhando a falha uniforme).
+  const entrar = useCallback(
+    async (email: string, senha: string): Promise<LoginResultado> => {
+      let usuario: Usuario
+      try {
+        usuario = await apiPost<Usuario, { email: string; senha: string }>(
+          '/api/auth/login',
+          { email, senha },
+        )
+      } catch (error: unknown) {
+        if (isHttpError(error)) {
+          if (error.status === 401) return { ok: false, tipo: 'credenciais' }
+          if (error.status === 429) {
+            return {
+              ok: false,
+              tipo: 'limite',
+              retryAfterSeconds: error.retryAfterSeconds,
+            }
+          }
+          if (error.status === 400) return { ok: false, tipo: 'formato' }
+          return { ok: false, tipo: 'indisponivel' }
+        }
+        return { ok: false, tipo: 'rede' }
+      }
+
+      try {
+        await fetchCsrfToken()
+      } catch {
+        setEstado({
+          status: 'erro',
+          mensagem:
+            'A sua sessão foi confirmada, mas não foi possível ' +
+            'preparar o acesso seguro. Tente novamente.',
+        })
+        return { ok: true }
+      }
+
+      setEstado({ status: 'autenticado', usuario })
+      return { ok: true }
+    },
+    [],
+  )
+
+  // Logout (D-E4-5): 204 encerra; 401 significa que a sessão já
+  // não existe no servidor, então também limpa o estado local.
+  // Falha de rede/5xx preserva sessão e token — não fingir um
+  // logout que o servidor não confirmou.
+  const sair = useCallback(async (): Promise<boolean> => {
+    try {
+      await apiPost('/api/auth/logout', {})
+    } catch (error: unknown) {
+      if (!isHttpError(error) || error.status !== 401) {
+        return false
+      }
+    }
+    clearCsrfToken()
+    setEstado({ status: 'anonimo', avisoSessaoExpirada: false })
+    return true
+  }, [])
+
+  return { estado, tentarNovamente, entrar, sair }
 }

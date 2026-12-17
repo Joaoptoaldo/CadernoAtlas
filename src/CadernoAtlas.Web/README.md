@@ -31,14 +31,27 @@ instaladas):
 Não há biblioteca de roteamento nem gerenciamento global de estado: a
 navegação entre seções é estado React, e as chamadas à API são feitas com
 `fetch` por um cliente próprio. A API exige autenticação por cookie; a Web
-restaura a sessão na abertura e só monta as páginas de dados autenticado,
-mas ainda não tem tela de login. O
+restaura a sessão na abertura, só monta as páginas de dados autenticado
+e oferece tela de login e botão Sair. O
 `package.json` não declara faixa de versões do Node.js (`engines`); o CI usa
 Node.js 24.x, que é a referência para reproduzir o ambiente de validação.
 
 ## Funcionalidades disponíveis
 
 A navegação tem sete seções. A seção inicial é o planejamento semanal.
+
+### Acesso e sessão
+
+- Sem sessão válida, a Web mostra só a tela de login (campos **E-mail** e
+  **Senha**, botão **Entrar**), sem montar as páginas de dados. Credencial
+  incorreta recebe a mensagem genérica “E-mail ou senha inválidos.”, sem
+  revelar se a conta existe; excesso de tentativas (`429`) exibe a espera
+  aproximada do `Retry-After` quando a API a informa.
+- Com a sessão confirmada e o token antiforgery obtido, a área autenticada
+  monta e a topbar exibe nome/e-mail e o botão **Sair**. Recarregar a
+  página restaura a sessão sem novo login; um `401` em operação protegida
+  volta ao login com o aviso “Sua sessão expirou. Entre novamente.”.
+- Não há cadastro público nem recuperação de senha na Web.
 
 ### Planejamento semanal
 
@@ -176,11 +189,8 @@ sessões planejadas da semana e da distribuição por demanda.
 ### O que ainda não existe na Web
 
 - Edição e exclusão de disponibilidades e exclusão de demandas.
-- Tela de login e contas de usuário: a guarda de sessão já restaura a
-  sessão existente e obtém/envia o token antiforgery, mas a Web ainda não
-  oferece formulário de login nem botão de sair; sem sessão válida, ela
-  mostra a tela provisória de não autenticado, sem montar as páginas de
-  dados.
+- Cadastro público, recuperação de senha e gestão de contas: o acesso é
+  só com a conta existente, pelo formulário de login.
 - URLs por seção: sem roteador, não há endereços próprios nem links diretos
   para cada seção; recarregar a página volta à seção inicial.
 
@@ -214,7 +224,7 @@ CadernoAtlas.Web/
     │   └── useAppController.ts
     ├── pages/            # Uma página por seção da navegação
     ├── features/         # Funcionalidades por domínio
-    │   ├── auth/           # Sessão: tipos e restauração/guarda
+    │   ├── auth/           # Sessão: tipos, guarda, login e logout
     │   ├── availability/
     │   ├── contest-disciplines/
     │   ├── contest-discovery/
@@ -260,11 +270,13 @@ fixa por configuração do Vite.
   A camada de sessão (`src/features/auth/useAuthSession.ts`) chama
   `fetchCsrfToken` e registra o callback na abertura: ela consulta
   `GET /api/auth/me` e só libera a área autenticada depois do token;
-  `401` no `/me` mostra a tela provisória de não autenticado (a tela de
-  login é a próxima entrega), erro de rede/`5xx` ou falha do `/csrf` com
-  a sessão confirmada mostram erro recuperável com nova tentativa, e um
-  `401` protegido no meio do uso volta ao não autenticado com o aviso de
-  sessão expirada.
+  `401` no `/me` mostra a tela de login, erro de rede/`5xx` ou falha do
+  `/csrf` com a sessão confirmada mostram erro recuperável com nova
+  tentativa, e um `401` protegido no meio do uso volta ao login com o
+  aviso de sessão expirada. O login (`POST /api/auth/login`) busca o
+  `/csrf` antes de montar a área; o logout (`POST /api/auth/logout`)
+  limpa sessão e token em `204` ou `401` e preserva a sessão, com aviso,
+  em falha de rede.
 - Em desenvolvimento, `vite.config.js` configura o proxy do servidor do
   Vite: chamadas para `/api` são encaminhadas para
   `https://localhost:7130`, que é o endereço do perfil `https` da API. Os
@@ -303,37 +315,27 @@ npm run dev
 Abra o endereço exibido pelo Vite no terminal. `npm ci` faz a instalação
 limpa a partir do `package-lock.json`, da mesma forma que o CI.
 
-### Validação manual do proxy HTTPS (navegador real)
+### Validação manual do login (navegador real)
 
-Enquanto a tela de login não existe (E4.3), o cookie `Secure` pelo
-proxy é conferido assim, com a API no perfil `https` e a Web em
-`npm run dev`:
+Com a API no perfil `https` e a Web em `npm run dev`, o ciclo completo é
+conferido pela interface, como usuário real:
 
-1. Abra o endereço do Vite no navegador e abra as ferramentas de
-   desenvolvedor (aba Rede). Sem sessão, a Web mostra a tela provisória
-   de não autenticado e a chamada `/api/auth/me` responde `401` — não
-   erro de rede nem redirecionamento para HTTPS, e nenhuma consulta de
-   dados é disparada.
-2. No console do navegador, na origem da Web, execute o login com as suas
-   credenciais (não cole a senha em nenhum outro lugar):
-
-   ```js
-   await fetch('/api/auth/login', {
-     method: 'POST',
-     credentials: 'same-origin',
-     headers: { 'Content-Type': 'application/json' },
-     body: JSON.stringify({ email: 'seu-email', senha: 'sua-senha' }),
-   })
-   ```
-
-   A resposta esperada é `200`.
-3. Em Aplicativo > Cookies, confira os cookies `CadernoAtlas.Auth` e
-   `CadernoAtlas.Antiforgery` na origem da Web, marcados `Secure` e
-   `HttpOnly`.
-4. Recarregue a página: a guarda restaura a sessão, as chamadas
-   `/api/...` passam a responder `200` e os dados carregam, sem novo
-   login.
-5. Se o passo 1 mostrar erro de rede ou o cookie não for gravado, o
+1. Sem sessão (janela anônima ou cookies limpos), abra o endereço do
+   Vite: a Web mostra a tela de login (**E-mail**, **Senha**, **Entrar**),
+   sem navegação nem dados; na aba Rede, só `/api/auth/me` responde
+   `401` e nenhuma consulta de dados é disparada.
+2. Entre com uma senha incorreta: a mensagem é “E-mail ou senha
+   inválidos.”, a senha é limpa e o e-mail permanece.
+3. Entre com as credenciais corretas: a área autenticada monta, os dados
+   carregam e a topbar exibe nome/e-mail e o botão **Sair**. Em
+   Aplicativo > Cookies, `CadernoAtlas.Auth` e `CadernoAtlas.Antiforgery`
+   estão na origem da Web, marcados `Secure` e `HttpOnly`.
+4. Recarregue a página: a sessão é restaurada sem novo login. Faça uma
+   escrita qualquer (por exemplo, cadastrar uma disponibilidade) para
+   confirmar o token antiforgery.
+5. Clique em **Sair**: a Web volta à tela de login, sem aviso de sessão
+   expirada e sem montar as páginas de dados.
+6. Se o passo 3 mostrar erro de rede ou o cookie não for gravado, o
    navegador pode não aceitar cookie `Secure` na origem HTTP de
    `localhost`; nesse caso, servir também a Web em HTTPS é a alternativa
    a avaliar, em vez de enfraquecer o cookie.
@@ -358,8 +360,8 @@ aos scripts reais do `package.json`:
 
 Os testes da Web **não ficam dentro deste projeto**: eles estão em
 `tests/CadernoAtlas.Web.Tests`, na raiz do repositório, organizados por área
-(disponibilidade, demandas, tarefas, planejamento, sessões, descoberta,
-gestão de concursos, disciplinas, tópicos e hooks), com helpers
+(autenticação, disponibilidade, demandas, tarefas, planejamento, sessões,
+descoberta, gestão de concursos, disciplinas, tópicos e hooks), com helpers
 compartilhados em `tests/CadernoAtlas.Web.Tests/helpers`.
 
 A configuração em `vitest.config.js`:
