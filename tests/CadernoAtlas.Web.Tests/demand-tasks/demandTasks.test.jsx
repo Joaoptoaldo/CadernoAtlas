@@ -17,7 +17,7 @@ const deleteTask = (titulo) => { fireEvent.click(deleteTaskBtn(titulo)); click('
 
 describe('Tarefas', () => {
   it('valida sem API e cria com payload normalizado', async () => {
-    const f = mountApp(); await openTasks(); click('Nova tarefa')
+    const f = await mountApp(); await openTasks(); click('Nova tarefa')
     setTaskTitle('  x '); fireEvent.submit(btn('Salvar tarefa').closest('form'))
     await findText(/entre 2 e 150 caracteres/); expect(f.getTaskPostRequests()).toBe(0)
     setTaskTitle('  Ler capítulo  '); set('Descrição (opcional)', '  Fazer anotações  ')
@@ -60,7 +60,7 @@ describe('Tarefas', () => {
   })
   it('exclusão pendente bloqueia; exclui só a escolhida', async () => {
     const [taskDeleteGate, release] = gate()
-    const f = mountWithTasks([T(36, 'Tarefa a excluir'), T(37, 'Tarefa preservada', { ordem: 1 })], { taskDeleteGate })
+    const f = await mountWithTasks([T(36, 'Tarefa a excluir'), T(37, 'Tarefa preservada', { ordem: 1 })], { taskDeleteGate })
     await openTasks(); await findTaskHeading('Tarefa a excluir'); deleteTask('Tarefa a excluir')
     await waitFor(() => expect(f.getTaskDeleteRequests()).toBe(1)); expectBtnDisabled('Nova tarefa')
     release(); await waitFor(() => expect(headings()).toEqual(['Tarefa preservada']))

@@ -30,8 +30,9 @@ instaladas):
 
 Não há biblioteca de roteamento nem gerenciamento global de estado: a
 navegação entre seções é estado React, e as chamadas à API são feitas com
-`fetch` por um cliente próprio. A API exige autenticação por cookie, mas a Web
-ainda não tem tela de login nem integração com o token antiforgery. O
+`fetch` por um cliente próprio. A API exige autenticação por cookie; a Web
+restaura a sessão na abertura e só monta as páginas de dados autenticado,
+mas ainda não tem tela de login. O
 `package.json` não declara faixa de versões do Node.js (`engines`); o CI usa
 Node.js 24.x, que é a referência para reproduzir o ambiente de validação.
 
@@ -175,10 +176,11 @@ sessões planejadas da semana e da distribuição por demanda.
 ### O que ainda não existe na Web
 
 - Edição e exclusão de disponibilidades e exclusão de demandas.
-- Login e contas de usuário: a API exige login por cookie e token antiforgery
-  nas escritas, mas a Web ainda não oferece tela de login nem obtém/envia o
-  token. As chamadas atuais aos endpoints protegidos recebem `401`, até a
-  integração ser implementada.
+- Tela de login e contas de usuário: a guarda de sessão já restaura a
+  sessão existente e obtém/envia o token antiforgery, mas a Web ainda não
+  oferece formulário de login nem botão de sair; sem sessão válida, ela
+  mostra a tela provisória de não autenticado, sem montar as páginas de
+  dados.
 - URLs por seção: sem roteador, não há endereços próprios nem links diretos
   para cada seção; recarregar a página volta à seção inicial.
 
@@ -212,6 +214,7 @@ CadernoAtlas.Web/
     │   └── useAppController.ts
     ├── pages/            # Uma página por seção da navegação
     ├── features/         # Funcionalidades por domínio
+    │   ├── auth/           # Sessão: tipos e restauração/guarda
     │   ├── availability/
     │   ├── contest-disciplines/
     │   ├── contest-discovery/
@@ -254,9 +257,14 @@ fixa por configuração do Vite.
   repetido. Um `401` em operação protegida avisa o callback registrado
   com `setUnauthorizedHandler` (uma vez, mesmo com requisições
   simultâneas); `401` nas rotas de autenticação e `403` não avisam.
-  Ainda não há tela de login nem guarda de sessão: quem chama
-  `fetchCsrfToken` e registra o callback é a camada de sessão, nas
-  próximas entregas do E4. Sem sessão válida, a API responde `401`.
+  A camada de sessão (`src/features/auth/useAuthSession.ts`) chama
+  `fetchCsrfToken` e registra o callback na abertura: ela consulta
+  `GET /api/auth/me` e só libera a área autenticada depois do token;
+  `401` no `/me` mostra a tela provisória de não autenticado (a tela de
+  login é a próxima entrega), erro de rede/`5xx` ou falha do `/csrf` com
+  a sessão confirmada mostram erro recuperável com nova tentativa, e um
+  `401` protegido no meio do uso volta ao não autenticado com o aviso de
+  sessão expirada.
 - Em desenvolvimento, `vite.config.js` configura o proxy do servidor do
   Vite: chamadas para `/api` são encaminhadas para
   `https://localhost:7130`, que é o endereço do perfil `https` da API. Os
@@ -297,13 +305,15 @@ limpa a partir do `package-lock.json`, da mesma forma que o CI.
 
 ### Validação manual do proxy HTTPS (navegador real)
 
-Enquanto a tela de login não existe (E4.2/E4.3), o cookie `Secure` pelo
+Enquanto a tela de login não existe (E4.3), o cookie `Secure` pelo
 proxy é conferido assim, com a API no perfil `https` e a Web em
 `npm run dev`:
 
 1. Abra o endereço do Vite no navegador e abra as ferramentas de
-   desenvolvedor (aba Rede). As chamadas `/api/...` devem responder `401`
-   (sem sessão), não erro de rede nem redirecionamento para HTTPS.
+   desenvolvedor (aba Rede). Sem sessão, a Web mostra a tela provisória
+   de não autenticado e a chamada `/api/auth/me` responde `401` — não
+   erro de rede nem redirecionamento para HTTPS, e nenhuma consulta de
+   dados é disparada.
 2. No console do navegador, na origem da Web, execute o login com as suas
    credenciais (não cole a senha em nenhum outro lugar):
 
@@ -320,8 +330,9 @@ proxy é conferido assim, com a API no perfil `https` e a Web em
 3. Em Aplicativo > Cookies, confira os cookies `CadernoAtlas.Auth` e
    `CadernoAtlas.Antiforgery` na origem da Web, marcados `Secure` e
    `HttpOnly`.
-4. Recarregue a página: as chamadas `/api/...` passam a responder `200` e
-   os dados carregam, sem novo login.
+4. Recarregue a página: a guarda restaura a sessão, as chamadas
+   `/api/...` passam a responder `200` e os dados carregam, sem novo
+   login.
 5. Se o passo 1 mostrar erro de rede ou o cookie não for gravado, o
    navegador pode não aceitar cookie `Secure` na origem HTTP de
    `localhost`; nesse caso, servir também a Web em HTTPS é a alternativa
