@@ -367,10 +367,19 @@ registrados a partir de uma execução verificável.
   de ambiente da sessão (`CADERNOATLAS_PROPRIETARIO_EMAIL`/`_SENHA`,
   nome opcional em `_NOME`), e a senha dela pode ser trocada pelo
   modo administrativo `--trocar-senha-proprietario=true` (mutuamente
-  exclusivo com o provisionamento), validando a senha atual e
+  exclusivo com os provisionamentos), validando a senha atual e
   lendo e-mail, senha atual e senha nova de variáveis da sessão
   (`_EMAIL`, `_SENHA_ATUAL`, `_SENHA_NOVA`), nunca de argumentos ou
-  logs. A troca atualiza o security stamp; cookies emitidos antes
+  logs. Um usuário autorizado pode ser provisionado pelo modo
+  administrativo `--provisionar-usuario=true`, com e-mail, senha
+  temporária e nome opcional em variáveis da sessão
+  (`CADERNOATLAS_USUARIO_EMAIL`/`_SENHA_TEMPORARIA`/`_NOME`), nunca
+  em argumentos ou logs; é idempotente (conta existente não é
+  alterada), o e-mail nasce não confirmado, pois o provisionamento
+  não prova posse do endereço, e a senha temporária deve ser
+  trocada pela pessoa no primeiro acesso, como etapa do
+  procedimento de liberação. Nenhuma conta de segundo usuário foi
+  criada nesta etapa. A troca atualiza o security stamp; cookies emitidos antes
   podem sobreviver até a próxima revalidação (intervalo padrão de
   30 minutos), e apagar a cópia local do cookie não revoga cópias
   existentes em outros lugares. As entidades raiz têm `UsuarioId`

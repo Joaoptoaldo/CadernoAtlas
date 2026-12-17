@@ -1155,10 +1155,12 @@ Autenticado. Emite o cookie antiforgery e retorna
 `{ "token": "..." }` para o cliente guardar em memória e enviar
 em `X-CSRF-TOKEN` nas operações de escrita.
 
-Não há rota de troca ou recuperação de senha. A troca da senha da
-conta proprietária é administrativa, por linha de comando
-(`--trocar-senha-proprietario=true`, validando a senha atual, com
-e-mail e senhas em variáveis de ambiente da sessão e os modos
-administrativos mutuamente exclusivos); cookies emitidos antes da
-troca podem sobreviver até a próxima revalidação do security stamp
-(intervalo padrão de 30 minutos).
+Não há rota de troca ou recuperação de senha nem de cadastro. A
+troca da senha da conta proprietária é administrativa, por linha de
+comando (`--trocar-senha-proprietario=true`, validando a senha
+atual, com e-mail e senhas em variáveis de ambiente da sessão), e o
+provisionamento de um usuário autorizado também
+(`--provisionar-usuario=true`, e-mail não confirmado, idempotente),
+com os modos administrativos mutuamente exclusivos; cookies
+emitidos antes da troca podem sobreviver até a próxima revalidação
+do security stamp (intervalo padrão de 30 minutos).

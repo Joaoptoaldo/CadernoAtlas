@@ -342,8 +342,13 @@ indica a fonte oficial de cada assunto. Os principais são:
   responde `404`). A troca administrativa da senha da conta
   proprietária existe como comando de linha de comando
   (`--trocar-senha-proprietario=true`, validando a senha atual, com
-  as senhas em variáveis de ambiente da sessão); não há recuperação
-  automática de senha nesta etapa.
+  as senhas em variáveis de ambiente da sessão), e o
+  provisionamento administrativo de um usuário autorizado também
+  (`--provisionar-usuario=true`, com e-mail, senha temporária e nome
+  opcional em variáveis da sessão, e-mail não confirmado e
+  idempotência); os modos administrativos são mutuamente
+  exclusivos. Nenhuma conta de segundo usuário foi criada por esse
+  comando nesta etapa, e não há recuperação automática de senha.
 - A descoberta de concursos externos depende de um catálogo de terceiros e
   vem desabilitada por padrão; sem ativação, ela responde `503` de forma
   controlada, e o restante da plataforma continua funcionando.
