@@ -12,7 +12,8 @@ namespace CadernoAtlas.Api.Controllers;
 
 /// <summary>
 /// Controlador de autenticação e sessão do usuário.
-/// Permite login, logout, consulta da conta atual e emissão do token antiforgery.
+/// Permite login, logout, consulta da conta atual, troca da
+/// própria senha e emissão do token antiforgery.
 /// </summary>
 [ApiController]
 [Route("api/auth")]
@@ -103,6 +104,60 @@ public sealed class AuthController : ControllerBase
         return Ok(ParaResposta(usuario));
     }
 
+    // Troca da própria senha (A2): autenticada e com token
+    // antiforgery, como qualquer escrita. O usuário vem das
+    // claims da sessão, nunca do corpo. ChangePasswordAsync
+    // valida a senha atual e aplica a política à nova; em
+    // falha, nada é alterado. No sucesso, RefreshSignInAsync
+    // renova o cookie com o novo security stamp, para a sessão
+    // atual não cair na próxima revalidação. Sem recuperação:
+    // quem não conhece a senha atual não usa esta rota.
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [HttpPost("trocar-senha")]
+    public async Task<IActionResult> TrocarSenha(
+        TrocarSenhaRequest request)
+    {
+        var usuarioId = User.ObterUsuarioId();
+        var usuario = await _userManager.FindByIdAsync(
+            usuarioId.ToString());
+
+        if (usuario is null)
+        {
+            // Sessão válida para conta que não existe mais.
+            return Problem(
+                title: "Sessão inválida.",
+                detail: "Entre novamente para continuar.",
+                statusCode: StatusCodes.Status401Unauthorized);
+        }
+
+        if (string.Equals(
+                request.SenhaAtual,
+                request.SenhaNova,
+                StringComparison.Ordinal))
+        {
+            return Problem(
+                title: "Não foi possível trocar a senha.",
+                detail: "A nova senha deve ser diferente da atual.",
+                statusCode: StatusCodes.Status400BadRequest);
+        }
+
+        var resultado = await _userManager.ChangePasswordAsync(
+            usuario, request.SenhaAtual, request.SenhaNova);
+
+        if (!resultado.Succeeded)
+        {
+            return Problem(
+                title: "Não foi possível trocar a senha.",
+                detail: DescreverFalhaTrocaSenha(resultado),
+                statusCode: StatusCodes.Status400BadRequest);
+        }
+
+        await _signInManager.RefreshSignInAsync(usuario);
+        return NoContent();
+    }
+
     [HttpPost("logout")]
     public async Task<IActionResult> Logout()
     {
@@ -131,6 +186,53 @@ public sealed class AuthController : ControllerBase
     {
         var tokens = _antiforgery.GetAndStoreTokens(HttpContext);
         return Ok(new { token = tokens.RequestToken });
+    }
+
+    // Mensagens em português por código de erro do Identity,
+    // sem exibir as descrições internas nem revelar nada além
+    // do necessário para corrigir a tentativa. A senha atual
+    // incorreta é dita como tal: quem chama já está autenticado
+    // na própria conta, não há enumeração a proteger aqui.
+    private static string DescreverFalhaTrocaSenha(
+        IdentityResult resultado)
+    {
+        if (resultado.Errors.Any(
+                erro => erro.Code == "PasswordMismatch"))
+        {
+            return "A senha atual está incorreta.";
+        }
+
+        var requisitos = new List<string>();
+        foreach (var erro in resultado.Errors)
+        {
+            var requisito = erro.Code switch
+            {
+                "PasswordTooShort" =>
+                    "pelo menos 6 caracteres",
+                "PasswordRequiresNonAlphanumeric" =>
+                    "um caractere não alfanumérico",
+                "PasswordRequiresDigit" =>
+                    "um número",
+                "PasswordRequiresLower" =>
+                    "uma letra minúscula",
+                "PasswordRequiresUpper" =>
+                    "uma letra maiúscula",
+                "PasswordRequiresUniqueChars" =>
+                    "caracteres mais variados",
+                _ => null
+            };
+
+            if (requisito is not null
+                && !requisitos.Contains(requisito))
+            {
+                requisitos.Add(requisito);
+            }
+        }
+
+        return requisitos.Count > 0
+            ? "A nova senha não atende aos requisitos: "
+                + string.Join(", ", requisitos) + "."
+            : "Confira a senha atual e a nova senha e tente novamente.";
     }
 
     private void VerificarSenhaFicticia(string senha)
