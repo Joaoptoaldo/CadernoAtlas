@@ -330,7 +330,11 @@ indica a fonte oficial de cada assunto. Os principais são:
   liberado antes da rotação da credencial comprometida e da
   conclusão do E4, mesmo com o rate limiting no login entregue, e o
   cadastro público segue desabilitado no servidor (`/register`
-  responde `404`).
+  responde `404`). A troca administrativa da senha da conta
+  proprietária existe como comando de linha de comando
+  (`--trocar-senha-proprietario=true`, validando a senha atual, com
+  as senhas em variáveis de ambiente da sessão); não há recuperação
+  automática de senha nesta etapa.
 - A descoberta de concursos externos depende de um catálogo de terceiros e
   vem desabilitada por padrão; sem ativação, ela responde `503` de forma
   controlada, e o restante da plataforma continua funcionando.

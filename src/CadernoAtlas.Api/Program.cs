@@ -25,23 +25,41 @@ if (string.Equals(
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Modo administrativo de provisionamento da conta proprietária:
-// monta só banco e Identity, sem as validações de planejamento/HMAC
-// e sem subir o servidor. Uso:
+// Modos administrativos da conta proprietária: montam só banco e
+// Identity, sem as validações de planejamento/HMAC e sem subir o
+// servidor. Uso:
 //   dotnet run --project .\src\CadernoAtlas.Api -- --provisionar-proprietario=true
-if (builder.Configuration.GetValue<bool>("provisionar-proprietario"))
+//   dotnet run --project .\src\CadernoAtlas.Api -- --trocar-senha-proprietario=true
+var provisionarProprietario =
+    builder.Configuration.GetValue<bool>("provisionar-proprietario");
+var trocarSenhaProprietario =
+    builder.Configuration.GetValue<bool>("trocar-senha-proprietario");
+
+// Mutuamente exclusivos: com ambos ativos, falha antes de acessar
+// o banco.
+if (TrocaSenhaProprietario.ModosConflitam(
+        provisionarProprietario, trocarSenhaProprietario))
 {
-    var connectionStringProvisionamento =
+    Console.Error.WriteLine(
+        "Use apenas um modo administrativo por vez: "
+        + "--provisionar-proprietario ou --trocar-senha-proprietario.");
+    Environment.ExitCode = 1;
+    return;
+}
+
+if (provisionarProprietario || trocarSenhaProprietario)
+{
+    var connectionStringAdministrativo =
         builder.Configuration.GetConnectionString("DefaultConnection");
 
-    if (string.IsNullOrWhiteSpace(connectionStringProvisionamento))
+    if (string.IsNullOrWhiteSpace(connectionStringAdministrativo))
     {
         throw new InvalidOperationException(
             "A connection string 'DefaultConnection' não foi configurada.");
     }
 
     builder.Services.AddDbContext<AppDbContext>(options =>
-        options.UseNpgsql(connectionStringProvisionamento));
+        options.UseNpgsql(connectionStringAdministrativo));
     builder.Services.AddIdentityCore<Usuario>(options =>
         {
             options.User.RequireUniqueEmail = true;
@@ -49,11 +67,13 @@ if (builder.Configuration.GetValue<bool>("provisionar-proprietario"))
         })
         .AddEntityFrameworkStores<AppDbContext>();
 
-    var appProvisionamento = builder.Build();
+    var appAdministrativo = builder.Build();
 
-    Environment.ExitCode =
-        await ProvisionamentoProprietario.ExecutarAsync(
-            appProvisionamento.Services);
+    Environment.ExitCode = provisionarProprietario
+        ? await ProvisionamentoProprietario.ExecutarAsync(
+            appAdministrativo.Services)
+        : await TrocaSenhaProprietario.ExecutarAsync(
+            appAdministrativo.Services);
     return;
 }
 
