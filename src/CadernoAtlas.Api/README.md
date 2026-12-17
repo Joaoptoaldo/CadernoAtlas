@@ -349,7 +349,14 @@ registrados a partir de uma execução verificável.
   de fechamento) e o login tem rate limiting por IP (10 tentativas
   a cada 5 minutos, janela deslizante, `429` ProblemDetails com
   `Retry-After`; contadores em memória por instância e cota
-  compartilhada atrás do mesmo NAT são limitações conhecidas), mas
+  compartilhada atrás do mesmo NAT são limitações conhecidas) e
+  verificação fictícia de hash nos caminhos sem verificação real
+  (e-mail inexistente, conta já bloqueada, conta sem hash e conta
+  não permitida), com exatamente uma verificação de senha por
+  tentativa, contra enumeração temporal de contas — sem prometer
+  tempo de resposta idêntico, pois banco e rede continuam
+  variando, e hashes legados com parâmetros antigos podem custar
+  diferente do fictício vigente, mas
   o segundo usuário continua bloqueado até a rotação da credencial
   comprometida e a conclusão do E4, e a conta
   proprietária é provisionada administrativamente com

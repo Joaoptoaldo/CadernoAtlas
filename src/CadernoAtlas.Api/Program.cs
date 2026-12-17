@@ -10,6 +10,7 @@ using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using System.Security.Cryptography;
 
 var environmentName = Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT")
     ?? Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT");
@@ -140,6 +141,11 @@ builder.Services.AddIdentityCore<Usuario>(options =>
 builder.Services
     .AddAuthentication(IdentityConstants.ApplicationScheme)
     .AddIdentityCookies();
+
+// Hash fictício do login (D-RL-6): singleton só de
+// armazenamento; a geração usa o hasher scoped dentro de um
+// escopo explícito na inicialização, abaixo.
+builder.Services.AddSingleton<HashFicticioLogin>();
 
 builder.Services.ConfigureApplicationCookie(options =>
 {
@@ -295,6 +301,21 @@ app.MapHealthChecks(
         Predicate = check => check.Tags.Contains("ready"),
         ResponseWriter = healthCheckResponseWriter
     }).AllowAnonymous();
+
+// Inicialização antecipada do hash fictício, antes de atender
+// requisições: a primeira tentativa sem verificação real não
+// paga o custo adicional de gerar o hash. A senha é aleatória
+// criptográfica e descartada; conhecer o hash não ajuda, pois
+// o resultado da verificação é sempre descartado.
+using (var escopoHashFicticio = app.Services.CreateScope())
+{
+    var hasher = escopoHashFicticio.ServiceProvider
+        .GetRequiredService<IPasswordHasher<Usuario>>();
+    var senhaAleatoria = Convert.ToBase64String(
+        RandomNumberGenerator.GetBytes(32));
+    app.Services.GetRequiredService<HashFicticioLogin>()
+        .Inicializar(hasher.HashPassword(new Usuario(), senhaAleatoria));
+}
 
 app.MapControllers();
 

@@ -311,8 +311,10 @@ indica a fonte oficial de cada assunto. Os principais são:
   (E3, com varredura final de fechamento), mas o segundo usuário
   continua bloqueado até a rotação da credencial comprometida e a
   conclusão do E4; o rate limiting no login já está entregue
-  (10 tentativas por IP a cada 5 minutos, `429` com `Retry-After`),
-  e ainda não há tela de login ou
+  (10 tentativas por IP a cada 5 minutos, `429` com `Retry-After`)
+  e a verificação fictícia de hash iguala o custo de login de
+  e-mail inexistente ao de senha incorreta, contra enumeração
+  temporal de contas; ainda não há tela de login ou
   integração de CSRF na Web (E4 pendente).
   As chamadas atuais da Web a endpoints protegidos recebem `401`. A
   propriedade está fechada no banco: `UsuarioId` é obrigatório nas
