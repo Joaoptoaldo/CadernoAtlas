@@ -30,31 +30,48 @@ var builder = WebApplication.CreateBuilder(args);
 //   dotnet run --project .\src\CadernoAtlas.Api -- --provisionar-proprietario=true
 //   dotnet run --project .\src\CadernoAtlas.Api -- --trocar-senha-proprietario=true
 //   dotnet run --project .\src\CadernoAtlas.Api -- --provisionar-usuario=true
+//   dotnet run --project .\src\CadernoAtlas.Api -- --redefinir-senha-usuario=true
+//   dotnet run --project .\src\CadernoAtlas.Api -- --revogar-acesso-usuario=true
+//   dotnet run --project .\src\CadernoAtlas.Api -- --restaurar-acesso-usuario=true
 var provisionarProprietario =
     builder.Configuration.GetValue<bool>("provisionar-proprietario");
 var trocarSenhaProprietario =
     builder.Configuration.GetValue<bool>("trocar-senha-proprietario");
 var provisionarUsuario =
     builder.Configuration.GetValue<bool>("provisionar-usuario");
+var redefinirSenhaUsuario =
+    builder.Configuration.GetValue<bool>("redefinir-senha-usuario");
+var revogarAcessoUsuario =
+    builder.Configuration.GetValue<bool>("revogar-acesso-usuario");
+var restaurarAcessoUsuario =
+    builder.Configuration.GetValue<bool>("restaurar-acesso-usuario");
 
 // Mutuamente exclusivos: com mais de um ativo, falha antes de
 // acessar o banco.
-if (ProvisionamentoUsuario.ModosConflitam(
+if (ModosAdministrativos.Conflitam(
         provisionarProprietario,
         trocarSenhaProprietario,
-        provisionarUsuario))
+        provisionarUsuario,
+        redefinirSenhaUsuario,
+        revogarAcessoUsuario,
+        restaurarAcessoUsuario))
 {
     Console.Error.WriteLine(
         "Use apenas um modo administrativo por vez: "
         + "--provisionar-proprietario, "
-        + "--trocar-senha-proprietario ou --provisionar-usuario.");
+        + "--trocar-senha-proprietario, --provisionar-usuario, "
+        + "--redefinir-senha-usuario, --revogar-acesso-usuario ou "
+        + "--restaurar-acesso-usuario.");
     Environment.ExitCode = 1;
     return;
 }
 
 if (provisionarProprietario
     || trocarSenhaProprietario
-    || provisionarUsuario)
+    || provisionarUsuario
+    || redefinirSenhaUsuario
+    || revogarAcessoUsuario
+    || restaurarAcessoUsuario)
 {
     var connectionStringAdministrativo =
         builder.Configuration.GetConnectionString("DefaultConnection");
@@ -67,12 +84,19 @@ if (provisionarProprietario
 
     builder.Services.AddDbContext<AppDbContext>(options =>
         options.UseNpgsql(connectionStringAdministrativo));
+    // Token providers só no ramo administrativo, para a
+    // recuperação gerar e consumir o token no mesmo processo;
+    // chaves efêmeras de DataProtection bastam para isso. O
+    // registro principal da API não tem token providers nem
+    // recuperação por e-mail.
+    builder.Services.AddDataProtection();
     builder.Services.AddIdentityCore<Usuario>(options =>
         {
             options.User.RequireUniqueEmail = true;
             options.SignIn.RequireConfirmedEmail = false;
         })
-        .AddEntityFrameworkStores<AppDbContext>();
+        .AddEntityFrameworkStores<AppDbContext>()
+        .AddDefaultTokenProviders();
 
     var appAdministrativo = builder.Build();
 
@@ -82,8 +106,18 @@ if (provisionarProprietario
         : trocarSenhaProprietario
             ? await TrocaSenhaProprietario.ExecutarAsync(
                 appAdministrativo.Services)
-            : await ProvisionamentoUsuario.ExecutarAsync(
-                appAdministrativo.Services);
+            : provisionarUsuario
+                ? await ProvisionamentoUsuario.ExecutarAsync(
+                    appAdministrativo.Services)
+                : redefinirSenhaUsuario
+                    ? await RedefinicaoSenhaUsuario.ExecutarAsync(
+                        appAdministrativo.Services)
+                    : revogarAcessoUsuario
+                        ? await AcessoAdministrativoUsuario.RevogarAsync(
+                            appAdministrativo.Services)
+                        : await AcessoAdministrativoUsuario
+                            .RestaurarAsync(
+                                appAdministrativo.Services);
     return;
 }
 

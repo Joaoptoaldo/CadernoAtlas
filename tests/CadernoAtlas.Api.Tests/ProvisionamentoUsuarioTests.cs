@@ -165,28 +165,6 @@ public sealed class ProvisionamentoUsuarioTests : IDisposable
         Assert.Equal(0, await ContarUsuariosAsync());
     }
 
-    [Theory]
-    [InlineData(false, false, false, false)]
-    [InlineData(true, false, false, false)]
-    [InlineData(false, true, false, false)]
-    [InlineData(false, false, true, false)]
-    [InlineData(true, true, false, true)]
-    [InlineData(true, false, true, true)]
-    [InlineData(false, true, true, true)]
-    [InlineData(true, true, true, true)]
-    public void ModosConflitam_MaisDeUmAtivo_Conflita(
-        bool provisionarProprietario,
-        bool trocarSenhaProprietario,
-        bool provisionarUsuario,
-        bool esperado)
-    {
-        Assert.Equal(
-            esperado,
-            ProvisionamentoUsuario.ModosConflitam(
-                provisionarProprietario,
-                trocarSenhaProprietario,
-                provisionarUsuario));
-    }
 
     private void DefinirVariaveis(
         string? email, string? senha, string? nome)

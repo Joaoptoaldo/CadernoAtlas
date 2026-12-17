@@ -351,7 +351,18 @@ indica a fonte oficial de cada assunto. Os principais são:
   idempotência); os modos administrativos são mutuamente
   exclusivos. Nenhuma conta de segundo usuário foi criada por esse
   comando nesta etapa, e não há recuperação automática de senha: a
-  troca pela própria pessoa exige conhecer a senha atual.
+  troca pela própria pessoa exige conhecer a senha atual. A
+  recuperação de quem esqueceu é administrativa, por linha de
+  comando (`--redefinir-senha-usuario=true`, token gerado e
+  consumido no mesmo processo, sem e-mail nem endpoint, senha
+  temporária em variável da sessão trocada no primeiro acesso), e
+  o acesso pode ser revogado e restaurado administrativamente
+  (`--revogar-acesso-usuario=true` /
+  `--restaurar-acesso-usuario=true`): revogar impede login novo na
+  hora e derruba sessões na próxima revalidação do cookie
+  (intervalo padrão de 30 minutos), sem excluir dados, e
+  recuperar a senha de uma conta revogada não a reativa — só a
+  restauração libera o acesso.
 - A descoberta de concursos externos depende de um catálogo de terceiros e
   vem desabilitada por padrão; sem ativação, ela responde `503` de forma
   controlada, e o restante da plataforma continua funcionando.

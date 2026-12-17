@@ -19,14 +19,6 @@ public static class TrocaSenhaProprietario
     public const string VariavelSenhaNova =
         "CADERNOATLAS_PROPRIETARIO_SENHA_NOVA";
 
-    /// <summary>
-    /// Os dois modos administrativos são mutuamente exclusivos: com
-    /// ambos ativos, a inicialização falha antes de acessar o banco.
-    /// </summary>
-    public static bool ModosConflitam(
-        bool provisionar, bool trocarSenha) =>
-        provisionar && trocarSenha;
-
     public static async Task<int> ExecutarAsync(IServiceProvider services)
     {
         var email = Environment.GetEnvironmentVariable(

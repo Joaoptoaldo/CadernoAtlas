@@ -1173,7 +1173,16 @@ troca administrativa da senha da conta proprietária continua por linha de
 comando (`--trocar-senha-proprietario=true`, validando a senha
 atual, com e-mail e senhas em variáveis de ambiente da sessão), e o
 provisionamento de um usuário autorizado também
-(`--provisionar-usuario=true`, e-mail não confirmado, idempotente),
-com os modos administrativos mutuamente exclusivos; cookies
-emitidos antes da troca podem sobreviver até a próxima revalidação
-do security stamp (intervalo padrão de 30 minutos).
+(`--provisionar-usuario=true`, e-mail não confirmado, idempotente).
+A recuperação de quem esqueceu a senha é administrativa
+(`--redefinir-senha-usuario=true`, token gerado e consumido no
+mesmo processo, sem e-mail nem endpoint; limpa o bloqueio
+temporário, mas preserva revogação administrativa), e o acesso
+pode ser revogado e restaurado administrativamente
+(`--revogar-acesso-usuario=true` /
+`--restaurar-acesso-usuario=true`): revogar impede login novo na
+hora, sem excluir dados, e uma sessão já aberta pode sobreviver
+até a próxima revalidação do security stamp (intervalo padrão de
+30 minutos). Os seis modos administrativos são mutuamente
+exclusivos; cookies emitidos antes da troca podem sobreviver até
+a próxima revalidação do security stamp.

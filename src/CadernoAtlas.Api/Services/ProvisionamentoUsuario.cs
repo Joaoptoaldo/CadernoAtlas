@@ -26,18 +26,6 @@ public static class ProvisionamentoUsuario
     public const string VariavelNome =
         "CADERNOATLAS_USUARIO_NOME";
 
-    /// <summary>
-    /// Os modos administrativos são mutuamente exclusivos: com mais
-    /// de um ativo, a inicialização falha antes de acessar o banco.
-    /// </summary>
-    public static bool ModosConflitam(
-        bool provisionarProprietario,
-        bool trocarSenhaProprietario,
-        bool provisionarUsuario) =>
-        (provisionarProprietario ? 1 : 0)
-        + (trocarSenhaProprietario ? 1 : 0)
-        + (provisionarUsuario ? 1 : 0) > 1;
-
     public static async Task<int> ExecutarAsync(IServiceProvider services)
     {
         var email = Environment.GetEnvironmentVariable(VariavelEmail);

@@ -384,7 +384,25 @@ registrados a partir de uma execução verificável.
   antiforgery, validação da senha atual e da política da nova,
   sessão renovada no sucesso; sem recuperação para quem não conhece
   a atual). Nenhuma conta de segundo usuário foi
-  criada nesta etapa. A troca atualiza o security stamp; cookies emitidos antes
+  criada nesta etapa. Quem esqueceu a senha é recuperado
+  administrativamente pelo modo `--redefinir-senha-usuario=true`
+  (e-mail e senha temporária nova em variáveis da sessão
+  `CADERNOATLAS_USUARIO_EMAIL`/`_SENHA_TEMPORARIA_NOVA`; token de
+  redefinição gerado e consumido no mesmo processo, só no ramo
+  administrativo, sem e-mail nem endpoint; vale também para a
+  conta proprietária; limpa o bloqueio temporário e o contador de
+  tentativas, mas preserva uma revogação administrativa). O
+  acesso pode ser revogado e restaurado pelos modos
+  `--revogar-acesso-usuario=true` e
+  `--restaurar-acesso-usuario=true` (e-mail em
+  `CADERNOATLAS_USUARIO_EMAIL`): a revogação é um valor reservado
+  de `LockoutEnd` (9999-01-01), distinto do bloqueio temporário
+  por tentativas, impede login novo na hora e atualiza o security
+  stamp — uma sessão já aberta pode sobreviver até a próxima
+  revalidação do cookie (intervalo padrão de 30 minutos); nenhum
+  dado é excluído, restaurar não redefine a senha e recuperar a
+  senha de conta revogada não a reativa. Os seis modos
+  administrativos são mutuamente exclusivos. A troca atualiza o security stamp; cookies emitidos antes
   podem sobreviver até a próxima revalidação (intervalo padrão de
   30 minutos), e apagar a cópia local do cookie não revoga cópias
   existentes em outros lugares. As entidades raiz têm `UsuarioId`
