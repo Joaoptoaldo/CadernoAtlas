@@ -119,9 +119,11 @@ resultado incerto na interface.
   backend precisa estar iniciado para a interface funcionar. A API exige
   sessão por cookie e token antiforgery nas escritas; o cliente HTTP da Web
   já guarda o token em memória, envia `X-CSRF-TOKEN`, renova e repete uma
-  vez diante do `400` do antiforgery e avisa `401` de operação protegida,
-  mas ainda não há tela de login nem guarda de sessão, então as chamadas
-  protegidas recebem `401` até essa integração ser implementada.
+  vez diante do `400` do antiforgery e avisa `401` de operação protegida.
+  A guarda de sessão restaura a sessão na abertura (`GET /api/auth/me` +
+  `/api/auth/csrf`) e só monta as páginas de dados autenticado; ainda não
+  há tela de login, então sem sessão válida a Web mostra apenas a tela
+  provisória de não autenticado.
 - A **autenticação** da API usa cookie do ASP.NET Core Identity. O login é
   explícito (`POST /api/auth/login`), não há cadastro público, e as operações
   de escrita também exigem o token antiforgery de `GET /api/auth/csrf`.
