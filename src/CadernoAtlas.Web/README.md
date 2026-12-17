@@ -56,6 +56,8 @@ A navegação tem sete seções. A seção inicial é o planejamento semanal.
   **Confirmar nova senha** (botões **Cancelar** e **Alterar senha**):
   a confirmação é conferida na interface, as senhas são limpas após
   falha e após sucesso, e a sessão continua ativa depois da troca.
+  Excesso de tentativas (`429`) exibe a espera aproximada do
+  `Retry-After` quando a API a informa, sem encerrar a sessão.
 - Não há cadastro público nem recuperação de senha na Web: a troca
   exige conhecer a senha atual.
 
@@ -291,7 +293,9 @@ fixa por configuração do Vite.
   limpa sessão e token em `204` ou `401` e preserva a sessão, com aviso,
   em falha de rede. A troca da própria senha
   (`POST /api/auth/trocar-senha`) valida a senha atual no servidor,
-  renova a sessão no sucesso e não exige novo login.
+  renova a sessão no sucesso e não exige novo login; o `429` do
+  rate limiting da rota é mapeado com a espera do `Retry-After`
+  para o diálogo, no mesmo padrão do login.
 - Em desenvolvimento, `vite.config.js` configura o proxy do servidor do
   Vite: chamadas para `/api` são encaminhadas para
   `https://localhost:7130`, que é o endereço do perfil `https` da API. Os

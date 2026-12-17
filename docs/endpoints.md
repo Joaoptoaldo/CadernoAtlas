@@ -1136,7 +1136,7 @@ limitado por IP de origem: 10 tentativas a cada 5 minutos (janela
 deslizante, sem fila); acima disso, `429` ProblemDetails
 (`application/problem+json`) com header `Retry-After` em segundos,
 sem mencionar conta alguma e sem alimentar o bloqueio por conta.
-Nenhum outro endpoint é limitado. Atrás de proxy reverso, os
+Atrás de proxy reverso, os
 forwarded headers só são aceitos de proxies/redes confiáveis
 declarados na configuração (`Proxy`, desligado por padrão).
 
@@ -1150,8 +1150,13 @@ após a mudança do security stamp. Senha atual incorreta, nova senha
 igual à atual ou fora da política do Identity: `400` ProblemDetails
 com a mensagem para corrigir a tentativa, sem alterar nada; sem
 sessão, `401`; sem token antiforgery, o `400` genérico das demais
-escritas. Não é recuperação: quem não conhece a senha atual não usa
-esta rota.
+escritas. A rota tem rate limiting próprio: 10 tentativas a cada
+5 minutos por usuário autenticado e IP de origem (janela
+deslizante, sem fila); acima disso, `429` ProblemDetails
+(`application/problem+json`) com header `Retry-After` em segundos.
+Estourar a cota não alimenta o lockout do Identity nem bloqueia a
+conta — só esta rota espera a janela. Não é recuperação: quem não
+conhece a senha atual não usa esta rota.
 
 ### POST /api/auth/logout
 

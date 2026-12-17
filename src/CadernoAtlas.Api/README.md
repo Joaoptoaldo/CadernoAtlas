@@ -43,7 +43,7 @@ CadernoAtlas.Api/
 │   ├── TarefasDemanda/
 │   └── TopicosEdital/
 ├── Controllers/          # Endpoints HTTP, validação e coordenação
-├── Extensions/           # Extensões (Guid do usuário, rate limiting do login)
+├── Extensions/           # Extensões (Guid do usuário, rate limiting de login e troca de senha)
 ├── Interfaces/           # Interfaces dos serviços de aplicação
 ├── Data/
 │   ├── AppDbContext.cs   # Mapeamentos e restrições do EF Core
@@ -353,7 +353,11 @@ registrados a partir de uma execução verificável.
   de fechamento) e o login tem rate limiting por IP (10 tentativas
   a cada 5 minutos, janela deslizante, `429` ProblemDetails com
   `Retry-After`; contadores em memória por instância e cota
-  compartilhada atrás do mesmo NAT são limitações conhecidas) e
+  compartilhada atrás do mesmo NAT são limitações conhecidas), a
+  troca da própria senha tem rate limiting próprio por usuário
+  autenticado e IP (10 tentativas a cada 5 minutos, janela
+  deslizante, `429` ProblemDetails com `Retry-After`, sem alimentar
+  o lockout do Identity nem bloquear a conta) e
   verificação fictícia de hash nos caminhos sem verificação real
   (e-mail inexistente, conta já bloqueada, conta sem hash e conta
   não permitida), com exatamente uma verificação de senha por
