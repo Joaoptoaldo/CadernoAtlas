@@ -117,9 +117,11 @@ resultado incerto na interface.
 - A **Web** consome a API por caminhos relativos `/api/...`. Em
   desenvolvimento, o Vite faz proxy dessas chamadas para a API local, então o
   backend precisa estar iniciado para a interface funcionar. A API exige
-  sessão por cookie e token antiforgery nas escritas; a Web ainda não tem tela
-  de login nem integração com o token, então as chamadas protegidas recebem
-  `401` até essa integração ser implementada.
+  sessão por cookie e token antiforgery nas escritas; o cliente HTTP da Web
+  já guarda o token em memória, envia `X-CSRF-TOKEN`, renova e repete uma
+  vez diante do `400` do antiforgery e avisa `401` de operação protegida,
+  mas ainda não há tela de login nem guarda de sessão, então as chamadas
+  protegidas recebem `401` até essa integração ser implementada.
 - A **autenticação** da API usa cookie do ASP.NET Core Identity. O login é
   explícito (`POST /api/auth/login`), não há cadastro público, e as operações
   de escrita também exigem o token antiforgery de `GET /api/auth/csrf`.
@@ -314,8 +316,9 @@ indica a fonte oficial de cada assunto. Os principais são:
   (10 tentativas por IP a cada 5 minutos, `429` com `Retry-After`)
   e a verificação fictícia de hash iguala o custo de login de
   e-mail inexistente ao de senha incorreta, contra enumeração
-  temporal de contas; ainda não há tela de login ou
-  integração de CSRF na Web (E4 pendente).
+  temporal de contas; o cliente HTTP da Web já trata o token
+  antiforgery e o `401` central (E4.1), mas ainda não há tela de
+  login nem guarda de sessão (restante do E4 pendente).
   As chamadas atuais da Web a endpoints protegidos recebem `401`. A
   propriedade está fechada no banco: `UsuarioId` é obrigatório nas
   entidades raiz, preenchido na criação a partir do usuário

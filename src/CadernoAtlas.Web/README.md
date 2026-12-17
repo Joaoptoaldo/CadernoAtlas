@@ -204,7 +204,7 @@ CadernoAtlas.Web/
     ├── main.tsx          # Entrada: Bootstrap CSS, StrictMode, #root
     ├── App.tsx           # Reexporta app/App
     ├── styles/           # Variáveis, global, tema Bootstrap, componentes e layout
-    ├── apiClient.ts      # Cliente HTTP único (fetch + Problem Details)
+    ├── apiClient.ts      # Cliente HTTP único (fetch, Problem Details, CSRF)
     ├── app/              # Shell, navegação e orquestração das páginas
     │   ├── App.tsx
     │   ├── AppLayout.tsx
@@ -240,13 +240,23 @@ fixa por configuração do Vite.
 
 - Todas as chamadas usam caminhos relativos `/api/...`, por meio de
   `src/apiClient.ts` (`apiGet`, `apiPost`, `apiPut` e `apiDelete`, sobre
-  `fetch`). Erros da API em Problem Details são convertidos em mensagens
-  legíveis, preservando o código HTTP para os tratamentos específicos (por
-  exemplo, o estado de indisponibilidade da descoberta). O cliente não
-  implementa login nem obtém ou envia o token antiforgery. Em chamadas
-  same-origin, o navegador pode enviar cookies existentes automaticamente,
-  mas sem uma sessão válida a API responde `401`; as operações de escrita
-  também exigem `X-CSRF-TOKEN`.
+  `fetch`, sempre com `credentials: 'same-origin'`). Erros da API em
+  Problem Details são convertidos em mensagens legíveis, preservando o
+  código HTTP para os tratamentos específicos (por exemplo, o estado de
+  indisponibilidade da descoberta).
+- O cliente guarda o token antiforgery somente em memória
+  (`fetchCsrfToken` busca `GET /api/auth/csrf`; `setCsrfToken` e
+  `clearCsrfToken` ajustam o valor) e envia `X-CSRF-TOKEN` nas escritas,
+  exceto no login, que é a única escrita sem token no servidor. Diante do
+  `400` do antiforgery — ProblemDetails genérico com título
+  `Bad Request`, sem `detail` e sem `errors` — ele renova o token e
+  repete a escrita uma única vez; `400` de validação ou de domínio não é
+  repetido. Um `401` em operação protegida avisa o callback registrado
+  com `setUnauthorizedHandler` (uma vez, mesmo com requisições
+  simultâneas); `401` nas rotas de autenticação e `403` não avisam.
+  Ainda não há tela de login nem guarda de sessão: quem chama
+  `fetchCsrfToken` e registra o callback é a camada de sessão, nas
+  próximas entregas do E4. Sem sessão válida, a API responde `401`.
 - Em desenvolvimento, `vite.config.js` configura o proxy do servidor do
   Vite: chamadas para `/api` são encaminhadas para
   `http://localhost:5233`, que é o endereço do perfil `http` da API.
