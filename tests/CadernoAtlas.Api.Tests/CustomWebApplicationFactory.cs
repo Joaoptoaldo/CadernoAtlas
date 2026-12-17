@@ -16,6 +16,7 @@ using CadernoAtlas.Api.Models;
 using Microsoft.AspNetCore.Identity;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.Extensions.Options;
 
 namespace CadernoAtlas.Api.Tests;
 
@@ -28,6 +29,8 @@ public sealed class CustomWebApplicationFactory
     private readonly bool _forwardedHeaders;
     private readonly string? _proxyConhecido;
     private readonly string? _caminhoBanco;
+    private readonly PasswordHasherContador? _contadorHash;
+    private readonly bool _exigirEmailConfirmado;
 
     // limiteLogin alto por padrão para o login real das
     // factories não estourar a cota; null usa o valor de
@@ -41,7 +44,9 @@ public sealed class CustomWebApplicationFactory
         int? limiteLogin = 1000,
         bool forwardedHeaders = false,
         string? proxyConhecido = null,
-        string? caminhoBanco = null)
+        string? caminhoBanco = null,
+        PasswordHasherContador? contadorHash = null,
+        bool exigirEmailConfirmado = false)
     {
         _timeProvider = timeProvider;
         BancoDisponivel = bancoDisponivel;
@@ -50,6 +55,8 @@ public sealed class CustomWebApplicationFactory
         _forwardedHeaders = forwardedHeaders;
         _proxyConhecido = proxyConhecido;
         _caminhoBanco = caminhoBanco;
+        _contadorHash = contadorHash;
+        _exigirEmailConfirmado = exigirEmailConfirmado;
     }
 
     private bool BancoDisponivel { get; }
@@ -399,6 +406,27 @@ public sealed class CustomWebApplicationFactory
                     options.UseSqlite(connection);
                 });
 
+            if (_contadorHash is not null)
+            {
+                // Decorador contador do hasher (hash fictício):
+                // delega ao PasswordHasher real com as opções
+                // configuradas, só contando as chamadas.
+                var contador = _contadorHash;
+                services.RemoveAll<IPasswordHasher<Usuario>>();
+                services.AddScoped<IPasswordHasher<Usuario>>(
+                    serviceProvider => new PasswordHasherContadorDecorador(
+                        new PasswordHasher<Usuario>(
+                            serviceProvider.GetRequiredService<
+                                IOptions<PasswordHasherOptions>>()),
+                        contador));
+            }
+
+            if (_exigirEmailConfirmado)
+            {
+                services.Configure<IdentityOptions>(options =>
+                    options.SignIn.RequireConfirmedEmail = true);
+            }
+
             if (_concursoProvider is not null)
             {
                 services.RemoveAll<IConcursoProvider>();
@@ -456,5 +484,50 @@ public sealed class CustomWebApplicationFactory
             throw new InvalidOperationException(
                 "A conexão de teste está indisponível.");
         }
+    }
+}
+
+
+// Contador compartilhado das chamadas ao hasher, para a prova
+// estrutural do hash fictício: Verify e Hash contados à parte
+// (a geração inicial do hash fictício chama HashPassword uma
+// vez na subida do host).
+public sealed class PasswordHasherContador
+{
+    private int _verificacoes;
+    private int _hashes;
+
+    public int Verificacoes => Volatile.Read(ref _verificacoes);
+    public int Hashes => Volatile.Read(ref _hashes);
+
+    public void RegistrarVerificacao() =>
+        Interlocked.Increment(ref _verificacoes);
+
+    public void RegistrarHash() =>
+        Interlocked.Increment(ref _hashes);
+
+    public void Zerar()
+    {
+        Volatile.Write(ref _verificacoes, 0);
+        Volatile.Write(ref _hashes, 0);
+    }
+}
+
+internal sealed class PasswordHasherContadorDecorador(
+    IPasswordHasher<Usuario> interno,
+    PasswordHasherContador contador) : IPasswordHasher<Usuario>
+{
+    public string HashPassword(Usuario user, string password)
+    {
+        contador.RegistrarHash();
+        return interno.HashPassword(user, password);
+    }
+
+    public PasswordVerificationResult VerifyHashedPassword(
+        Usuario user, string hashedPassword, string providedPassword)
+    {
+        contador.RegistrarVerificacao();
+        return interno.VerifyHashedPassword(
+            user, hashedPassword, providedPassword);
     }
 }

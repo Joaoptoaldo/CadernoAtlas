@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using CadernoAtlas.Api.Extensions;
+using CadernoAtlas.Api.Services;
 
 namespace CadernoAtlas.Api.Controllers;
 
@@ -17,18 +18,28 @@ namespace CadernoAtlas.Api.Controllers;
 [Route("api/auth")]
 public sealed class AuthController : ControllerBase
 {
+    // Instância vazia reutilizável: o PasswordHasher padrão não
+    // usa dados do usuário no cálculo.
+    private static readonly Usuario UsuarioFicticio = new();
+
     private readonly UserManager<Usuario> _userManager;
     private readonly SignInManager<Usuario> _signInManager;
     private readonly IAntiforgery _antiforgery;
+    private readonly IPasswordHasher<Usuario> _passwordHasher;
+    private readonly HashFicticioLogin _hashFicticio;
 
     public AuthController(
         UserManager<Usuario> userManager,
         SignInManager<Usuario> signInManager,
-        IAntiforgery antiforgery)
+        IAntiforgery antiforgery,
+        IPasswordHasher<Usuario> passwordHasher,
+        HashFicticioLogin hashFicticio)
     {
         _userManager = userManager;
         _signInManager = signInManager;
         _antiforgery = antiforgery;
+        _passwordHasher = passwordHasher;
+        _hashFicticio = hashFicticio;
     }
 
     // Login é o único endpoint de escrita sem token antiforgery:
@@ -48,8 +59,23 @@ public sealed class AuthController : ControllerBase
         // UserName == Email.
         var usuario = await _userManager.FindByEmailAsync(request.Email);
 
-        if (usuario is null)
+        // Verificação fictícia (D-RL-6): nos caminhos em que o
+        // Identity não verificaria senha alguma, executa uma
+        // verificação com o mesmo custo de PBKDF2 de uma senha
+        // incorreta, para o tempo de resposta não revelar se a
+        // conta existe. Exatamente uma verificação por tentativa
+        // em todos os caminhos; resultado sempre descartado.
+        if (usuario is null
+            || string.IsNullOrEmpty(usuario.PasswordHash)
+            || await _userManager.IsLockedOutAsync(usuario))
         {
+            // Conta já bloqueada é detectada antes do sign-in:
+            // se a própria tentativa atingir o limite de lockout,
+            // a verificação real já aconteceu e nenhuma fictícia
+            // é executada (sem PBKDF2 duplicado). Resta uma janela
+            // residual de concorrência entre esta consulta e a
+            // verificação interna do Identity, aceita e registrada.
+            VerificarSenhaFicticia(request.Senha);
             return CredenciaisInvalidas();
         }
 
@@ -58,6 +84,13 @@ public sealed class AuthController : ControllerBase
             request.Senha,
             isPersistent: true,
             lockoutOnFailure: true);
+
+        if (resultado.IsNotAllowed)
+        {
+            // Regras de acesso do Identity interromperam antes da
+            // verificação de senha: complementa com a fictícia.
+            VerificarSenhaFicticia(request.Senha);
+        }
 
         // Falha uniforme: e-mail inexistente, senha incorreta e
         // conta bloqueada retornam o mesmo 401, sem revelar se a
@@ -98,6 +131,12 @@ public sealed class AuthController : ControllerBase
     {
         var tokens = _antiforgery.GetAndStoreTokens(HttpContext);
         return Ok(new { token = tokens.RequestToken });
+    }
+
+    private void VerificarSenhaFicticia(string senha)
+    {
+        _passwordHasher.VerifyHashedPassword(
+            UsuarioFicticio, _hashFicticio.Hash, senha);
     }
 
     private ActionResult<UsuarioResponse> CredenciaisInvalidas()
