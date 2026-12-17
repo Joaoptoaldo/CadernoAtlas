@@ -176,8 +176,11 @@ sessões planejadas da semana e da distribuição por demanda.
   formulário avisa quando o conteúdo usa essas construções, e o
   modo Markdown as mantém exatamente. Não há
   anexos, pastas, tags
-  nem vínculo com concursos, disciplinas ou tópicos, e os registros
-  não são separados por usuário. O fluxo foi validado de forma integrada
+  nem vínculo com concursos, disciplinas ou tópicos. Os registros são
+  separados por proprietário na API, pela identidade autenticada
+  (isolamento concluído e testado, E3): cada usuário só enxerga os
+  próprios cadernos, seções e anotações. Não há interface de gestão de
+  usuários, e o segundo usuário ainda não foi liberado. O fluxo foi validado de forma integrada
   em 14/12/2026, com a API apontada ao banco descartável de testes e a
   interface executada no navegador (criação, edição, persistência após
   recarregar e exclusões em cascata). Pendências conhecidas: revisão com

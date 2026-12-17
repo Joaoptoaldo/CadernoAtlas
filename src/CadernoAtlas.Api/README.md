@@ -360,8 +360,8 @@ registrados a partir de uma execução verificável.
   tempo de resposta idêntico, pois banco e rede continuam
   variando, e hashes legados com parâmetros antigos podem custar
   diferente do fictício vigente, mas
-  o segundo usuário continua bloqueado até a rotação da credencial
-  comprometida e a conclusão do E4, e a conta
+  o segundo usuário ainda não foi liberado e segue pendente de
+  decisão explícita e da preparação operacional, e a conta
   proprietária é provisionada administrativamente com
   `--provisionar-proprietario=true`, com e-mail e senha em variáveis
   de ambiente da sessão (`CADERNOATLAS_PROPRIETARIO_EMAIL`/`_SENHA`,
@@ -393,10 +393,12 @@ registrados a partir de uma execução verificável.
   níveis (pai de outro dono responde o mesmo 400 genérico de pai inválido).
   Com a varredura final (E3.6), o isolamento por proprietário está
   concluído e o login é limitado por IP; mesmo assim, nenhum
-  segundo usuário é liberado antes da rotação da credencial
-  comprometida e da conclusão do E4, o cadastro público segue
+  segundo usuário foi liberado: a liberação segue pendente de decisão
+  explícita e da preparação operacional, o cadastro público segue
   desabilitado no servidor e a integração de autenticação/CSRF na
-  Web (E4) segue pendente. Forwarded headers são desligados por
+  Web (E4) está concluída, com tela de login e logout. A separação
+  acontece na API, pela identidade autenticada; não há interface de
+  gestão de usuários. Forwarded headers são desligados por
   padrão (`Proxy:ForwardedHeadersEnabled`); atrás de proxy reverso,
   o ambiente declara os proxies/redes confiáveis
   (`Proxy:KnownProxies`/`KnownNetworks`) — ligado sem declaração, a

@@ -29,9 +29,9 @@ Este documento descreve detalhadamente todos os endpoints HTTP implementados na 
   resposta é `401`. Não há cadastro público: `/register` responde
   `404`, anônimo ou autenticado. O isolamento por proprietário está
   concluído e testado em todos os agregados (registro de outro dono
-  responde o mesmo `404` de inexistente); o segundo usuário continua
-  bloqueado até a rotação da credencial comprometida e a conclusão
-  do E4, mesmo com o rate limiting no login entregue e a
+  responde o mesmo `404` de inexistente); o segundo usuário ainda
+  não foi liberado e segue pendente de decisão explícita e da
+  preparação operacional, mesmo com o rate limiting no login entregue e a
   verificação fictícia de hash contra enumeração temporal de
   contas (uma verificação de senha por tentativa, inclusive para
   e-mail inexistente). Operações de escrita (POST/PUT/PATCH/DELETE) exigem o

@@ -402,8 +402,12 @@ entidade HTML nomeada e subscrito com `~` único só são preservados
 no modo Markdown, com aviso no formulário. Validação em code points,
 proteção de rascunhos e o mesmo tratamento de resultados incertos. Não foram
 implementados anexos, pastas, tags, favoritos, vínculo com concursos,
-disciplinas ou tópicos, nem separação por usuário — dependem de
-decisão de produto. A Entrega 4 validou o fluxo de forma integrada em
+disciplinas ou tópicos — dependem de decisão de produto. A separação
+por usuário foi entregue depois, na API, pela identidade autenticada
+(isolamento concluído e testado em todos os agregados, E3, com login
+na Web no E4): cada usuário só enxerga os próprios registros, sem
+interface de gestão de usuários e sem liberação do segundo usuário,
+que segue pendente de decisão explícita e da preparação operacional. A Entrega 4 validou o fluxo de forma integrada em
 14/12/2026: categoria PostgreSQL aprovada no banco descartável
 `cadernoatlas_test`, API apontada a esse banco somente pela variável de
 sessão (sem tocar o banco de desenvolvimento) e a Web no navegador
