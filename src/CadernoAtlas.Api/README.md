@@ -464,6 +464,8 @@ registrados a partir de uma execução verificável.
 - [Endpoints da API](../../docs/endpoints.md) — contratos HTTP completos.
 - [Ambiente PostgreSQL](../../docs/ambiente-postgresql.md) — conexões,
   migrations e aplicação controlada de scripts.
+- [Backup, restauração e retenção](../../docs/backup-restauracao.md) —
+  rotina semanal, proteção do arquivo, ensaio de restauração e descarte.
 - [Testes PostgreSQL](../../docs/testes-postgresql.md) — categoria de testes
   com banco real.
 - [Índice da documentação](../../docs/README.md) — fonte oficial de cada

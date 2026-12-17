@@ -82,6 +82,10 @@ organiza a evolução da interface que consome os contratos existentes.
   idempotente para associar registros existentes à conta proprietária. Deve
   ser executado manualmente fora das migrations, com a API parada, conforme
   os procedimentos de [ambiente-postgresql.md](ambiente-postgresql.md).
+- [Backup, restauração e retenção](backup-restauracao.md) — rotina semanal,
+  proteção do arquivo, ensaio de restauração, retenção de 28 dias e limites
+  da exclusão em backups retidos. É a fonte oficial desse procedimento; os
+  scripts versionados ficam em [`scripts/backup/`](../scripts/backup/).
 
 ## Histórico e validações
 
@@ -121,6 +125,8 @@ Cada assunto deve ter uma fonte preferencial, sem duplicação desnecessária:
 - [ambiente-postgresql.md](ambiente-postgresql.md) e
   [testes-postgresql.md](testes-postgresql.md) — ambiente PostgreSQL e
   procedimentos de teste relacionados.
+- [backup-restauracao.md](backup-restauracao.md) — backup semanal,
+  restauração ensaiada, retenção e descarte.
 - [historico-implementacao-e-validacao.md](historico-implementacao-e-validacao.md)
   — registros históricos datados, não a fonte primária do estado atual.
 

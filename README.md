@@ -164,6 +164,8 @@ CadernoAtlas/
 │   └── CadernoAtlas.Web.Tests/     # Testes da Web (Vitest)
 ├── docs/                           # Documentação complementar
 │   └── README.md                   # Índice oficial da documentação
+├── scripts/
+│   └── backup/                     # Backup, restauração ensaiada e retenção
 ├── AGENTS.md                       # Instruções para agentes de IA
 └── LICENSE                         # Licença MIT
 ```
@@ -303,6 +305,8 @@ indica a fonte oficial de cada assunto. Os principais são:
 - [Ambiente PostgreSQL](docs/ambiente-postgresql.md) e
   [testes PostgreSQL](docs/testes-postgresql.md) — conexões, migrations e a
   categoria de testes que depende do banco real.
+- [Backup, restauração e retenção](docs/backup-restauracao.md) — rotina
+  semanal, proteção do arquivo, ensaio de restauração e descarte.
 - [Escopo do MVP](docs/escopo-mvp.md) — escopo original/expandido do MVP da
   API; é uma referência de escopo, não o inventário atual da plataforma.
 - [AGENTS.md](AGENTS.md) — regras de trabalho para agentes de IA neste

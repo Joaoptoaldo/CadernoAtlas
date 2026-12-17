@@ -6,6 +6,10 @@
 # dotenv files
 .env
 
+# Backups do banco
+*.dump
+*.dump.age
+
 /cadernoatlas-figma.json
 
 # User-specific files
