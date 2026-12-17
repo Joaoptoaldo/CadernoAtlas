@@ -320,7 +320,9 @@ indica a fonte oficial de cada assunto. Os principais são:
   (E3, com varredura final de fechamento), mas o segundo usuário
   continua bloqueado até decisão explícita de liberação; o rate
   limiting no login já está entregue
-  (10 tentativas por IP a cada 5 minutos, `429` com `Retry-After`)
+  (10 tentativas por IP a cada 5 minutos, `429` com `Retry-After`),
+  assim como o da troca da própria senha (10 tentativas a cada
+  5 minutos por usuário autenticado e IP, sem bloquear a conta)
   e a verificação fictícia de hash iguala o custo de login de
   e-mail inexistente ao de senha incorreta, contra enumeração
   temporal de contas; a Web completa o ciclo de autenticação na

@@ -197,6 +197,60 @@ describe('troca da própria senha (A2)', () => {
     ).toBeEnabled()
   })
 
+  it('429 exibe a espera aproximada, limpa as senhas e mantém a sessão', async () => {
+    const user = userEvent.setup()
+    setupFetch({
+      trocar: [
+        resposta({
+          status: 429,
+          data: {
+            title: 'Muitas tentativas de troca de senha.',
+            detail: 'Aguarde alguns minutos e tente novamente.',
+            status: 429,
+          },
+          headers: { 'Retry-After': '125' },
+        }),
+      ],
+    })
+    renderApp()
+    await abrirModal(user)
+
+    await preencher(user)
+    await user.click(screen.getByRole('button', { name: 'Alterar senha' }))
+
+    expect(await screen.findByRole('alert'))
+      .toHaveTextContent('Muitas tentativas de troca de senha.')
+    expect(screen.getByRole('alert'))
+      .toHaveTextContent('Aguarde aproximadamente 3 minutos')
+    expect(screen.getByLabelText('Senha atual')).toHaveValue('')
+    expect(screen.getByLabelText('Nova senha')).toHaveValue('')
+    expect(screen.getByLabelText('Confirmar nova senha')).toHaveValue('')
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(screen.queryByLabelText('E-mail')).not.toBeInTheDocument()
+  })
+
+  it('429 sem Retry-After válido usa a mensagem genérica', async () => {
+    const user = userEvent.setup()
+    setupFetch({
+      trocar: [
+        resposta({
+          status: 429,
+          data: { title: 'Too Many Requests', status: 429 },
+          headers: { 'Retry-After': 'em breve' },
+        }),
+      ],
+    })
+    renderApp()
+    await abrirModal(user)
+
+    await preencher(user)
+    await user.click(screen.getByRole('button', { name: 'Alterar senha' }))
+
+    expect(await screen.findByRole('alert'))
+      .toHaveTextContent('Aguarde alguns minutos e tente novamente.')
+    expect(screen.getByLabelText('Senha atual')).toHaveValue('')
+  })
+
   it('falha de rede informa a conexão e limpa as senhas', async () => {
     const user = userEvent.setup()
     setupFetch({ trocar: [new TypeError('Failed to fetch')] })

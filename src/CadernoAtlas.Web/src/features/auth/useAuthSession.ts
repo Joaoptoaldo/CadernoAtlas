@@ -195,8 +195,9 @@ export function useAuthSession(): AuthSession {
   // (RefreshSignInAsync), então o estado autenticado continua
   // sem novo login e sem buscar outro token: o antiforgery é
   // vinculado ao nome do usuário, que não muda. O 400 carrega
-  // a mensagem da API para corrigir a tentativa; o 401 já
-  // disparou o callback central de sessão expirada.
+  // a mensagem da API para corrigir a tentativa; o 429 do
+  // rate limiting da rota carrega a espera do Retry-After; o
+  // 401 já disparou o callback central de sessão expirada.
   const trocarSenha = useCallback(
     async (
       senhaAtual: string,
@@ -215,6 +216,13 @@ export function useAuthSession(): AuthSession {
               ok: false,
               tipo: 'validacao',
               mensagem: error.message,
+            }
+          }
+          if (error.status === 429) {
+            return {
+              ok: false,
+              tipo: 'limite',
+              retryAfterSeconds: error.retryAfterSeconds,
             }
           }
           if (error.status === 401) return { ok: false, tipo: 'sessao' }

@@ -111,10 +111,15 @@ public sealed class AuthController : ControllerBase
     // falha, nada é alterado. No sucesso, RefreshSignInAsync
     // renova o cookie com o novo security stamp, para a sessão
     // atual não cair na próxima revalidação. Sem recuperação:
-    // quem não conhece a senha atual não usa esta rota.
+    // quem não conhece a senha atual não usa esta rota. O
+    // ChangePasswordAsync não alimenta o lockout do Identity,
+    // então a rota tem rate limiting próprio por usuário e IP;
+    // estourar a cota retorna 429 sem bloquear a conta.
+    [EnableRateLimiting(RateLimitingLoginExtensions.PoliticaTrocarSenha)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     [HttpPost("trocar-senha")]
     public async Task<IActionResult> TrocarSenha(
         TrocarSenhaRequest request)

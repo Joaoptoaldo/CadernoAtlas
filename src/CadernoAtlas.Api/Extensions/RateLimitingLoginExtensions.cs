@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Claims;
 using System.Text.Json;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -9,13 +10,16 @@ using Microsoft.AspNetCore.RateLimiting;
 namespace CadernoAtlas.Api.Extensions;
 
 /// <summary>
-/// Rate limiting por IP no login e forwarded headers opt-in.
-/// Recurso nativo do ASP.NET Core, sem pacote novo; contadores
-/// em memória por instância (limitação documentada).
+/// Rate limiting do login (por IP) e da troca da própria
+/// senha (por usuário autenticado e IP), além dos forwarded
+/// headers opt-in. Recurso nativo do ASP.NET Core, sem pacote
+/// novo; contadores em memória por instância (limitação
+/// documentada).
 /// </summary>
 public static class RateLimitingLoginExtensions
 {
     public const string PoliticaLogin = "login";
+    public const string PoliticaTrocarSenha = "trocar-senha";
 
     /// <summary>
     /// Chave de partição: IP de origem normalizado. 
@@ -47,30 +51,42 @@ public static class RateLimitingLoginExtensions
         return endereco.ToString();
     }
 
+    /// <summary>
+    /// Chave da troca de senha: usuário das claims combinado ao IP normalizado. 
+    /// Assim, outro usuário no mesmo IP e o mesmo usuário em outro IP têm cotas independentes.
+    /// Requisição sem identidade válida usa partição anônima própria
+    /// e não consome a cota de uma conta.
+    /// </summary>
+    /// <param name="usuario">Usuário autenticado</param>
+    /// <param name="endereco">Endereço IP de origem</param>
+    /// <returns>Representação da chave de partição</returns>
+    public static string ChaveParticaoTrocarSenha(
+        ClaimsPrincipal? usuario,
+        IPAddress? endereco)
+    {
+        var ip = ChaveParticao(endereco);
+        var valor = usuario?.Identity?.IsAuthenticated == true
+            ? usuario.FindFirstValue(ClaimTypes.NameIdentifier)
+            : null;
+
+        if (Guid.TryParse(valor, out var usuarioId)
+            && usuarioId != Guid.Empty)
+        {
+            return $"{usuarioId:N}|{ip}";
+        }
+
+        return usuario?.Identity?.IsAuthenticated == true
+            ? $"autenticado-sem-id|{ip}"
+            : $"anonimo|{ip}";
+    }
+
     public static IServiceCollection AdicionarRateLimitingLogin(
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        var permitLimit = configuration.GetValue<int?>(
-            "RateLimiting:Login:PermitLimit");
-        var windowMinutes = configuration.GetValue<int?>(
-            "RateLimiting:Login:WindowMinutes");
-        var segments = configuration.GetValue<int?>(
-            "RateLimiting:Login:SegmentsPerWindow");
-
-        if (permitLimit is null or <= 0
-            || windowMinutes is null or <= 0
-            || segments is null or <= 0
-            || segments > windowMinutes)
-        {
-            throw new InvalidOperationException(
-                "Configuração inválida de RateLimiting:Login: " +
-                "PermitLimit, WindowMinutes e SegmentsPerWindow " +
-                "são obrigatórios e positivos, com segmentos " +
-                "no máximo iguais à janela em minutos.");
-        }
-
-        var janela = TimeSpan.FromMinutes(windowMinutes.Value);
+        var login = LerConfiguracao(configuration, "Login");
+        var trocarSenha = LerConfiguracao(
+            configuration, "TrocarSenha");
 
         services.AddRateLimiter(options =>
         {
@@ -80,18 +96,32 @@ public static class RateLimitingLoginExtensions
             options.AddPolicy(PoliticaLogin, context =>
                 RateLimitPartition.GetSlidingWindowLimiter(
                     ChaveParticao(context.Connection.RemoteIpAddress),
-                    _ => new SlidingWindowRateLimiterOptions
-                    {
-                        PermitLimit = permitLimit.Value,
-                        Window = janela,
-                        SegmentsPerWindow = segments.Value,
-                        QueueLimit = 0,
-                        AutoReplenishment = true
-                    }));
+                    _ => CriarOpcoes(login)));
+
+            // A autenticação roda antes do limitador para as
+            // claims estarem disponíveis nesta partição. A
+            // autorização e o controller continuam depois:
+            // nenhuma verificação de senha acontece antes da
+            // cota, e rejeitar aqui não alimenta o lockout do
+            // Identity nem bloqueia a conta.
+            options.AddPolicy(PoliticaTrocarSenha, context =>
+                RateLimitPartition.GetSlidingWindowLimiter(
+                    ChaveParticaoTrocarSenha(
+                        context.User,
+                        context.Connection.RemoteIpAddress),
+                    _ => CriarOpcoes(trocarSenha)));
 
             options.OnRejected = async (context, cancellationToken) =>
             {
                 var httpContext = context.HttpContext;
+                var politica = httpContext.GetEndpoint()?
+                    .Metadata
+                    .GetMetadata<EnableRateLimitingAttribute>()?
+                    .PolicyName;
+                var trocaSenha = politica == PoliticaTrocarSenha;
+                var janela = trocaSenha
+                    ? trocarSenha.Janela
+                    : login.Janela;
 
                 var retryAfter = janela;
                 if (context.Lease.TryGetMetadata(
@@ -107,10 +137,13 @@ public static class RateLimitingLoginExtensions
                 var logger = httpContext.RequestServices
                     .GetRequiredService<ILoggerFactory>()
                     .CreateLogger("RateLimitingLogin");
-                // Sem e-mail nem senha: o corpo nem é lido.
+                // Sem e-mail, senha nem identificador do usuário:
+                // o corpo nem é lido e a partição da troca não é
+                // registrada.
                 logger.LogWarning(
-                    "Login rejeitado por rate limiting da " +
-                    "partição {Particao}; Retry-After {Segundos}s.",
+                    "{Operacao} rejeitada por rate limiting do " +
+                    "IP {ParticaoIp}; Retry-After {Segundos}s.",
+                    trocaSenha ? "Troca de senha" : "Login",
                     ChaveParticao(
                         httpContext.Connection.RemoteIpAddress),
                     segundos);
@@ -126,8 +159,11 @@ public static class RateLimitingLoginExtensions
 
                 var problema = new ProblemDetails
                 {
-                    Title = "Muitas tentativas de login.",
-                    Detail = "Aguarde alguns minutos e tente novamente.",
+                    Title = trocaSenha
+                        ? "Muitas tentativas de troca de senha."
+                        : "Muitas tentativas de login.",
+                    Detail =
+                        "Aguarde alguns minutos e tente novamente.",
                     Status = StatusCodes.Status429TooManyRequests
                 };
 
@@ -138,6 +174,53 @@ public static class RateLimitingLoginExtensions
         });
 
         return services;
+    }
+
+    private sealed record ConfiguracaoRateLimiting(
+        int PermitLimit,
+        TimeSpan Janela,
+        int SegmentsPerWindow);
+
+    private static ConfiguracaoRateLimiting LerConfiguracao(
+        IConfiguration configuration,
+        string politica)
+    {
+        var permitLimit = configuration.GetValue<int?>(
+            $"RateLimiting:{politica}:PermitLimit");
+        var windowMinutes = configuration.GetValue<int?>(
+            $"RateLimiting:{politica}:WindowMinutes");
+        var segments = configuration.GetValue<int?>(
+            $"RateLimiting:{politica}:SegmentsPerWindow");
+
+        if (permitLimit is null or <= 0
+            || windowMinutes is null or <= 0
+            || segments is null or <= 0
+            || segments > windowMinutes)
+        {
+            throw new InvalidOperationException(
+                $"Configuração inválida de RateLimiting:{politica}: " +
+                "PermitLimit, WindowMinutes e SegmentsPerWindow " +
+                "são obrigatórios e positivos, com segmentos " +
+                "no máximo iguais à janela em minutos.");
+        }
+
+        return new ConfiguracaoRateLimiting(
+            permitLimit.Value,
+            TimeSpan.FromMinutes(windowMinutes.Value),
+            segments.Value);
+    }
+
+    private static SlidingWindowRateLimiterOptions CriarOpcoes(
+        ConfiguracaoRateLimiting configuracao)
+    {
+        return new SlidingWindowRateLimiterOptions
+        {
+            PermitLimit = configuracao.PermitLimit,
+            Window = configuracao.Janela,
+            SegmentsPerWindow = configuracao.SegmentsPerWindow,
+            QueueLimit = 0,
+            AutoReplenishment = true
+        };
     }
 
     /// <summary>
