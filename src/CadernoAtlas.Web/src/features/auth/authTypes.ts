@@ -28,3 +28,15 @@ export type LoginResultado =
   | { ok: false; tipo: 'formato' }
   | { ok: false; tipo: 'rede' }
   | { ok: false; tipo: 'indisponivel' }
+
+// Resultado da troca da própria senha (A2). O 400 carrega a
+// mensagem da API, escrita para a pessoa autenticada corrigir
+// a tentativa (senha atual incorreta ou requisitos da nova);
+// 401 é sessão expirada e a guarda volta ao login pelo
+// callback central, sem mensagem no formulário.
+export type TrocarSenhaResultado =
+  | { ok: true }
+  | { ok: false; tipo: 'validacao'; mensagem: string }
+  | { ok: false; tipo: 'sessao' }
+  | { ok: false; tipo: 'rede' }
+  | { ok: false; tipo: 'indisponivel' }

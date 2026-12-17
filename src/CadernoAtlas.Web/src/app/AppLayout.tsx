@@ -9,6 +9,7 @@ interface AppLayoutProps {
   activeSection: NavigationSection
   onNavigate: (section: NavigationSection) => void
   usuario: Usuario
+  onTrocarSenha: () => void
   onSair: () => void
   saindo: boolean
   erroSair: boolean
@@ -25,7 +26,7 @@ const breadcrumbBySection: Record<NavigationSection, ReactNode> = {
   'study-notebooks': <>Cadernos de estudo <span aria-hidden="true">/</span> Gestão</>,
 }
 
-export default function AppLayout({ activeSection, onNavigate, usuario, onSair, saindo, erroSair, children }: AppLayoutProps) {
+export default function AppLayout({ activeSection, onNavigate, usuario, onTrocarSenha, onSair, saindo, erroSair, children }: AppLayoutProps) {
   const mainRef = useRef<HTMLElement>(null)
   const firstRender = useRef(true)
 
@@ -57,6 +58,14 @@ export default function AppLayout({ activeSection, onNavigate, usuario, onSair, 
               <span className="status-dot" aria-hidden="true" /> Dados da API
             </div>
             <span className="topbar-usuario">{identificacao}</span>
+            <button
+              type="button"
+              className="button button-secondary topbar-sair"
+              onClick={onTrocarSenha}
+              disabled={saindo}
+            >
+              Trocar senha
+            </button>
             <button
               type="button"
               className="button button-secondary topbar-sair"

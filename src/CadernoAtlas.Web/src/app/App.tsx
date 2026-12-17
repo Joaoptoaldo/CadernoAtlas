@@ -10,7 +10,11 @@ import ContestManagementPage from '../pages/ContestManagementPage'
 import CadernosPage from '../pages/CadernosPage'
 import { useAuthSession } from '../features/auth/useAuthSession'
 import LoginPage from '../features/auth/LoginPage'
-import type { Usuario } from '../features/auth/authTypes'
+import TrocarSenhaModal from '../features/auth/TrocarSenhaModal'
+import type {
+  TrocarSenhaResultado,
+  Usuario,
+} from '../features/auth/authTypes'
 import ProcessingState from '../components/ui/ProcessingState'
 import StatusMessage from '../components/ui/StatusMessage'
 
@@ -20,11 +24,17 @@ import StatusMessage from '../components/ui/StatusMessage'
 function AreaAutenticada({
   usuario,
   onSair,
+  onTrocarSenha,
 }: {
   usuario: Usuario
   onSair: () => Promise<boolean>
+  onTrocarSenha: (
+    senhaAtual: string,
+    senhaNova: string,
+  ) => Promise<TrocarSenhaResultado>
 }) {
   const controller = useAppController()
+  const [trocarSenhaAberto, setTrocarSenhaAberto] = useState(false)
   const [saindo, setSaindo] = useState(false)
   const [erroSair, setErroSair] = useState(false)
   const saidaEmAndamentoRef = useRef(false)
@@ -44,9 +54,11 @@ function AreaAutenticada({
   }
 
   return (
+    <>
     <AppLayout
       {...controller.navigation}
       usuario={usuario}
+      onTrocarSenha={() => setTrocarSenhaAberto(true)}
       onSair={() => void handleSair()}
       saindo={saindo}
       erroSair={erroSair}
@@ -59,6 +71,14 @@ function AreaAutenticada({
       {controller.navigation.activeSection === 'dashboard' && <DashboardPage {...controller.dashboardPage} />}
       {controller.navigation.activeSection === 'study-sessions' && <StudySessionsPage {...controller.studySessionsPage} />}
     </AppLayout>
+    {trocarSenhaAberto && (
+      <TrocarSenhaModal
+        open
+        onFechar={() => setTrocarSenhaAberto(false)}
+        onTrocarSenha={onTrocarSenha}
+      />
+    )}
+    </>
   )
 }
 
@@ -96,10 +116,17 @@ function TelaSessao({
 // Guarda por estado, sem roteador (D-E4-1): carregando e erro
 // não montam páginas de dados; anônimo vê só a tela de login.
 function App() {
-  const { estado, tentarNovamente, entrar, sair } = useAuthSession()
+  const { estado, tentarNovamente, entrar, sair, trocarSenha } =
+    useAuthSession()
 
   if (estado.status === 'autenticado') {
-    return <AreaAutenticada usuario={estado.usuario} onSair={sair} />
+    return (
+      <AreaAutenticada
+        usuario={estado.usuario}
+        onSair={sair}
+        onTrocarSenha={trocarSenha}
+      />
+    )
   }
 
   if (estado.status === 'carregando') {
